@@ -114,3 +114,61 @@ def test_read_only_does_not_update_verified_at(db):
     after = db.query(MatchResult).filter(MatchResult.match_id == m.id).one().verified_at
     assert r["played"] == 1
     assert before == after
+
+
+def test_premier_league_and_la_liga_are_isolated_by_exact_league_and_season(db):
+    """Neither aliases nor older-season data may leak into a new league scope."""
+    add_result(db, n=-670, home=TEAM, away="Arsenal", league="en.pl",
+               season="2024-2025", home_score=1, away_score=0)
+    add_result(db, n=-669, home=TEAM, away="Barcelona", league="es.ll",
+               season="2024-2025", home_score=0, away_score=2)
+    add_result(db, n=4, home=TEAM, away="Real Madrid", league="es.ll",
+               season="2026-2027", home_score=1, away_score=1)
+    premier = get_team_stats(TEAM, session=db, league="en.pl", season="2024-2025")
+    spain = get_team_stats(TEAM, session=db, league="es.ll", season="2024-2025")
+    current_spain = get_team_stats(TEAM, session=db, league="es.ll", season="2026-2027")
+    assert (premier["played"], premier["wins"], premier["goals_for"]) == (1, 1, 1)
+    assert (spain["played"], spain["losses"], spain["goals_against"]) == (1, 1, 2)
+    assert (current_spain["played"], current_spain["draws"]) == (1, 1)
+    assert premier["league_id"] == "en.pl" and premier["season"] == "2024-2025"
+    assert spain["league_id"] == "es.ll" and spain["season"] == "2024-2025"
+    assert all(r["data_scope"] == "POSTGRESQL_ACTIVE_MATCHES_ONLY"
+               for r in [premier, spain, current_spain])
+
+
+def test_new_league_scope_empty_is_not_fake_coverage(db):
+    add_result(db)
+    result = get_team_stats("Arsenal", session=db, league="en.pl", season="2025-2026")
+    assert result["played"] == 0 and result["form"] == []
+    assert result["session_available"] is True
+    assert "NO_VERIFIED_RESULTS" in result["warnings"]
+
+
+def test_multi_league_rejects_unknown_leagues_and_seasons(db):
+    for league, season in [
+        ("fr.l1", "2026-2027"), ("en.pl1", "2026-2027"),
+        ("en.pl", "2023-2024"), ("es.ll", "2027-2028"),
+    ]:
+        with pytest.raises(AnalysisBlocked):
+            get_team_stats(TEAM, session=db, league=league, season=season)
+
+
+def test_multi_league_read_does_not_update_verification(db):
+    m = add_result(db, n=-670, league="en.pl", season="2024-2025")
+    before = db.query(MatchResult).filter(MatchResult.match_id == m.id).one().verified_at
+    assert get_team_stats(TEAM, session=db, league="en.pl", season="2024-2025")["played"] == 1
+    after = db.query(MatchResult).filter(MatchResult.match_id == m.id).one().verified_at
+    assert before == after
+
+
+def test_multi_league_http_handler_calls_same_safe_reader(db):
+    from app.api.bundesliga_analysis import league_team_performance
+    add_result(db, n=-670, league="en.pl", season="2024-2025")
+    result = league_team_performance(team=TEAM, league="en.pl",
+                                     season="2024-2025", session=db)
+    assert result["played"] == 1 and result["league_id"] == "en.pl"
+    from fastapi import HTTPException
+    with pytest.raises(HTTPException) as error:
+        league_team_performance(team=TEAM, league="xx.unknown",
+                                season="2024-2025", session=db)
+    assert error.value.status_code == 422
