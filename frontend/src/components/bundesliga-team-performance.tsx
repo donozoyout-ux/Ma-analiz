@@ -2,7 +2,11 @@
 
 import { useEffect, useState } from "react";
 
+const LEAGUES = [{id:"de.bl1",name:"Bundesliga"},{id:"en.pl",name:"Premier League"},{id:"es.ll",name:"La Liga"}] as const;
+const SEASONS = ["2024-2025","2025-2026","2026-2027"] as const;
+
 type Stats = {
+  league_id: string; season: string;
   team: string; played: number; wins: number; draws: number; losses: number;
   goals_for: number; goals_against: number; goal_difference: number;
   home_played: number; home_wins: number; away_played: number; away_wins: number;
@@ -13,7 +17,8 @@ function validStats(value: unknown): value is Stats {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const data = value as Record<string, unknown>;
   const counts = ["played", "wins", "draws", "losses", "goals_for", "goals_against", "home_played", "home_wins", "away_played", "away_wins"];
-  return typeof data.team === "string" && data.team.trim().length > 0 &&
+  return typeof data.league_id === "string" && typeof data.season === "string" &&
+    typeof data.team === "string" && data.team.trim().length > 0 &&
     counts.every(key => typeof data[key] === "number" && Number.isSafeInteger(data[key]) && (data[key] as number) >= 0) &&
     typeof data.goal_difference === "number" && Number.isSafeInteger(data.goal_difference) &&
     Array.isArray(data.form) && data.form.every(item => typeof item === "string") &&
@@ -21,31 +26,46 @@ function validStats(value: unknown): value is Stats {
 }
 
 export function BundesligaTeamPerformance({ strictResponse = false, enhanced = false }: { strictResponse?: boolean; enhanced?: boolean }) {
+  const [league, setLeague] = useState("de.bl1");
+  const [season, setSeason] = useState("2026-2027");
   const [team, setTeam] = useState("FC Bayern München");
   const [query, setQuery] = useState("FC Bayern München");
   const [data, setData] = useState<Stats | null>(null);
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
+  const leagueName = LEAGUES.find(x=>x.id===league)?.name ?? "Bilinmeyen lig";
+  const resetScope = (nextLeague: string, nextSeason: string) => {
+    setLeague(nextLeague);
+    setSeason(nextSeason);
+    setTeam("");
+    setQuery("");
+    setData(null);
+    setError(false);
+  };
 
   useEffect(() => {
     const controller = new AbortController();
     setData(null);
     setError(false);
-    fetch("/api/v1/bundesliga/team-performance?team=" + encodeURIComponent(query), {
-      signal: controller.signal,
+    if (!query.trim()) return () => controller.abort();
+    const params = new URLSearchParams({league, season, team:query});
+    fetch("/api/v1/league/performance/team-performance?" + params.toString(), {
+      signal: controller.signal, cache:"no-store",
     })
       .then(async response => {
         if (!response.ok) throw new Error("TEAM_STATS_UNAVAILABLE");
         const value: unknown = await response.json();
-        if (strictResponse && !validStats(value)) {
-          throw new Error("TEAM_STATS_UNAVAILABLE");
+        if (!validStats(value) || value.league_id !== league ||
+            value.season !== season || value.team !== query ||
+            value.wins + value.draws + value.losses !== value.played) {
+          throw new Error("INVALID_TEAM_STATS_RESPONSE");
         }
         return value as Stats;
       })
-      .then(setData)
-      .catch(e => { if (e.name !== "AbortError") setError(true); });
+      .then(value => { if (!controller.signal.aborted) setData(value); })
+      .catch(e => { if (!controller.signal.aborted && e.name !== "AbortError") setError(true); });
     return () => controller.abort();
-  }, [query, retry, strictResponse]);
+  }, [league, season, query, retry]);
 
 
   // The Stitch view is a data-first team analysis surface. Production uses the
@@ -54,33 +74,43 @@ export function BundesligaTeamPerformance({ strictResponse = false, enhanced = f
     const percent = (part: number, total: number) => total > 0 ? Math.max(0, Math.min(100, (part / total) * 100)) : 0;
     const formLabel = (value: string) => ({ W: "G", D: "B", L: "M" } as Record<string, string>)[value.toUpperCase()] ?? "?";
     const formMeaning = (value: string) => ({ W: "Galibiyet", D: "Beraberlik", L: "Mağlubiyet" } as Record<string, string>)[value.toUpperCase()] ?? "Durum bilinmiyor";
-    return <section className="stitch-team-analysis" aria-labelledby="stitch-team-heading" aria-busy={!error && data === null}>
+    return <section className="stitch-team-analysis" aria-labelledby="stitch-team-heading" aria-busy={!error && !!query && data === null}>
       <div className="stitch-analysis-heading">
         <div><span className="section-kicker">VERİSEL ANALİZ / TAKIM PERFORMANSI</span>
           <h2 id="stitch-team-heading">Takım performansını incele</h2>
-          <p>Yalnız mevcut Bundesliga sonuç kayıtları; tahmin ve oranlardan bağımsız.</p>
+          <p>Üç lig, üç sezon · yalnız doğrulanmış SQL sonuçları; oranlardan bağımsız.</p>
         </div>
-        <span className="stitch-analysis-scope">Bundesliga · 2026/27</span>
+        <span className="stitch-analysis-scope">{leagueName} · {season.replace("-", "/")}</span>
       </div>
       <form className="card stitch-team-filter" onSubmit={event => {
         event.preventDefault();
         if (team.trim()) setQuery(team.trim());
       }}>
-        <label htmlFor="bundesliga-team">Takım adı</label>
+        <label htmlFor="analysis-league">Lig</label>
+        <select id="analysis-league" aria-label="Analiz ligi" value={league}
+          onChange={event => resetScope(event.target.value, season)}>
+          {LEAGUES.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+        <label htmlFor="analysis-season">Sezon</label>
+        <select id="analysis-season" aria-label="Analiz sezonu" value={season}
+          onChange={event => resetScope(league, event.target.value)}>
+          {SEASONS.map(x=><option key={x} value={x}>{x}</option>)}
+        </select>
+        <label htmlFor="bundesliga-team">Takım adı (kayıttaki tam isim)</label>
         <input id="bundesliga-team" value={team} maxLength={150}
-          onChange={event => setTeam(event.target.value)} placeholder="Bundesliga takımı" />
+          onChange={event => setTeam(event.target.value)} placeholder="Örn. FC Bayern München" />
         <button className="primary-button" type="submit" disabled={!team.trim()}>Analiz et</button>
-        <span className="stitch-team-filter-hint">Sorgu yalnız okuma yapar. Sezon ve lig API kapsamıyla sınırlıdır.</span>
+        <span className="stitch-team-filter-hint">Tam takım adını yazın. Lig/sezon değişince takım sıfırlanır. Yalnız SQL; R2 tarihsel arşivi dahil değildir.</span>
       </form>
       {error ? <div className="card empty" role="alert">
         <strong>Takım istatistikleri okunamadı</strong>
         <span>Veritabanı veya API yanıtı doğrulanamadı; hesaplama yapılmadı.</span>
         <button className="quiet-button" onClick={() => setRetry(n => n + 1)}>Yeniden dene</button>
       </div> : data === null ? <div className="card empty" role="status">
-        Takımın doğrulanabilir maç sonuçları yükleniyor…
+        {query ? "Takımın doğrulanabilir maç sonuçları yükleniyor…" : "Lig, sezon ve tam takım adını seçerek analize başlayın."}
       </div> : data.played === 0 ? <div className="card empty">
         <strong>Bu takım için doğrulanmış sonuç yok</strong>
-        <span>Bundesliga 2026/27 kapsamında başka bir takım arayabilirsiniz.</span>
+        <span>{leagueName} {season} için doğrulanmış SQL sonucu bulunamadı. Tam kayıt adını kontrol edin.</span>
       </div> : <>
         <div className="stitch-analysis-team-bar card">
           <div><span className="section-kicker">SEÇİLİ TAKIM</span><h3>{data.team}</h3>
@@ -138,21 +168,31 @@ export function BundesligaTeamPerformance({ strictResponse = false, enhanced = f
           </div>}
         </section>
       </>}
-      <p className="scope-note">Kaynak: mevcut PostgreSQL üzerinden Bundesliga takım performansı API'si. Korner, kart, şut ve oran bu endpoint'ten gelmez; kapsam dışında kalan veriler hesaplanmaz. Maç sonuçları geçmiş maçların tamamını temsil etmeyebilir.</p>
+      <p className="scope-note">Kaynak: mevcut PostgreSQL üzerinden {leagueName} {season} takım performansı API'si. Korner, kart, şut ve oran bu endpoint'ten gelmez; kapsam dışında kalan veriler hesaplanmaz. Maç sonuçları geçmiş maçların tamamını temsil etmeyebilir.</p>
     </section>;
   }
 
   return <section className="explorer-stack" aria-label="Bundesliga takım performansı">
     <div className="list-toolbar card">
       <div>
-        <strong>Bundesliga takım istatistikleri</strong>
-        <span>Yalnızca doğrulanmış gerçek maç sonuçları · 2026–27</span>
+        <strong>Takım istatistikleri · {leagueName}</strong>
+        <span>Yalnızca doğrulanmış SQL maç sonuçları · {season}</span>
       </div>
       <form onSubmit={event => {
         event.preventDefault();
         if (team.trim()) setQuery(team.trim());
       }}>
-        <label htmlFor="bundesliga-team">Takım adı</label>
+        <label htmlFor="analysis-league-main">Lig</label>
+        <select id="analysis-league-main" aria-label="Analiz ligi" value={league}
+          onChange={event => resetScope(event.target.value, season)}>
+          {LEAGUES.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
+        </select>
+        <label htmlFor="analysis-season-main">Sezon</label>
+        <select id="analysis-season-main" aria-label="Analiz sezonu" value={season}
+          onChange={event => resetScope(league, event.target.value)}>
+          {SEASONS.map(x=><option key={x} value={x}>{x}</option>)}
+        </select>
+        <label htmlFor="bundesliga-team">Takım adı (kayıttaki tam isim)</label>
         <input id="bundesliga-team" value={team}
           onChange={event => setTeam(event.target.value)} maxLength={150}
           placeholder="Takım adı" />
@@ -165,9 +205,9 @@ export function BundesligaTeamPerformance({ strictResponse = false, enhanced = f
         Yeniden dene
       </button>
     </div> : data === null ? <div className="card empty" role="status">
-      Gerçek maç istatistikleri yükleniyor…
+      {query ? "Gerçek maç istatistikleri yükleniyor…" : "Lig, sezon ve tam takım adını seçerek analize başlayın."}
     </div> : data.played === 0 ? <div className="card empty">
-      Bu takım için doğrulanmış Bundesliga sonucu bulunamadı.
+      Bu takım için {leagueName} {season} kapsamında doğrulanmış SQL sonucu bulunamadı.
     </div> : <>
       <div className="grid performance-kpis">
         {[
@@ -188,7 +228,7 @@ export function BundesligaTeamPerformance({ strictResponse = false, enhanced = f
       </div>
     </>}
     <p className="scope-note">
-      Kaynak: mevcut PostgreSQL'deki bağımsız doğrulanmış Bundesliga sonuçları.
+      Kaynak: mevcut PostgreSQL'deki {leagueName} {season} doğrulanmış sonuçları.
       Eksik maçlar hesaplanmaz. Tahmin, bahis oranı veya uydurma veri gösterilmez.
     </p>
   </section>;

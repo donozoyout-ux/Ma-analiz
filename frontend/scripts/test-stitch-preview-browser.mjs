@@ -50,7 +50,7 @@ try {
   }
   if(url.pathname.startsWith('/api/')) {
    apiReads++;
-   const payload=mode==='invalid' && url.pathname==='/api/v1/bundesliga/team-performance' ? {body:{team:'SENTETIK',played:1,form:[],warnings:[],wins:-1}} : fixture(url,mode);
+   const payload=mode==='invalid' && (url.pathname==='/api/v1/bundesliga/team-performance'||url.pathname==='/api/v1/league/performance/team-performance') ? {body:{team:'SENTETIK',played:1,form:[],warnings:[],wins:-1}} : fixture(url,mode);
    await call('Fetch.fulfillRequest',{requestId,responseCode:payload.status||200,responseHeaders:[{name:'content-type',value:'application/json'},{name:'cache-control',value:'no-store'}],body:Buffer.from(JSON.stringify(payload.body)).toString('base64')});return;
   }
   await call('Fetch.continueRequest',{requestId});
@@ -96,7 +96,9 @@ try {
    }
    if(i===3) {
     await wait(`!!document.querySelector('.stitch-analysis-team-bar')`);
-    await check(`data_analysis_team_source_${width}`,`document.querySelector('.stitch-analysis-team-bar').textContent.includes('SENTETİK takım') && document.querySelector('.stitch-analysis-team-bar').textContent.includes('n = 1')`);
+    await check(`data_analysis_team_source_${width}`,`document.querySelector('.stitch-analysis-team-bar').textContent.includes('FC Bayern München') && document.querySelector('.stitch-analysis-team-bar').textContent.includes('n = 1')`);
+    await check(`three_leagues_in_real_component_${width}`,`document.querySelector('select[aria-label="Analiz ligi"]')?.options.length===3 && document.querySelector('select[aria-label="Analiz ligi"]')?.value==='de.bl1'`);
+    await check(`three_seasons_in_real_component_${width}`,`document.querySelector('select[aria-label="Analiz sezonu"]')?.options.length===3 && document.querySelector('select[aria-label="Analiz sezonu"]')?.value==='2026-2027'`);
     await check(`data_analysis_results_${width}`,`document.querySelector('.stitch-analysis-outcome-track').getAttribute('aria-label')==='0 galibiyet, 1 beraberlik, 0 mağlubiyet' && document.querySelector('.stitch-analysis-form-list').textContent.trim()==='B'`);
     await check(`data_analysis_first_${width}`,`document.querySelector('.stitch-team-analysis').getBoundingClientRect().top < document.querySelector('.stitch-analysis-technical').getBoundingClientRect().top && !document.querySelector('.stitch-analysis-technical').open`);
     await check(`data_analysis_no_fabricated_metrics_${width}`,`!document.querySelector('.stitch-team-analysis').textContent.includes('%100 isabet') && document.querySelector('.stitch-team-analysis').textContent.includes('Korner, kart, şut ve oran bu endpoint')`);
@@ -107,6 +109,18 @@ try {
     await check(`legacy_weighted_sample_${width}`,`document.querySelector('[aria-label="Geçici kümülatif isabet tablosu"] tbody tr').textContent.includes('2') && document.querySelector('[aria-label="Geçici kümülatif isabet tablosu"] tbody tr').textContent.includes('%50.0')`);
    }
    if(width===390||width===1440) await shot(`stitch-${width}-${i}.png`,true);
+   if(i===3) {
+    await evaluate(`{const e=document.querySelector('select[aria-label="Analiz ligi"]');e.value='en.pl';e.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await wait(`document.querySelector('select[aria-label="Analiz ligi"]').value==='en.pl'`);
+    await check(`switch_league_clears_old_team_${width}`,`document.querySelector('#bundesliga-team').value==='' && !document.querySelector('.stitch-analysis-team-bar')`);
+    await evaluate(`{const e=document.querySelector('select[aria-label="Analiz sezonu"]');e.value='2025-2026';e.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await wait(`document.querySelector('select[aria-label="Analiz sezonu"]').value==='2025-2026'`);
+    await evaluate(`{const e=document.querySelector('#bundesliga-team');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'Arsenal');e.dispatchEvent(new Event('input',{bubbles:true}));}`);
+    await wait(`document.querySelector('#bundesliga-team').value==='Arsenal'`);
+    await evaluate(`document.querySelector('.stitch-team-filter').requestSubmit()`);
+    await wait(`!!document.querySelector('.stitch-analysis-team-bar') && document.querySelector('.stitch-analysis-team-bar').textContent.includes('Arsenal')`);
+    await check(`league_season_team_query_success_${width}`,`document.querySelector('.stitch-analysis-scope').textContent.includes('Premier League') && document.querySelector('.stitch-analysis-scope').textContent.includes('2025/2026') && document.querySelector('.stitch-analysis-sample').textContent.includes('n = 1')`);
+   }
    if(i===4) await check(`archive_locked_${width}`,`!document.querySelector('select option[value="all"]') || !document.body.innerText.includes('Kayıt kapsamı')`);
   }
   if(width<700) await check(`touch_${width}`,`document.querySelectorAll('.stitch-preview-bottom-nav button').length===4 && [...document.querySelectorAll('.stitch-preview-bottom-nav button')].every(e=>e.getBoundingClientRect().width>=44 && e.getBoundingClientRect().height>=44)`);

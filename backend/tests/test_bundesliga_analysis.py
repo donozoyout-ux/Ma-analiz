@@ -172,3 +172,50 @@ def test_multi_league_http_handler_calls_same_safe_reader(db):
         league_team_performance(team=TEAM, league="xx.unknown",
                                 season="2024-2025", session=db)
     assert error.value.status_code == 422
+
+
+def test_app_routes_register_legacy_and_multileague_handlers():
+    """FastAPI OpenAPI contains both distinct paths in current FastAPI versions."""
+    from app.main import app
+    paths = app.openapi()["paths"]
+    assert "/api/v1/bundesliga/team-performance" in paths
+    assert "/api/v1/league/performance/team-performance" in paths
+
+
+def test_exact_team_name_no_partial_or_wildcard_merging(db):
+    add_result(db, home=TEAM, away="VfB Stuttgart")
+    assert get_team_stats("Bayer", league="de.bl1",
+                          season="2026-2027", session=db)["played"] == 0
+    assert get_team_stats("%", league="de.bl1",
+                          season="2026-2027", session=db)["played"] == 0
+    assert get_team_stats(TEAM, league="de.bl1",
+                          season="2026-2027", session=db)["played"] == 1
+
+
+def test_actual_legacy_and_multileague_routes_with_testclient():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    from app.api.match_center import read_db
+
+    def offline():
+        yield None
+
+    app.dependency_overrides[read_db] = offline
+    try:
+        with TestClient(app) as client:
+            old = client.get("/api/v1/bundesliga/team-performance",
+                             params={"team": "FC Bayern München"})
+            assert old.status_code == 200
+            assert old.json()["league_id"] == "de.bl1"
+            new = client.get("/api/v1/league/performance/team-performance",
+                             params={"league": "en.pl", "season": "2025-2026",
+                                     "team": "Arsenal"})
+            assert new.status_code == 200
+            assert new.json()["season"] == "2025-2026"
+            assert new.json()["warnings"] == ["SQL_SESSION_UNAVAILABLE"]
+            invalid = client.get("/api/v1/league/performance/team-performance",
+                                 params={"league": "fr.l1", "season": "2025-2026",
+                                         "team": "Arsenal"})
+            assert invalid.status_code == 422
+    finally:
+        app.dependency_overrides.clear()

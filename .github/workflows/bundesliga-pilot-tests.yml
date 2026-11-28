@@ -7,6 +7,9 @@ on:
       - 'backend/app/jobs/bundesliga_*.py'
       - 'backend/app/storage/quota.py'
       - 'backend/tests/test_bundesliga_ingestion.py'
+      - 'backend/tests/test_bundesliga_analysis.py'
+      - 'backend/app/api/bundesliga_analysis.py'
+      - 'backend/app/main.py'
       - 'backend/tests/test_bundesliga_postgres_quota.py'
       - '.github/workflows/bundesliga-pilot-tests.yml'
   workflow_dispatch:
@@ -34,7 +37,7 @@ jobs:
           BUNDESLIGA_INGEST_DRY_RUN: 'true'
           AUTO_RETENTION_DELETE_ENABLED: 'false'
           OPERATIONAL_DELETE_ENABLED: 'false'
-        run: python -m pytest tests/test_bundesliga_ingestion.py -q
+        run: python -m pytest tests/test_bundesliga_ingestion.py tests/test_bundesliga_analysis.py -q
 
   postgres-quota:
     runs-on: ubuntu-latest
