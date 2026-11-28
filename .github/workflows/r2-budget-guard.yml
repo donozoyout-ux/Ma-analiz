@@ -1,0 +1,131 @@
+name: R2 Free Tier Budget Guard
+
+on:
+  pull_request:
+    paths:
+      - 'backend/app/jobs/r2_budget_guard.py'
+      - 'backend/tests/test_r2_budget_guard.py'
+      - '.github/workflows/r2-budget-guard.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 7 * * *' # once daily, UTC; only runs on default branch
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Offline R2 guard tests (no account secrets)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'httpx>=0.27,<1.0' 'pytest>=8,<10'
+      - name: All metrics and safety regressions (no network)
+        working-directory: backend
+        run: python -m pytest tests/test_r2_budget_guard.py -q
+
+  monitor:
+    # Secret configuration is opt-in; never ping Cloudflare on a draft PR.
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && vars.R2_BUDGET_MONITOR_ENABLED == 'true'
+    name: Account-wide daily R2 usage warning (opt-in)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      issues: write
+    env:
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+      CF_ANALYTICS_TOKEN: ${{ secrets.CF_ANALYTICS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'httpx>=0.27,<1.0'
+      - name: Fetch account-wide, read-only Cloudflare R2 Analytics
+        id: budget
+        working-directory: backend
+        # Still upload evidence and warn if data are unavailable.
+        continue-on-error: true
+        run: python -m app.jobs.r2_budget_guard --output ../r2-budget-status.json
+      - name: GitHub summary and deduplicated monthly alert issue
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            if (!fs.existsSync('r2-budget-status.json')) {
+              core.setFailed('R2_BUDGET_REPORT_MISSING');
+              return;
+            }
+            const r = JSON.parse(fs.readFileSync('r2-budget-status.json', 'utf8'));
+            const s = r.status || 'UNKNOWN';
+            const metrics = r.metrics || {};
+            const detail = Object.entries(metrics).map(([k, v]) =>
+              '- ' + k + ': ' + v.used + ' / ' + v.free_tier +
+              ' (' + v.percent + '%; ' + v.status + ')').join('\n');
+            const summary = 'Status: ' + s + '\n' + (detail || 'Metrics unavailable');
+            await core.summary.addHeading('MA-ANALİZ R2 budget monitor')
+              .addCodeBlock(summary, 'text')
+              .addRaw('Account-wide analytics estimates, NOT an invoice. No R2 writes or deletion.')
+              .write();
+            if (s === 'OK') return;
+            // One issue per UTC month. Escalate only on a new severity.
+            const month = (r.observed_at_utc || new Date().toISOString()).slice(0, 7);
+            const title = 'R2 ücretsiz limit / ölçüm uyarısı — ' + month;
+            const ranks = {OK: 0, WARNING: 1, REVIEW_UNKNOWN_ACTIONS: 2,
+              CRITICAL: 3, EXCEEDED: 4, UNKNOWN: 5};
+            const marker = '<!-- R2_STATUS:' + s + ' -->';
+            const body = marker + '\n' + '@' + context.repo.owner +
+              '\n\n**R2 kontrolü:** ' + s + '\n\n' +
+              (detail || 'Cloudflare ölçümleri okunamadı: ' + (r.reason || 'unknown')) +
+              '\n\nİzleme hesabın tüm R2 bucketlarını kapsar. Depolama anlık ölçüm, ' +
+              'GB-ay faturası değildir. Infrequent Access, vergiler, yuvarlama ve diğer ' +
+              'ürünler hesaba katılmaz. Uyarı kullanımın önüne geçmez.\n\n' +
+              'Faturayı Cloudflare Billing > Billable Usage üzerinden kontrol edin.\n';
+            const {owner, repo} = context.repo;
+            try {
+              await github.rest.issues.createLabel({
+                owner, repo, name: 'r2-budget', color: 'c05800',
+                description: 'Read-only R2 free-tier monitoring alert'
+              });
+            } catch (e) {
+              if (e.status !== 422) throw e;
+            }
+            const issues = await github.paginate(github.rest.issues.listForRepo,
+              {owner, repo, state: 'all', labels: 'r2-budget', per_page: 100});
+            const existing = issues.find(x => !x.pull_request && x.title === title);
+            if (!existing) {
+              await github.rest.issues.create({
+                owner, repo, title, body, labels: ['r2-budget']
+              });
+            } else {
+              const old = /R2_STATUS:([A-Z_]+)/.exec(existing.body || '');
+              const previous = old ? old[1] : 'OK';
+              if ((ranks[s] ?? 5) > (ranks[previous] ?? 0)) {
+                await github.rest.issues.update({
+                  owner, repo, issue_number: existing.number, body, state: 'open'
+                });
+                await github.rest.issues.createComment({
+                  owner, repo, issue_number: existing.number,
+                  body: 'Yeni eşik veya ölçüm hatası: **' + s + '**.\n\n' + summary
+                });
+              }
+            }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: r2-account-budget-status
+          path: r2-budget-status.json
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Fail on missing/unreadable Cloudflare metrics
+        if: steps.budget.outcome == 'failure'
+        run: exit 1
