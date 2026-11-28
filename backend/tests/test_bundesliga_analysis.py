@@ -177,7 +177,7 @@ def test_multi_league_http_handler_calls_same_safe_reader(db):
 def test_app_routes_register_one_legacy_and_one_multileague_handler():
     """App import + FastAPI route registration, not just isolated unit functions."""
     from app.main import app
-    paths = [r.path for r in app.routes if "team-performance" in r.path]
+    paths = [route.path for route in app.routes\n             if "team-performance" in getattr(route, "path", "")]
     assert paths.count("/api/v1/bundesliga/team-performance") == 1
     assert paths.count("/api/v1/league/performance/team-performance") == 1
 
