@@ -109,6 +109,18 @@ try {
     await check(`legacy_weighted_sample_${width}`,`document.querySelector('[aria-label="Geçici kümülatif isabet tablosu"] tbody tr').textContent.includes('2') && document.querySelector('[aria-label="Geçici kümülatif isabet tablosu"] tbody tr').textContent.includes('%50.0')`);
    }
    if(width===390||width===1440) await shot(`stitch-${width}-${i}.png`,true);
+   if(i===3) {
+    await evaluate(`{const e=document.querySelector('select[aria-label="Analiz ligi"]');e.value='en.pl';e.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await wait(`document.querySelector('select[aria-label="Analiz ligi"]').value==='en.pl'`);
+    await check(`switch_league_clears_old_team_${width}`,`document.querySelector('#bundesliga-team').value==='' && !document.querySelector('.stitch-analysis-team-bar')`);
+    await evaluate(`{const e=document.querySelector('select[aria-label="Analiz sezonu"]');e.value='2025-2026';e.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await wait(`document.querySelector('select[aria-label="Analiz sezonu"]').value==='2025-2026'`);
+    await evaluate(`{const e=document.querySelector('#bundesliga-team');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'Arsenal');e.dispatchEvent(new Event('input',{bubbles:true}));}`);
+    await wait(`document.querySelector('#bundesliga-team').value==='Arsenal'`);
+    await evaluate(`document.querySelector('.stitch-team-filter').requestSubmit()`);
+    await wait(`!!document.querySelector('.stitch-analysis-team-bar') && document.querySelector('.stitch-analysis-team-bar').textContent.includes('Arsenal')`);
+    await check(`league_season_team_query_success_${width}`,`document.querySelector('.stitch-analysis-scope').textContent.includes('Premier League') && document.querySelector('.stitch-analysis-scope').textContent.includes('2025/2026') && document.querySelector('.stitch-analysis-sample').textContent.includes('n = 1')`);
+   }
    if(i===4) await check(`archive_locked_${width}`,`!document.querySelector('select option[value="all"]') || !document.body.innerText.includes('Kayıt kapsamı')`);
   }
   if(width<700) await check(`touch_${width}`,`document.querySelectorAll('.stitch-preview-bottom-nav button').length===4 && [...document.querySelectorAll('.stitch-preview-bottom-nav button')].every(e=>e.getBoundingClientRect().width>=44 && e.getBoundingClientRect().height>=44)`);
