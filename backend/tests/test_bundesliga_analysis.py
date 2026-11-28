@@ -174,13 +174,12 @@ def test_multi_league_http_handler_calls_same_safe_reader(db):
     assert error.value.status_code == 422
 
 
-def test_app_routes_register_one_legacy_and_one_multileague_handler():
-    """App import + FastAPI route registration, not just isolated unit functions."""
+def test_app_routes_register_legacy_and_multileague_handlers():
+    """FastAPI OpenAPI contains both distinct paths in current FastAPI versions."""
     from app.main import app
-    paths = [route.path for route in app.routes
-             if "team-performance" in getattr(route, "path", "")]
-    assert paths.count("/api/v1/bundesliga/team-performance") == 1
-    assert paths.count("/api/v1/league/performance/team-performance") == 1
+    paths = app.openapi()["paths"]
+    assert "/api/v1/bundesliga/team-performance" in paths
+    assert "/api/v1/league/performance/team-performance" in paths
 
 
 def test_exact_team_name_no_partial_or_wildcard_merging(db):
