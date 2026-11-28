@@ -80,27 +80,47 @@ export function BundesligaTeamPerformance() {
     </div>;
   }
 
-  const s = stats as Record<string, number | string | string[] | undefined>;
-  const played: number = s.played ?? 0;
-  const wins: number = s.wins ?? 0;
-  const draws: number = s.draws ?? 0;
-  const losses: number = s.losses ?? 0;
-  const goals_for: number = s.goals_for ?? 0;
-  const goals_against: number = s.goals_against ?? 0;
-  const goal_difference: number = s.goal_difference ?? 0;
-  const home_played: number = s.home_played ?? 0;
-  const home_wins: number = s.home_wins ?? 0;
-  const home_goals_for: number = s.home_goals_for ?? 0;
-  const home_goals_against: number = s.home_goals_against ?? 0;
-  const away_played: number = s.away_played ?? 0;
-  const away_wins: number = s.away_wins ?? 0;
-  const away_goals_for: number = s.away_goals_for ?? 0;
-  const away_goals_against: number = s.away_goals_against ?? 0;
-  const form: string[] = s.form ?? [];
-  const matches_analyzed: number = s.matches_analyzed ?? 0;
+  // Type-safe extraction with Number() forced conversion
+  const raw = stats as Record<string, unknown>;
+  const p = Number(raw.played);
+  const w = Number(raw.wins);
+  const d = Number(raw.draws);
+  const l = Number(raw.losses);
+  const gf = Number(raw.goals_for);
+  const ga = Number(raw.goals_against);
+  const gd = Number(raw.goal_difference);
+  const hp = Number(raw.home_played);
+  const hw = Number(raw.home_wins);
+  const hgf = Number(raw.home_goals_for);
+  const hga = Number(raw.home_goals_against);
+  const ap = Number(raw.away_played);
+  const aw = Number(raw.away_wins);
+  const agf = Number(raw.away_goals_for);
+  const aga = Number(raw.away_goals_against);
+  const f = raw.form as string[] | undefined;
+  const ma = Number(raw.matches_analyzed);
+
+  // Derived values (always numbers)
+  const played: number = isNaN(p) ? 0 : p;
+  const wins: number = isNaN(w) ? 0 : w;
+  const draws: number = isNaN(d) ? 0 : d;
+  const losses: number = isNaN(l) ? 0 : l;
+  const goals_for: number = isNaN(gf) ? 0 : gf;
+  const goals_against: number = isNaN(ga) ? 0 : ga;
+  const goal_difference: number = isNaN(gd) ? 0 : gd;
+  const home_played: number = isNaN(hp) ? 0 : hp;
+  const home_wins: number = isNaN(hw) ? 0 : hw;
+  const home_goals_for: number = isNaN(hgf) ? 0 : hgf;
+  const home_goals_against: number = isNaN(hga) ? 0 : hga;
+  const away_played: number = isNaN(ap) ? 0 : ap;
+  const away_wins: number = isNaN(aw) ? 0 : aw;
+  const away_goals_for: number = isNaN(agf) ? 0 : agf;
+  const away_goals_against: number = isNaN(aga) ? 0 : aga;
+  const form: string[] = f ?? [];
+  const matches_analyzed: number = isNaN(ma) ? 0 : ma;
   const totalGoals: number = goals_for + goals_against;
 
-  // Derived values (type-safe)
+  // Derived string values
   const formPreview: string = form.length > 0 ? form.slice(0, 5).join(" • ") : "—";
   const homeForm: string = home_wins > 0 ? "Evde dominant" : home_wins === 0 && home_played > 0 ? "Evde başarısız" : "Dengeli";
   const awayForm: string = away_wins > 0 ? "Deplasmanda başarılı" : away_wins === 0 && away_played > 0 ? "Deplasmanda başarısız" : "Dengeli";
