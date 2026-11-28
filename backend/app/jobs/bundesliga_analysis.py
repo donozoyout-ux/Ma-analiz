@@ -16,17 +16,32 @@ class AnalysisBlocked(ValueError):
     pass
 
 
+# Explicit competition IDs are shared with the historical discipline draft.
+# This is not a provider alias resolver or permission to import new data.
+SUPPORTED_LEAGUES = {
+    "de.bl1": "Bundesliga",
+    "en.pl": "Premier League",
+    "es.ll": "La Liga",
+}
+SUPPORTED_SEASONS = {"2024-2025", "2025-2026", "2026-2027"}
+
+
 def get_team_stats(
     team: str, *, days: list[date] | None = None,
     session: Session | None = None,
+    league: str = "de.bl1", season: str = "2026-2027",
 ) -> dict[str, Any]:
-    """Verified Bundesliga 2026-27 only. Never creates an SQL engine or writes."""
+    """Bounded, exact-identity, verified-result SQL read. Never opens a DB or writes."""
     cfg = get_settings()
     if cfg.operational_delete_enabled or cfg.auto_retention_delete_enabled:
         raise AnalysisBlocked("DELETE_GATES_MUST_BE_DISABLED")
     if not isinstance(team, str) or not team.strip() or len(team) > 150:
         raise AnalysisBlocked("INVALID_TEAM")
     team = team.strip()
+    if league not in SUPPORTED_LEAGUES:
+        raise AnalysisBlocked("INVALID_LEAGUE")
+    if season not in SUPPORTED_SEASONS:
+        raise AnalysisBlocked("INVALID_SEASON")
     if days is not None and (not 1 <= len(days) <= 3 or len(set(days)) != len(days)
                              or any(not isinstance(d, date) for d in days)):
         raise AnalysisBlocked("INVALID_DAY_SCOPE")
@@ -37,15 +52,17 @@ def get_team_stats(
         home_played=0, home_wins=0, home_goals_for=0, home_goals_against=0,
         away_played=0, away_wins=0, away_goals_for=0, away_goals_against=0,
         form=[], matches_analyzed=0, session_available=session is not None,
-        warnings=[], operation="BUNDESLIGA_TEAM_STATS_READ_ONLY")
+        warnings=[], operation="TEAM_STATS_READ_ONLY",
+        league_id=league, league_name=SUPPORTED_LEAGUES[league], season=season,
+        data_scope="POSTGRESQL_ACTIVE_MATCHES_ONLY")
     if session is None:
         stats["warnings"].append("SQL_SESSION_UNAVAILABLE")
         return stats
 
     stmt = select(ActiveMatch, MatchResult).join(
         MatchResult, MatchResult.match_id == ActiveMatch.id).where(
-        ActiveMatch.league_id == "de.bl1",
-        ActiveMatch.season == "2026-2027",
+        ActiveMatch.league_id == league,
+        ActiveMatch.season == season,
         ActiveMatch.status == "FINISHED",
         MatchResult.status == "FINAL",
         MatchResult.verified_at.is_not(None),
@@ -60,8 +77,12 @@ def get_team_stats(
                                (ActiveMatch.start_time < start + timedelta(days=1)))
         stmt = stmt.where(or_(*day_filters))
 
-    # Session is supplied by the API's dedicated read-only PostgreSQL dependency.
-    rows = session.execute(stmt).all()
+    # A team has at most one season of league fixtures per competition.
+    # Fail closed on unexpectedly broad or duplicated SQL scopes: never
+    # silently compute misleading partial-season percentages.
+    rows = session.execute(stmt.limit(251)).all()
+    if len(rows) > 250:
+        raise AnalysisBlocked("TEAM_SCOPE_TOO_LARGE")
     eligible = []
     for match, result in rows:
         if (type(result.home_score) is not int or type(result.away_score) is not int
