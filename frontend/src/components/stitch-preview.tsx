@@ -63,7 +63,7 @@ export function StitchPreview() {
         setDetail({id:found[1], source:new URL(anchor.href).searchParams.get("source") === "history" ? "history" : "all"});
         select("detail");
       }}>
-        {view === "overview" && <FootballHome stitchTitle />}
+        {view === "overview" && <FootballHome />}
         {view === "matches" && <><header className="topbar"><div><div className="eyebrow">MA-ANALİZ / MAÇ MERKEZİ</div><h1 className="title">Maç Merkezi</h1><p className="page-intro">Lig, tarih ve takım filtreleriyle güncel kaynak bültenine erişin.</p></div></header><MatchCenter /></>}
         {view === "predictions" && <div className="stitch-view-predictions"><header className="topbar"><div><div className="eyebrow">MA-ANALİZ / AI TAHMİNLERİ</div><h1 className="title">AI Tahminleri</h1><p className="page-intro">Kayıtlı model seçimleri, kanıt durumu ve analiz zamanı.</p></div></header><StitchPredictionLedger compactFilters /></div>}
         {view === "analysis" && <Performance strictResponse stitchTitle />}
