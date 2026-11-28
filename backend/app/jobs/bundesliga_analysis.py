@@ -85,9 +85,10 @@ def get_team_stats(
         MatchResult.status == "FINAL",
         MatchResult.verified_at.is_not(None),
     )
-    # Filter by team: the team must be either home or away
-    stmt = stmt.where(or_(ActiveMatch.home_team.ilike(f"%{team}%"),
-                          ActiveMatch.away_team.ilike(f"%{team}%")))
+    # Filter by team: exact match only — prevents ambiguous partial matches
+    # e.g. "Manchester" would previously match "Manchester United" and "City Manchester"
+    stmt = stmt.where(or_(ActiveMatch.home_team == team,
+                          ActiveMatch.away_team == team))
 
     if days:
         # Apply each exact UTC day instead of including unrelated intervening days.

@@ -22,7 +22,9 @@ export function BundesligaTeamPerformance() {
   const [showEmpty, setShowEmpty] = useState<boolean>(true);
   const [stats, setStats] = useState<object | null>(null);
 
-  const ligLabel = LEAGUES.find((l) => l.key === league)?.name ?? "Bundesliga";
+  const ligEntry = LEAGUES.find((l) => l.key === league);
+  const ligLabel = ligEntry?.name ?? "Bundesliga";
+  const ligFlag = ligEntry?.flag ?? "🇩🇪";
   const seasonLabel = season;
 
   // Fetch team performance from API
@@ -132,7 +134,33 @@ export function BundesligaTeamPerformance() {
         <strong>Lig:</strong> {ligLabel}
       </div>
       <div>
+        <select
+          value={league}
+          onChange={(e) => setLeague(e.target.value as "de.bl1" | "en.pl" | "es.ll")}
+          className="select-input"
+        >
+          {LEAGUES.map((l) => (
+            <option key={l.key} value={l.key}>
+              {l.name} {l.flag}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
         <strong>Sezon:</strong> {seasonLabel}
+      </div>
+      <div>
+        <select
+          value={season}
+          onChange={(e) => setSeason(e.target.value as "2024-2025" | "2025-2026" | "2026-2027")}
+          className="select-input"
+        >
+          {SEASONS.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
       </div>
     </div>
     <hr/>
