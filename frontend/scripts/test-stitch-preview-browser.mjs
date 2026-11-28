@@ -95,6 +95,11 @@ try {
     await wait(`!document.querySelector('.stitch-view-predictions .filter-panel')`);
    }
    if(i===3) {
+    await wait(`!!document.querySelector('.stitch-analysis-team-bar')`);
+    await check(`data_analysis_team_source_${width}`,`document.querySelector('.stitch-analysis-team-bar').textContent.includes('SENTETİK takım') && document.querySelector('.stitch-analysis-team-bar').textContent.includes('n = 1')`);
+    await check(`data_analysis_results_${width}`,`document.querySelector('.stitch-analysis-outcome-track').getAttribute('aria-label')==='0 galibiyet, 1 beraberlik, 0 mağlubiyet' && document.querySelector('.stitch-analysis-form-list').textContent.trim()==='B'`);
+    await check(`data_analysis_first_${width}`,`document.querySelector('.stitch-team-analysis').getBoundingClientRect().top < document.querySelector('.stitch-analysis-technical').getBoundingClientRect().top && !document.querySelector('.stitch-analysis-technical').open`);
+    await check(`data_analysis_no_fabricated_metrics_${width}`,`!document.querySelector('.stitch-team-analysis').textContent.includes('%100 isabet') && document.querySelector('.stitch-team-analysis').textContent.includes('Korner, kart, şut ve oran bu endpoint')`);
     await wait(`!!document.querySelector('[aria-label="Geçici tahmin kayıtları"] table tbody tr')`);
     await check(`unverified_predictions_${width}`,`document.querySelector('[aria-label="Geçici tahmin kayıtları"]').textContent.includes('Doğrulanmamış') || document.querySelector('[aria-label="Geçici tahmin kayıtları"]').textContent.includes('Doğrulanmadı')`);
     await check(`publication_not_invented_${width}`,`document.querySelector('#temporary-predictions').parentElement.textContent.includes('Yayın isabeti') && document.querySelector('#temporary-predictions').parentElement.textContent.includes('—')`);
@@ -117,7 +122,7 @@ try {
  await wait(`document.activeElement.id==='stitch-content' && document.querySelector('.stitch-preview-nav button:first-child').getAttribute('aria-current')==='page'`);checks.push('keyboard_navigation_focus');
  mode='invalid'; await call('Page.navigate',{url:new URL('/stitch-preview',base).href});
  await wait(`!!document.querySelector('.stitch-preview-nav')`); await evaluate(`document.querySelector('.stitch-preview-nav button:nth-child(4)').click()`);
- await wait(`document.body.innerText.includes('Takım verileri alınamadı')`); checks.push('invalid_stats_rejected');
+ await wait(`document.body.innerText.includes('Takım istatistikleri okunamadı')`); checks.push('invalid_stats_rejected');
  mode='error'; await call('Page.navigate',{url:new URL('/stitch-preview',base).href});
  await wait(`document.body.innerText.includes('Veri kaynağına bağlanılamadı')`);
  await check('error_no_fabricated_data',`!document.querySelector('.football-match-card')`);
