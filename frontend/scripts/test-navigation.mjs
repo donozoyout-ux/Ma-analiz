@@ -13,6 +13,10 @@ test("detail routes retain the match section without prefix collisions", () => {
  assert.equal(activeSection("/matches/example"),"/matches");
  assert.equal(activeSection("/matches-unrelated"),undefined);
  assert.equal(activeSection("/"),"/");
+ assert.equal(activeSection("/odds"),"/odds");
+ assert.equal(activeSection("/odds/history"),"/odds");
+ assert.equal(activeSection("/odds-other"),undefined);
+ assert.equal(sections.analysis.title,"Verisel Analiz");
 });
 test("tabs fall back safely for invalid, missing, or repeated query parameters", () => {
  for (const key of Object.keys(sections)) {
