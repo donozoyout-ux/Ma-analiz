@@ -16,7 +16,7 @@ const views = [
   { id: "overview", label: "Genel Bakış", Icon: LayoutDashboard },
   { id: "matches", label: "Maç Merkezi", Icon: Activity },
   { id: "predictions", label: "AI Tahminleri", Icon: BrainCircuit },
-  { id: "analysis", label: "İstatistik & Analiz", Icon: BarChart3 },
+  { id: "analysis", label: "Verisel Analiz", Icon: BarChart3 },
   { id: "archive", label: "Veri Arşivi", Icon: Archive },
   { id: "detail", label: "Maç Analiz Detayı", Icon: ChartNoAxesCombined },
 ] as const;
