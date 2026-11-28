@@ -1,8 +1,4 @@
-import { selectedTab } from "@/lib/navigation";
-import { SectionTabs } from "@/components/section-tabs";
-import View0 from "@/components/section-views/performance";
-import View1 from "@/components/section-views/lessons";
-export default async function Page({ searchParams }: { searchParams: Promise<{ tab?: string | string[] }> }) {
- const active = selectedTab("analysis", (await searchParams).tab);
- return <><SectionTabs section="analysis" active={active} />{active === "lessons" ? <View1 /> : <View0 />}</>;
+import { PerformancePanel } from "@/components/performance-panel";
+import { BundesligaTeamPerformance } from "@/components/bundesliga-team-performance";
+export default function Performance({strictResponse = false}:{strictResponse?:boolean} = {}){ return <><header className="topbar"><div><div className="eyebrow">MA-ANALİZ / İSTATİSTİK & ANALİZ</div><h1 className="title">Profesyonel analiz</h1><p className="page-intro">Takım performansını, formasyon ve istatistik verilerini derinlemesine inceleyin.</p></div></header><PerformancePanel legacyOnly={strictResponse} /><BundesligaTeamPerformance strictResponse={strictResponse} /><p className="status-strip">Aşağıdaki bölümler doğrulanmış verilerden oluşturulmuştur. Sahte veriler üretilmez.</p></>;
 }
