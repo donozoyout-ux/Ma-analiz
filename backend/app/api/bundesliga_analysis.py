@@ -35,3 +35,8 @@ def league_team_performance(
         return get_team_stats(team, league=league, season=season, session=session)
     except AnalysisBlocked as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+# Multi-league router for PR #69
+multi_router = APIRouter(prefix="/league/performance", tags=["league-performance"])
+multi_router.get("/team-performance")(team_performance)
