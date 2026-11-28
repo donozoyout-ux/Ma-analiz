@@ -49,12 +49,29 @@ uygulamaya veri olarak aktarılmadı.
   güvenilir olmayan başarı KPI'larının açıklaması korunur.
 - Salt lokal 127.0.0.1 üzerinde çalışan ayrı CI eklendi:
   `Stitch preview QA (isolated)`. Kaynak ZIP GitHub'a yüklenmez.
-- CI `46178441353` sonucu: frontend unit, typecheck, build ve
-  ilk CI'da **81 tarayıcı kontrolü** başarılıydı; son hızlı-filtre kontrolleriyle güncel CI sonucu ayrıca doğrulanmalıdır. Önceki koşuda 390 ve 1440 pikselde altışar
-  sayfa, toplam **12 gerçek render ekran görüntüsü** artifacts olarak saklanır.
-  360/1280 için ayrıca taşma ve navigasyon kontrolü çalışır.
+- Önceki Stitch CI çalıştırması `46178441353` **başarılıydı**; frontend unit,
+  typecheck, build ve sentetik API tarayıcı kontrolleri uygulandı. İlgili
+  artifact `stitch-preview-12-screens-1a3acd8294312d2471740f24c87d7762c64b6e16`
+  adıyla 390 ve 1440 pikselde altışar olmak üzere toplam **12 ekran görüntüsü**
+  içerir. Bu artifact **eski `1a3acd8` commit'ine aittir**; `96feea2`
+  ve sonraki commit'ler için görsel kabul kanıtı sayılmaz.
+  360/1280 boyutları için taşma ve gezinme kontrolleri de güncel commit'te
+  ayrıca yeniden doğrulanmalıdır.
   Tüm tarayıcı API cevapları yalnız **sentetik** fixture'dır; production
   DB, R2, Render veya gerçek provider çağrısı yapılmaz.
+
+## 29 Kasım 2026 — QA kanıtını yenileme
+
+- PR #69 Draft ve `main` dışındadır. Son gözlemlenen kod HEAD'i `96feea2` idi.
+- Mevcut GitHub Actions `Stitch preview QA (isolated)` workflow'u,
+  `codex/stitch-preview-refinement` dalındaki `frontend/**` değişikliklerinde
+  otomatik çalışacak biçimde tanımlıdır.
+- Bu doküman düzeltmesi yeni QA çalıştırmasını istemek içindir. **Yeni koşunun
+  sonucu veya yeni ekran görüntüleri doğrulanmadan başarılı yazılmayacak.**
+- `Real Source Bulletin Tests` ve `Bundesliga Pilot Safety Tests` güncel
+  `96feea2` commit'i için başarılı raporlandı; bunlar görsel QA'nın yerini tutmaz.
+- Issue #70'teki append-only kalıcı yayın/settlement defteri **uygulanmadı**;
+  Stitch'teki geçici tahmin kartları yayın doğrulaması değildir.
 
 ## Açık tasarım farkları / üretim öncesi iş
 
