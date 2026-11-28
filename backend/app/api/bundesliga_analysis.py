@@ -17,3 +17,21 @@ def team_performance(
         return get_team_stats(team, session=session)
     except AnalysisBlocked as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+# Reuses the exact reviewed-result query behind the original Bundesliga
+# endpoint. No archive scan, provider requests, writes, or new migrations.
+multi_router = APIRouter(prefix="/team-performance", tags=["league-team-performance"])
+
+
+@multi_router.get("")
+def league_team_performance(
+    league: str = Query(min_length=1, max_length=16),
+    season: str = Query(min_length=9, max_length=9),
+    team: str = Query(min_length=1, max_length=150),
+    session: Session = Depends(read_db),
+):
+    try:
+        return get_team_stats(team, league=league, season=season, session=session)
+    except AnalysisBlocked as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
