@@ -100,7 +100,11 @@ def get_team_stats(
         stmt = stmt.where(or_(*day_filters))
 
     # Session is supplied by the API's dedicated read-only PostgreSQL dependency.
-    rows = session.execute(stmt).all()
+    # A team should not have >250 league games in one season. A hard
+    # bound avoids unbounded queries and silent truncation in API responses.
+    rows = session.execute(stmt.limit(251)).all()
+    if len(rows) > 250:
+        raise AnalysisBlocked("TEAM_SCOPE_TOO_LARGE")
     eligible = []
     for match, result in rows:
         if (type(result.home_score) is not int or type(result.away_score) is not int
