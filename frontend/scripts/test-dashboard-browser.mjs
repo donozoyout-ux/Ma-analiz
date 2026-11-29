@@ -99,6 +99,7 @@ try {
  mode='error';await navigate('/');
  await check('api_failure_no_fake_content',`document.body.innerText.includes('Veri kaynağına bağlanılamadı') && document.body.innerText.includes('Tahmin verisine ulaşılamadı') && !document.querySelector('.trend-chart')`);
  mode='fixture';await navigate('/');
+ await evaluate(`const label=document.createElement('div');label.textContent='SENTETİK UI TESTİ · GERÇEK MAÇ VERİSİ DEĞİL';label.style.cssText='position:fixed;top:0;right:0;z-index:99;font:10px sans-serif;background:#003824;color:#4EDEA3;padding:4px;pointer-events:none';document.body.append(label)`);
  await wait(`document.querySelectorAll('.source-fixtures-table tbody tr').length===1 && !!document.querySelector('.trend-chart')`);
  await check('chart_from_api_results_only',`document.querySelectorAll('.trend-day').length===1 && document.querySelector('.trend-day').getAttribute('aria-label').includes('2 başarılı, 1 başarısız')`);
  const select=async(label,value)=>evaluate(`(()=>{const e=document.querySelector('[aria-label="${label}"]');e.value='${value}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);

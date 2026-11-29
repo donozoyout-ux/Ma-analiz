@@ -28,7 +28,7 @@ def synthetic():
 def test_merged_head_both_routers_and_retention_independence(db):
     from app.main import app
     assert db.scalar(text("SELECT version_num FROM alembic_version"))=="0013_ledger_discipline_merge"
-    paths={route.path for route in app.routes}
+    paths=set(app.openapi()["paths"])
     assert {"/api/v1/prediction-ledger","/api/v1/historical-discipline/matches"} <= paths
     p,match=candidate(db)
     report=synthetic();store=InMemoryObjectStore()
