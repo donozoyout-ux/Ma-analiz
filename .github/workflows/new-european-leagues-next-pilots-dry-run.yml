@@ -1,0 +1,49 @@
+name: New European leagues next-day candidate dry runs
+on:
+  push:
+    branches: [codex/new-league-archives]
+    paths:
+      - '.github/workflows/new-european-leagues-next-pilots-dry-run.yml'
+permissions:
+  contents: read
+jobs:
+  plan-only:
+    if: github.repository == 'donozoyout-ux/Ma-analiz'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AUTO_RETENTION_DELETE_ENABLED: 'false'
+      OPERATIONAL_DELETE_ENABLED: 'false'
+      HISTORICAL_COLLECT_ODDS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Focused archive tests
+        run: python -m pytest -q tests/test_european_league_r2.py
+      - name: Plan two historical single-day pilots with NO R2 access
+        run: |
+          python - <<'PY'
+          import json
+          from datetime import date
+          from app.jobs.european_league_r2 import execute
+          def forbidden():
+              raise AssertionError("Dry-run unexpectedly touched R2")
+          for scope in [
+              ("it.1","2024-2025",date(2025,5,25)),
+              ("be.1","2024-2025",date(2025,5,29))
+          ]:
+              result=execute(scope=scope,store_factory=forbidden)
+              assert result["status"] == "DRY_RUN_VALIDATED" and result["r2"]=="NOT_ACCESSED"
+              pilot=result["pilot"]
+              assert pilot["league"]==scope[0] and pilot["season"]==scope[1] and pilot["date"]==scope[2].isoformat()
+              assert pilot["row_count"]>0 and pilot["scores"]==pilot["row_count"]
+              print(json.dumps({"status":"NEXT_PILOT_CANDIDATE_DRY_RUN_ONLY","league":pilot["league"],"season":pilot["season"],"date":pilot["date"],"matches":pilot["row_count"],"source_scores":pilot["scores"],"sha256":pilot["sha256"],"r2":"NOT_ACCESSED","postgresql":"NOT_USED","render_deploy":"NOT_RUN"},sort_keys=True))
+          PY
