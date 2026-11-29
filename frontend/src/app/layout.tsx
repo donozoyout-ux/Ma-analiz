@@ -7,6 +7,7 @@ import "./premium-dashboard.css";
 import "./stitch-live.css";
 import "./stitch-home.css";
 import "./stitch-bulletin.css";
+import "./navy-premium.css";
 import { TopNavigation } from "@/components/top-navigation";
 import { ApplicationSurface } from "@/components/application-surface";
 const inter = localFont({src:"./fonts/inter.ttf",variable:"--font-inter",weight:"100 900",display:"swap"});

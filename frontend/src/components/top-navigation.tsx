@@ -1,95 +1,46 @@
 "use client";
-
-import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Menu, X } from "lucide-react";
+import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { sections, activeSection } from "@/lib/navigation";
-import { useReducedMotion } from "@/lib/reduced-motion";
+import { Activity, Archive, BarChart3, BrainCircuit, ChartNoAxesCombined, LayoutDashboard, Menu, Settings2, X } from "lucide-react";
+import { activeSection } from "@/lib/navigation";
 
-const navLinks = [
-  { title: "Genel Bakış", href: "/", Icon: "LayoutDashboard" },
-  { title: "Maç Merkezi", href: "/matches", Icon: "Activity" },
-  { title: "AI Tahminleri", href: "/predictions", Icon: "BrainCircuit" },
-  { title: "İstatistik & Analiz", href: "/analysis", Icon: "BarChart3" },
-  { title: "Veri Arşivi", href: "/archive", Icon: "Boxes" },
-];
+const links = [
+ {href:"/",label:"Genel Bakış",Icon:LayoutDashboard},
+ {href:"/matches",label:"Maç Merkezi",Icon:Activity},
+ {href:"/predictions",label:"AI Tahminleri",Icon:BrainCircuit},
+ {href:"/analysis",label:"İstatistik & Analiz",Icon:BarChart3},
+ {href:"/archive",label:"Veri Arşivi",Icon:Archive},
+] as const;
 
 export function TopNavigation() {
-  const pathname = usePathname();
-  const active = activeSection(pathname);
-  const [mobileOpen, setMobileOpen] = useState(false);
-  const toggle = useRef<HTMLButtonElement>(null);
-  const linksContainer = useRef<HTMLDivElement>(null);
-  const [reduced, setReduced] = useState(false);
-
-  useEffect(() => {
-    const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReduced(prefersReduced.matches);
-    const listener = () => setReduced(prefersReduced.matches);
-    prefersReduced.addEventListener("change", listener);
-    return () => prefersReduced.removeEventListener("change", listener);
-  }, []);
-
-  const handleMobileMenu = () => setMobileOpen(!mobileOpen);
-
-  return (
-    <nav className="top-navigation bg-secondary/80 backdrop-blur-md border-b border-border/60 shadow-sm">
-      <div className="max-w-7xl mx-auto px-6 py-3 flex items-center justify-between">
-        {/* Left: Brand */}
-        <div className="flex items-center gap-3">
-          <Link href="/" className="flex items-center gap-2">
-            <span className="material-symbols-outlined text-2xl" aria-hidden="true">query_stats</span>
-            <span className="font-bold text-lg tracking-tighter">MA-ANALİZ</span>
-            <small className="text-text-secondary-opacity">Futbol Veri Platformu</small>
-          </Link>
-        </div>
-
-        {/* Center: Navigation */}
-        <div className="hidden lg:flex items-center gap-8">
-          {navLinks.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className={`nav-link${active === link.href ? " active" : ""} transition-colors duration-200`}
-              aria-current={active === link.href ? "page" : undefined}
-            >
-              <span className="material-symbols-outlined text-sm" aria-hidden="true">{link.Icon}</span>
-              <span className="text-sm font-medium text-text-primary">{link.title}</span>
-            </Link>
-          ))}
-        </div>
-
-        {/* Right: Mobile menu */}
-        <div className="flex items-center gap-3">
-          <button
-            aria-label="Menü"
-            onClick={handleMobileMenu}
-            className="p-2 rounded-lg hover:bg-primary/10 transition-colors"
-            aria-expanded={mobileOpen}
-          >
-            <Menu size={24} />
-          </button>
-
-          {mobileOpen && (
-            <div className="fixed top-full left-0 right-0 bg-primary/90 backdrop-blur-md border-t border-border/60 p-6 flex flex-col gap-4">
-              {navLinks.map((link) => (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className="flex items-center gap-3 text-text-primary hover:text-accent-blue transition-colors"
-                >
-                  <span className="material-symbols-outlined text-lg" aria-hidden="true">{link.Icon}</span>
-                  <span>{link.title}</span>
-                </Link>
-              ))}
-              <button onClick={handleMobileMenu} className="mt-auto justify-self-end">
-                <X size={24} />
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
+ const pathname=usePathname();
+ const [open,setOpen]=useState(false);
+ useEffect(()=>setOpen(false),[pathname]);
+ if(pathname.startsWith("/stitch-preview")) return null;
+ const active=activeSection(pathname);
+ return <header className="navy-top-bar">
+   <div className="navy-top-inner">
+    <Link href="/" className="navy-top-brand" aria-label="MA-ANALİZ Genel Bakış">
+     <span className="navy-logo"><ChartNoAxesCombined size={23} aria-hidden="true"/></span>
+     <span>MA-<strong>ANALİZ</strong><small>Futbol Veri Platformu</small></span>
+    </Link>
+    <nav className="navy-desktop-links" aria-label="Ana menü">
+      {links.map(({href,label,Icon})=><Link key={href} href={href} className={active===href?"is-active":undefined}
+        aria-current={active===href?"page":undefined}><Icon size={16} aria-hidden="true"/>{label}</Link>)}
     </nav>
-  );
+    <div className="navy-top-actions">
+      <Link href="/management" className="navy-system-link" aria-current={active==="/management"?"page":undefined}><Settings2 size={16} aria-hidden="true"/> Sistem</Link>
+      <button className="navy-mobile-toggle" type="button" aria-label={open?"Menüyü kapat":"Menüyü aç"}
+       aria-expanded={open} aria-controls="navy-mobile-menu" onClick={()=>setOpen(v=>!v)}>
+       {open?<X size={22} aria-hidden="true"/>:<Menu size={22} aria-hidden="true"/>}
+      </button>
+    </div>
+   </div>
+   {open && <nav id="navy-mobile-menu" className="navy-mobile-links" aria-label="Mobil ana menü" onKeyDown={e=>{if(e.key==="Escape")setOpen(false)}}>
+     {links.map(({href,label,Icon})=><Link key={href} href={href} onClick={()=>setOpen(false)}
+      aria-current={active===href?"page":undefined} className={active===href?"is-active":undefined}><Icon size={18} aria-hidden="true"/>{label}</Link>)}
+     <Link href="/management" onClick={()=>setOpen(false)}><Settings2 size={18} aria-hidden="true"/>Sistem ve Ayarlar</Link>
+   </nav>}
+ </header>;
 }
