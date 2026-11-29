@@ -99,7 +99,7 @@ def test_invalid_scores_and_teams_rejected():
 
 def test_source_policy_stops_automatic_download(monkeypatch):
     from app.providers.source_policy import SOURCES
-    monkeypatch.setitem(SOURCES["openfootball"], "download_enabled", False)
+    monkeypatch.setitem(SOURCES["openfootball_uefa"], "download_enabled", False)
     with pytest.raises(ProviderUnavailable, match="OPENFOOTBALL_SOURCE_POLICY_BLOCKED"):
         ucl.fetch_uefa_cl_data("2024-25")
 
