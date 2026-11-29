@@ -25,6 +25,10 @@ APPROVAL = "ARCHIVE_ES_EN_2024_2027_R2_ONLY"
 LEAGUES = {"es.1": "La Liga", "en.pl": "Premier League"}
 FILES = {"es.1": "es.1.json", "en.pl": "en.1.json"}
 SEASONS = ("2024-2025", "2025-2026", "2026-2027")
+SLICE_LEAGUES = {"de.bl1": "Bundesliga", "es.1": "La Liga", "en.pl": "Premier League"}
+SLICE_FILES = {"de.bl1": "de.1.json", "es.1": "es.1.json", "en.pl": "en.1.json"}
+SLICE_CUTOFF = date(2026, 11, 28)
+SLICE_APPROVAL = "ARCHIVE_ES_EN_DE_2026_27_SLICES_R2_ONLY"
 
 @dataclass(frozen=True)
 class Source:
@@ -139,6 +143,16 @@ def source_for(league: str, season: str) -> Source:
                   f"{root}/LICENSE.md", REVISION)
 
 
+def slice_source_for(league: str, season: str) -> Source:
+    if league not in SLICE_LEAGUES or season not in SEASONS:
+        raise ValueError("UNSUPPORTED_SCOPE")
+    year = f"{season[:4]}-{season[-2:]}"
+    root = f"https://raw.githubusercontent.com/openfootball/football.json/{REVISION}"
+    return Source(league, season, "openfootball", "football.json",
+                  f"{root}/{year}/{SLICE_FILES[league]}", "CC0-1.0",
+                  f"{root}/LICENSE.md", REVISION)
+
+
 def prepare(league: str, season: str, raw: bytes):
     source = source_for(league, season)
     source_rows = json.loads(raw).get("matches")
@@ -187,7 +201,153 @@ def prepare(league: str, season: str, raw: bytes):
             "raw_sha256": digest(raw), "objects": len(objects)}, objects
 
 
-def execute(*, live=False, approval="", fetcher=None, store_factory=R2ObjectStore):
+def slice_key(league: str, season: str, day: date) -> str:
+    """Content-addressed, immutable key for a post-cutoff matchday slice."""
+    return ("season-bulk/openfootball/season={season}/league={league}/"
+            "date={day}/slice={sha}.parquet").format(
+        season=season, league=league, day=day.isoformat(), sha="")
+
+
+def prepare_slices(league: str, season: str, raw: bytes) -> tuple[dict, list[tuple]]:
+    """Prepare post-cutoff fixtures as immutable per-date slices.
+
+    Only matches after SLICE_CUTOFF (2026-11-28) are included. Each date
+    becomes a separate, content-addressed Parquet object with SHA-256
+    metadata and readback verification. Existing objects are never touched.
+    """
+    source = slice_source_for(league, season)
+    source_rows = json.loads(raw).get("matches")
+    if not isinstance(source_rows, list) or not source_rows:
+        raise ValueError("SOURCE_EXPECTED_NON_EMPTY_FIXTURES")
+    if league == "de.bl1" and len(source_rows) != 306:
+        raise ValueError("SOURCE_EXPECTED_NON_EMPTY_FIXTURES")
+    if league != "de.bl1" and len(source_rows) != 380:
+        raise ValueError("SOURCE_EXPECTED_NON_EMPTY_FIXTURES")
+    rows = parse_season(source, raw)
+    if league == "de.bl1":
+        if len(rows) != 306:
+            raise ValueError("PARSE_COUNT_MISMATCH")
+    elif len(rows) != 380:
+        raise ValueError("PARSE_COUNT_MISMATCH")
+    # Post-cutoff slices only: fixtures after the existing archive cutoff.
+    slice_rows = [r for r in rows if r["date"] > SLICE_CUTOFF.isoformat()]
+    if not slice_rows:
+        return {"league": league, "season": season, "slice_dates": [],
+                "total_matches": 0, "total_slices": 0,
+                "raw_sha256": digest(raw)}, []
+    # Group by date for immutable per-matchday partitions.
+    by_date: dict[str, list[dict]] = {}
+    for r in slice_rows:
+        by_date.setdefault(r["date"], []).append(r)
+    reports = []
+    artifacts = []
+    for day_str in sorted(by_date):
+        day_rows = by_date[day_str]
+        day_rows.sort(key=lambda r: (r["id"],))
+        parquet = parquet_bytes(day_rows)
+        if parquet_rows(parquet) != day_rows:
+            raise ValueError("PARQUET_READBACK_MISMATCH")
+        checksum = digest(parquet)
+        key = ("season-bulk/openfootball/season={season}/league={league}/"
+               "date={day}/slice={sha}.parquet").format(
+            season=season, league=league, day=day_str, sha=checksum)
+        raw_receipt = {"key": key, "sha256": checksum, "size": len(parquet)}
+        manifest = canonical({
+            "league": league, "season": season, "source": source.url,
+            "revision": REVISION, "licence": source.licence,
+            "licence_url": source.licence_url,
+            "slice_date": day_str, "cutoff": SLICE_CUTOFF.isoformat(),
+            "matches": len(day_rows),
+            "scores": sum(r["regulation"] is not None for r in day_rows),
+            "score_verification": "SOURCE_REPORTED", "raw": raw_receipt,
+            "odds": 0, "statistics": "NOT_INCLUDED", "postgresql": "NOT_USED",
+        })
+        objects = [(key, parquet, "application/vnd.apache.parquet", len(day_rows)),
+                   (f"{key.rsplit('/', 1)[0]}/manifests/{digest(manifest)}.json",
+                    manifest, "application/json", len(day_rows))]
+        reports.append({"league": league, "season": season, "slice_date": day_str,
+                        "matches": len(day_rows), "scores": sum(
+                            r["regulation"] is not None for r in day_rows),
+                        "unknown_scores": sum(r["regulation"] is None for r in day_rows),
+                        "sha256": checksum, "objects": len(objects)})
+        artifacts.extend(objects)
+    return {"league": league, "season": season, "slice_dates": sorted(by_date),
+            "total_matches": len(slice_rows), "total_slices": len(by_date),
+            "raw_sha256": digest(raw)}, artifacts
+
+
+def execute(*, live=False, approval="", fetcher=None, store_factory=R2ObjectStore, slices=False):
+    if slices:
+        if live and approval != SLICE_APPROVAL:
+            raise ValueError("LIVE_APPROVAL_REQUIRED")
+        if not live and approval:
+            raise ValueError("DRY_RUN_APPROVAL_CONFLICT")
+        reports, artifacts = [], []
+        if fetcher is None:
+            with httpx.Client(trust_env=False) as client:
+                budget = DownloadBudget(remaining_attempts=len(SLICE_LEAGUES) * 3,
+                                        remaining_bytes=12 * 1024 * 1024)
+                for league in SLICE_LEAGUES:
+                    for season in SEASONS:
+                        source = slice_source_for(league, season)
+                        report, objects = prepare_slices(league, season,
+                                                         download(source, client, budget))
+                        reports.append(report)
+                        artifacts.extend(objects)
+        else:
+            for league in SLICE_LEAGUES:
+                for season in SEASONS:
+                    source = slice_source_for(league, season)
+                    report, objects = prepare_slices(league, season,
+                                                     fetcher(source))
+                    reports.append(report)
+                    artifacts.extend(objects)
+        if not live:
+            total = sum(r["total_matches"] for r in reports)
+            return {"status": "DRY_RUN_VALIDATED", "slices": reports,
+                    "objects_planned": len(artifacts), "total_slice_matches": total,
+                    "r2": "NOT_ACCESSED", "postgresql": "NOT_USED",
+                    "odds_api_credits": 0}
+        if get_settings().r2_bucket != BUCKET:
+            raise ValueError("R2_BUCKET_MISMATCH")
+        store = store_factory()
+        try:
+            if store.bucket != BUCKET:
+                raise ValueError("R2_BUCKET_MISMATCH")
+            existing = 0
+            for key, body, _, _ in artifacts:
+                info = store.head_object(key)
+                if info is not None:
+                    if info.size != len(body) or (info.metadata or {}).get("sha256") != digest(body) or store.get_object(key) != body:
+                        raise ValueError("R2_OBJECT_CONFLICT")
+                    existing += 1
+            for key, body, content_type, match_count in artifacts:
+                checksum = digest(body)
+                head = store.head_object(key)
+                if head is None:
+                    try:
+                        store.put_object_if_absent(key, body, content_type=content_type,
+                                                   metadata={"sha256": checksum})
+                    except FileExistsError:
+                        pass
+                head = store.head_object(key)
+                if head is None or head.size != len(body) or (head.metadata or {}).get("sha256") != checksum:
+                    raise ValueError("R2_SLICE_RECEIPT_MISMATCH")
+                actual = store.get_object(key)
+                if digest(actual) != checksum:
+                    raise ValueError("R2_SLICE_SHA256_MISMATCH")
+                if content_type == "application/vnd.apache.parquet":
+                    rows = parquet_rows(actual)
+                    if len(rows) != match_count:
+                        raise ValueError("R2_SLICE_ROW_COUNT_MISMATCH")
+            return {"status": "R2_SLICE_VERIFIED", "slices": reports,
+                    "objects_verified": len(artifacts),
+                    "previously_existing": existing,
+                    "postgresql": "NOT_USED", "odds_api_credits": 0}
+        finally:
+            close = getattr(getattr(store, "client", None), "close", None)
+            if callable(close):
+                close()
     if live and approval != APPROVAL:
         raise ValueError("LIVE_APPROVAL_REQUIRED")
     if not live and approval:
@@ -243,9 +403,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--approval", default="")
+    parser.add_argument("--slices", action="store_true",
+                        help="Post-cutoff fixture slices only (immutable date-partitioned objects)")
     args = parser.parse_args(argv)
     try:
-        result = execute(live=args.live, approval=args.approval)
+        result = execute(live=args.live, approval=args.approval, slices=args.slices)
     except Exception:
         print(json.dumps({"status": "BLOCKED", "reason": "SOURCE_OR_ARCHIVE_PREFLIGHT_FAILED"}))
         return 1
