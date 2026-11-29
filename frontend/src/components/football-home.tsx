@@ -51,6 +51,15 @@ export function FootballHome() {
   {id:"results",label:"Sonuçlananlar"},
  ];
  return <div className="premium-dashboard stitch-home" data-testid="stitch-home">
+  <section className="navy-overview-hero" aria-label="Futbol veri platformuna giriş">
+   <div className="navy-overview-hero-copy">
+    <span className="navy-eyebrow">MA-ANALİZ / FUTBOL VERİ PLATFORMU</span>
+    <h1>Futbol verisinin<br/><span>daha net hâli.</span></h1>
+    <p>Güncel bülten, doğrulanmış maç arşivleri ve kanıta dayalı analizler. Oran veya tahmin kanıtı olmayan alanlar açıkça belirtilir.</p>
+    <div className="navy-hero-actions"><Link className="navy-primary-action" href="/matches">Maç Merkezi <ArrowUpRight size={17}/></Link><Link className="navy-secondary-action" href="/analysis">İstatistik &amp; Analiz</Link></div>
+   </div>
+   <div className="navy-overview-hero-graphic" aria-hidden="true"><div className="navy-signal"><span/><span/><span/><span/><span/></div><span className="navy-graphic-label">SQL • R2 • API</span><div className="navy-hero-orbit"/></div>
+  </section>
   <header className="stitch-home-header">
    <div><h1>Genel Bakış</h1><p>Bugünkü maç bülteni, öne çıkan AI tahmin önerileri ve model performansı.</p></div>
    <div className="stitch-home-header-actions">
