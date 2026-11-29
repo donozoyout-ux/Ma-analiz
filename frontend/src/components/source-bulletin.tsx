@@ -30,12 +30,14 @@ const isScheduled=(status:string)=>["SCHEDULED","NS","NOT_STARTED"].includes(sta
 const leagueTone=(id:string)=>LEAGUES.find(x=>x.id===id)?.tone??"other";
 const scoreText=(score:unknown)=>Array.isArray(score)&&score.length===2&&score.every(x=>Number.isSafeInteger(x)&&x>=0)?score[0]+" – "+score[1]:"—";
 
-export function SourceBulletin({variant="full"}:{variant?:"full"|"home"}) {
+export type SourceBulletinMode = "live" | "scheduled" | "finished";
+export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"home";statusMode?:SourceBulletinMode}) {
  const [data,setData]=useState<Bulletin|null>(null);
  const [error,setError]=useState("");
  const [version,setVersion]=useState(0);
  const [league,setLeague]=useState("all");
- const [status,setStatus]=useState("upcoming");
+ const [statusFilter,setStatusFilter]=useState("upcoming");
+ const status=statusMode??statusFilter;
  const [day,setDay]=useState("");
  const [query,setQuery]=useState("");
  const [today,setToday]=useState("");
@@ -95,11 +97,11 @@ export function SourceBulletin({variant="full"}:{variant?:"full"|"home"}) {
   return rows.slice(0,LIMIT);
  },[data,day,league,query,status,today]);
  const failedLeagues=data?.failures.map(row=>LEAGUES.find(item=>item.id===row.league_id)?.short??row.league_id).join(", ");
- const clear=()=>{setLeague("all");setStatus("upcoming");setDay("");setQuery("");};
+ const clear=()=>{setLeague("all");setStatusFilter("upcoming");setDay("");setQuery("");};
  return <section className="card match-list-panel fixture-bulletin" aria-label="Günlük ve yaklaşan futbol maçları">
   <header className="fixture-bulletin-header">
    <div className="fixture-bulletin-title"><span className="fixture-bulletin-eyebrow"><Trophy size={14} aria-hidden="true"/> MA-ANALİZ / MAÇ BÜLTENİ</span>
-    <h2>{variant==="home"?"Bugün ve yaklaşan maçlar":"Canlı ve yaklaşan maçlar"}</h2>
+    <h2>{variant==="home"?"Bugün ve yaklaşan maçlar":statusMode==="live"?"Canlı karşılaşmalar":statusMode==="finished"?"Tamamlanan karşılaşmalar":statusMode==="scheduled"?"Yaklaşan karşılaşmalar":"Canlı ve yaklaşan maçlar"}</h2>
     <p>Turnuvaya göre ayrılmış maç kartları · OpenLigaDB kaynak bülteni · Türkiye saati</p>
    </div>
    <button className="fixture-bulletin-refresh" type="button" onClick={()=>setVersion(n=>n+1)}><RefreshCw size={16} aria-hidden="true"/> Yenile</button>
@@ -117,15 +119,15 @@ export function SourceBulletin({variant="full"}:{variant?:"full"|"home"}) {
       <span className="fixture-league-dot" aria-hidden="true"/><span>{item.name}</span>
     </button>)}
    </div>
-   <div className="fixture-bulletin-fields">
-    <label><span>Maç durumu</span><select aria-label="Maç durumu filtresi" value={status} onChange={e=>setStatus(e.target.value)}>
+   <div className={"fixture-bulletin-fields"+(statusMode?" is-tabbed":"")}>
+    {!statusMode&&<label><span>Maç durumu</span><select aria-label="Maç durumu filtresi" value={status} onChange={e=>setStatusFilter(e.target.value)}>
      <option value="upcoming">Canlı ve oynanacak</option><option value="live">Sadece canlı</option><option value="scheduled">Oynanacak</option><option value="finished">Tamamlanan</option><option value="all">Tüm durumlar</option>
-    </select></label>
+    </select></label>}
     <label><span>Tarih · TSİ</span><input aria-label="Maç tarihi filtresi" type="date" value={day}
      min={data?.window_start} max={data?.window_end} onChange={e=>setDay(e.target.value)}/></label>
     <label className="fixture-team-search"><span>Takım ara</span><span className="fixture-search-wrap"><Search size={16} aria-hidden="true"/>
      <input aria-label="Takım ara" value={query} maxLength={80} placeholder="Örn. Bayern München" onChange={e=>setQuery(e.target.value)}/></span></label>
-    {(day||query||league!=="all"||status!=="upcoming")&&<button className="fixture-reset" type="button" onClick={clear}>Filtreleri sıfırla</button>}
+    {(day||query||league!=="all"||(!statusMode&&status!=="upcoming"))&&<button className="fixture-reset" type="button" onClick={clear}>Filtreleri sıfırla</button>}
    </div>
   </div>
   {error?<div className="fixture-bulletin-empty" role="alert"><strong>Veri kaynağına bağlanılamadı</strong>
@@ -140,7 +142,7 @@ export function SourceBulletin({variant="full"}:{variant?:"full"|"home"}) {
     </div>
     {data.failures.length>0&&<p className="fixture-bulletin-warning" role="alert">Bazı kaynaklar okunamadı: {failedLeagues}. Bu liglerde sıfır maç olduğu anlamına gelmez.</p>}
     {shown.length===0?<div className="fixture-bulletin-empty"><CalendarDays size={24} aria-hidden="true"/><strong>Seçilen filtrelerde maç bulunamadı</strong>
-     <p>Filtreleri değiştir veya <Link href="/europe">Avrupa kupaları takviminden</Link> başka bir tarih seç.</p></div>:
+     <p>{statusMode==="live"?"Mevcut kaynak penceresinde canlı durum bildirilen maç yok. Bu, bugün hiç maç olmadığı anlamına gelmez.":statusMode==="finished"?"Kaynağın mevcut penceresinde tamamlanan maç yok. Doğrulanmış sonuçlar için aşağıdaki SQL/R2 bölümünü veya arşivi incele.":<>Filtreleri değiştir veya <Link href="/europe">Avrupa kupaları takviminden</Link> başka bir tarih seç.</>}</p></div>:
      view==="cards"?<div className="fixture-card-grid" aria-label="Maç kartları">
       {shown.map(match=>{
        const tone=leagueTone(match.league_id);

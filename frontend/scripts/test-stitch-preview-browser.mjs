@@ -180,6 +180,19 @@ try {
    if(width===1440) await check(`live_desktop_sidebar_${i}`, `document.querySelectorAll('.navy-top-bar').length===1 && getComputedStyle(document.querySelector('.navy-desktop-links')).display==='flex' && getComputedStyle(document.querySelector('.navy-mobile-toggle')).display==='none'`);
    if(i===1) {
     await wait("!!document.querySelector('.fixture-bulletin .fixture-league-choice')");
+    await check('phase2_three_status_tabs_'+width,"document.querySelectorAll('.navy-match-tabs button').length===3 && document.querySelector('.navy-match-tabs button:nth-child(2)').getAttribute('aria-pressed')==='true'");
+    await check('phase2_single_status_control_'+width,"document.querySelector('.navy-match-center .fixture-bulletin-fields select[aria-label=\"Maç durumu filtresi\"]')===null");
+    await check('phase2_verified_records_separate_'+width,"!!document.querySelector('.navy-match-record-intro') && document.querySelector('.navy-match-record-intro').getBoundingClientRect().top > document.querySelector('.navy-match-source-area').getBoundingClientRect().top");
+    await evaluate("document.querySelector('.navy-match-tabs button:nth-child(1)').click()");
+    await wait("document.querySelector('.fixture-bulletin-empty')?.textContent.includes('canlı durum')");
+    await check('phase2_live_empty_is_truthful_'+width,"document.querySelector('.navy-match-tabs button:nth-child(1)').getAttribute('aria-pressed')==='true' && !document.querySelector('.navy-match-center .fixture-match-card')");
+    await evaluate("document.querySelector('.navy-match-tabs button:nth-child(3)').click()");
+    await wait("document.querySelector('.fixture-bulletin-empty')?.textContent.includes('tamamlanan maç yok')");
+    await check('phase2_finished_empty_is_truthful_'+width,"document.querySelector('.navy-match-tabs button:nth-child(3)').getAttribute('aria-pressed')==='true' && !document.querySelector('.navy-match-center .fixture-match-card')");
+    await evaluate("document.querySelector('.navy-match-tabs button:nth-child(2)').click()");
+    await wait("!!document.querySelector('.navy-match-center .fixture-match-card')");
+    await check('phase2_upcoming_restored_'+width,"document.querySelector('.navy-match-tabs button:nth-child(2)').getAttribute('aria-pressed')==='true'");
+
     await check('real_match_cards_default_'+width,"!!document.querySelector('.fixture-bulletin .fixture-card-grid') && document.querySelector('.fixture-bulletin button[aria-label=\"Kart görünümü\"]').getAttribute('aria-pressed')==='true'");
     await check('real_colorful_league_chip_'+width,"document.querySelector('.fixture-bulletin .fixture-tone-bundesliga')!==null");
     await check('real_league_color_'+width,"getComputedStyle(document.querySelector('.fixture-bulletin .fixture-tone-bundesliga')).getPropertyValue('--fixture-accent').trim().toLowerCase()==='#4edea3'");
@@ -224,6 +237,20 @@ try {
   }
  }
 
+
+ // Dedicated widths for the actual Match Center beyond the primary 390/1440 sweep.
+ for (const width of [360,768,1280]) {
+  await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<700});
+  await call('Emulation.setTouchEmulationEnabled',{enabled:width<700});
+  await call('Page.navigate',{url:new URL('/matches',base).href});
+  await wait("!!document.querySelector('.navy-match-tabs') && !!document.querySelector('.navy-match-hero')");
+  await wait("!!document.querySelector('.navy-match-center .fixture-match-card')");
+  await check('phase2_extra_width_no_overflow_'+width,"document.documentElement.scrollWidth<=innerWidth");
+  await check('phase2_extra_width_tabs_'+width,"document.querySelectorAll('.navy-match-tabs button').length===3");
+  await check('phase2_extra_width_cards_'+width,"document.querySelector('.navy-match-center .fixture-match-card').getBoundingClientRect().width>=230");
+  await shot('navy-match-center-'+width+'.png',true);
+ }
+
  assert.equal(errors.length,0,errors.join(','));
- console.log(`STITCH_BROWSER_PASS ${checks.length} checks; 24 screenshots (12 preview + 12 live)`);
+ console.log(`STITCH_BROWSER_PASS ${checks.length} checks; 27 screenshots (12 preview + 12 live + 3 match center responsive)`);
 } finally { if(socket) socket.close(); child.kill(); await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{}); }
