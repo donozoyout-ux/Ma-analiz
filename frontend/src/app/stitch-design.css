@@ -86,3 +86,8 @@
 }
 [aria-label="Bundesliga takım performansı"] form { display:flex; align-items:center; flex-wrap:wrap; gap:10px; min-width:0; }
 [aria-label="Bundesliga takım performansı"] input { max-width:100%; min-width:0; padding:10px; border:1px solid var(--line); border-radius:4px; background:var(--panel-soft); color:var(--text); }
+
+/* A single observed day remains one column, never a full-width block. */
+.performance-day { flex:0 0 34px; }
+.performance-day small { writing-mode:horizontal-tb; font-size:9px; text-align:center; }
+.performance-bars { gap:14px; background:repeating-linear-gradient(to top,transparent 0,transparent 39px,var(--line) 40px,transparent 41px); }

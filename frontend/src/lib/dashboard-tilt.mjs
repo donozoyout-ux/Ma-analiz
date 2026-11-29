@@ -60,9 +60,10 @@ export function attachDashboardTilt(root, view) {
     if (card && (!(event.relatedTarget instanceof view.Node) || !card.contains(event.relatedTarget))) reset();
   };
   const visibility = () => { if (root.ownerDocument.hidden) reset(); };
-  // Query-string tabs can replace a card without changing the pathname.
+  // Query-string tabs can reuse the same DOM card with different contents.
+  // Reset on child changes too; attributes/styles are deliberately not observed.
   const observer = view.MutationObserver ? new view.MutationObserver(() => {
-    if (card && !root.contains(card)) reset();
+    if (card || frame) reset();
   }) : null;
   observer?.observe(root, {childList:true, subtree:true});
   root.addEventListener('pointermove', move);
