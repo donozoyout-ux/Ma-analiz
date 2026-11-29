@@ -1,0 +1,82 @@
+name: UCL one-day source-only R2 upload
+run-name: UCL 2024-09-17 source-only archive ${{ github.sha }}
+
+on:
+  push:
+    branches: [feature/r2-historical-backfill-2024]
+    paths:
+      - '.github/workflows/ucl-source-r2-one-day-upload.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ucl-source-2024-09-17-r2-one-day
+  cancel-in-progress: false
+
+jobs:
+  single-day:
+    name: Test then write only six source-evidence matches to R2
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      HISTORICAL_COLLECT_ODDS: 'false'
+      AUTO_RETENTION_DELETE_ENABLED: 'false'
+      OPERATIONAL_DELETE_ENABLED: 'false'
+    steps:
+      - name: Checkout exact reviewed branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install backend libraries
+        run: python -m pip install -r requirements.txt
+      - name: Offline checks before any access to R2 credentials
+        run: python -m pytest -q tests/test_openfootball_uefa.py tests/test_openfootball_uefa_r2_backfill.py
+      - name: Live CC0 source day dry-run
+        run: |
+          python -m app.jobs.openfootball_uefa_r2_backfill --dry-run --date 2024-09-17 --league uefa.cl --season 2024-2025 | tee ../ucl-one-day-dry-run.json
+      - name: Verify R2 secret availability without printing values
+        id: credentials
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          if [ -z "$R2_ENDPOINT" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$R2_BUCKET" ]; then
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            echo '{"status":"BLOCKED","error_code":"GITHUB_R2_CREDENTIALS_NOT_CONFIGURED","r2_files_written":0,"live_upload":"NOT_RUN"}' | tee ../ucl-one-day-live-report.json
+          else
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+            echo 'R2_CREDENTIALS_PRESENT'
+          fi
+      - name: Write exactly one UCL source day to immutable R2 Parquet
+        if: steps.credentials.outputs.ready == 'true'
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_REGION: auto
+        run: |
+          set -o pipefail
+          python -m app.jobs.openfootball_uefa_r2_backfill --live --date 2024-09-17 --league uefa.cl --season 2024-2025 --approval ARCHIVE_ONE_DAY_UCL_SOURCE_EVIDENCE_ONLY | tee ../ucl-one-day-live-report.json
+      - name: Save read-back report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ucl-2024-09-17-source-only-r2-${{ github.sha }}
+          path: |
+            ucl-one-day-dry-run.json
+            ucl-one-day-live-report.json
+          if-no-files-found: warn
+          retention-days: 14
