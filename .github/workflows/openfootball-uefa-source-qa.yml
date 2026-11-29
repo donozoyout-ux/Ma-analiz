@@ -1,0 +1,52 @@
+name: OpenFootball UCL archive source safety
+run-name: UCL source evidence and no-write tests ${{ github.sha }}
+
+on:
+  pull_request:
+    branches: [codex/render-single-service]
+    paths:
+      - 'backend/app/providers/openfootball_uefa.py'
+      - 'backend/app/providers/source_policy.py'
+      - 'backend/tests/test_openfootball_uefa.py'
+      - 'backend/app/jobs/openfootball_uefa_r2_backfill.py'
+      - 'backend/tests/test_openfootball_uefa_r2_backfill.py'
+      - '.github/workflows/openfootball-uefa-source-qa.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openfootball-uefa-source-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline-safety:
+    name: Offline source identity and zero R2 writes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout PR code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Verify source adapter and conservative evidence constraints
+        env:
+          DATABASE_URL: ''
+          R2_ENDPOINT: ''
+          R2_ACCESS_KEY_ID: ''
+          R2_SECRET_ACCESS_KEY: ''
+          R2_BUCKET: ''
+          HISTORICAL_COLLECT_ODDS: 'false'
+          AUTO_RETENTION_DELETE_ENABLED: 'false'
+          OPERATIONAL_DELETE_ENABLED: 'false'
+        run: python -m pytest -q tests/test_openfootball_uefa.py tests/test_openfootball_uefa_r2_backfill.py tests/test_multileague_probe.py
