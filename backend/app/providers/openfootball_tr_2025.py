@@ -95,7 +95,7 @@ def parse_day(payload: dict, day: date) -> list[dict]:
         if utc_stamp is not None:
             # Unexpected new schema: review explicitly rather than invent meanings.
             raise ProviderInvalidResponse("OPENFOOTBALL_TR_UNREVIEWED_UTC_SCHEMA")
-        raw_score = (raw.get("score") or {}).get("ft")
+        raw_score = raw["score"].get("ft") if isinstance(raw.get("score"), dict) else None
         ft = score(*raw_score) if isinstance(raw_score, list) and len(raw_score) == 2 else None
         if raw_score is not None and ft is None:
             raise ProviderInvalidResponse("OPENFOOTBALL_TR_SCORE_INVALID")
