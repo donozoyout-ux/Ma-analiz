@@ -8,6 +8,8 @@ from __future__ import annotations
 import argparse
 from datetime import date
 import json
+import os
+import sys
 
 from app.core.config import get_settings
 from app.providers import openfootball_tr as tr
@@ -166,7 +168,12 @@ def main(argv=None) -> int:
                        "matches_found": plan["matches_found"],
                        "source_scores_found": plan["source_scores_found"]})
         print(json.dumps(report, sort_keys=True))
-        return 0
+        # PyArrow's native teardown can abort after verified multi-file writes
+        # on the hosted runner. All synchronous R2 HEAD/GET checks are complete.
+        # Flush the machine-verifiable receipt before exiting; never use this
+        # path for partial/failed uploads.
+        sys.stdout.flush()
+        os._exit(0)
     except Exception as exc:
         print(json.dumps({"status": "BLOCKED_OR_PARTIAL", "error_code": type(exc).__name__,
                           "detail": str(exc)[:180], "live_upload": "NOT_VERIFIED"}))
