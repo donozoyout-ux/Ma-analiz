@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 
 import boto3
@@ -17,6 +18,7 @@ class ObjectInfo:
     size: int
     etag: str | None = None
     metadata: dict[str, str] | None = None
+    last_modified: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -118,7 +120,8 @@ class R2ObjectStore(ParquetObjectStoreMixin):
     def head_object(self, key: str) -> ObjectInfo | None:
         try:
             result = self.client.head_object(Bucket=self.bucket, Key=key)
-            return ObjectInfo(key, result["ContentLength"], result.get("ETag"), result.get("Metadata", {}))
+            return ObjectInfo(key, result["ContentLength"], result.get("ETag"),
+                              result.get("Metadata", {}), result.get("LastModified"))
         except ClientError as exc:
             if exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 404:
                 return None
