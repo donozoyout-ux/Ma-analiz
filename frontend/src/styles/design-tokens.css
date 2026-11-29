@@ -1,0 +1,15 @@
+/* Navy palette variables; do not reset legacy component styles. */
+:root {
+ --navy-bg-primary:#0B1426;
+ --navy-bg-secondary:#101F35;
+ --navy-panel:#13233A;
+ --navy-card:#192D48;
+ --navy-border:#29405D;
+ --navy-text-primary:#F8FAFC;
+ --navy-text-secondary:#B8C7E0;
+ --navy-accent-blue:#60A5FA;
+ --navy-accent-cyan:#37D5E3;
+ --navy-success:#34D399;
+ --navy-warning:#FBBF24;
+ --navy-danger:#F87171;
+}

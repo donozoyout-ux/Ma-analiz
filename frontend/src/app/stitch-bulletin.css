@@ -1,0 +1,135 @@
+/* Colorful, source-backed match bulletin: cards first, table available on demand. */
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin {
+ --fixture-bundesliga:#4EDEA3;
+ --fixture-champions:#66A8FF;
+ --fixture-europa:#FFB95F;
+ --fixture-conference:#C9A5FF;
+ --fixture-neutral:#B5BEC9;
+ padding:0; border:1px solid #303A40; border-radius:12px;
+ background:#151A20; overflow:hidden; min-width:0;
+}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-header {padding:22px 24px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid #2D353C;min-width:0}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-title {min-width:0}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-eyebrow {display:inline-flex;align-items:center;gap:7px;color:#4EDEA3;font-size:10px;letter-spacing:.085em;font-weight:750}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-header h2 {margin:8px 0 6px;font-size:22px;line-height:1.25;letter-spacing:-.025em;color:#F2F6F8;font-weight:750}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-header p {margin:0;color:#AAB9B8;font-size:12px;line-height:1.5}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-refresh {display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;white-space:nowrap;padding:8px 13px;border:1px solid #3A464E;border-radius:8px;background:#20272D;color:#E0E2EA;font-size:12px;font-weight:650}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-refresh:hover {color:#4EDEA3;border-color:#35765D;background:#20372F}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-stats {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:18px 24px 12px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-stats > div {min-width:0;display:flex;align-items:center;gap:10px;padding:12px 14px;background:#1D252C;border:1px solid #2E3A43;border-radius:9px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-stats small {color:#BDCAD0;font-size:11px;line-height:1.4;font-weight:600}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-stats strong {margin-left:auto;color:#F1F5F9;font-size:21px;line-height:1.2;letter-spacing:-.02em;font-weight:750;font-variant-numeric:tabular-nums}
+:is(.shell.stitch-live,.stitch-stage) .fixture-stat-dot {display:inline-block;width:10px;height:10px;flex:none;border-radius:50%;background:#81919F}
+:is(.shell.stitch-live,.stitch-stage) .fixture-dot-live {background:#FB7185;box-shadow:0 0 0 3px #FB718522}
+:is(.shell.stitch-live,.stitch-stage) .fixture-dot-today {background:#4EDEA3;box-shadow:0 0 0 3px #4EDEA322}
+:is(.shell.stitch-live,.stitch-stage) .fixture-dot-future {background:#66A8FF;box-shadow:0 0 0 3px #66A8FF22}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-filters {padding:12px 24px 18px;border-bottom:1px solid #2D353C}
+:is(.shell.stitch-live,.stitch-stage) .fixture-filter-heading {display:flex;align-items:baseline;gap:12px;margin-bottom:11px;flex-wrap:wrap}
+:is(.shell.stitch-live,.stitch-stage) .fixture-filter-heading strong {color:#F0F5F9;font-size:12px;font-weight:700}
+:is(.shell.stitch-live,.stitch-stage) .fixture-filter-heading span {color:#91A3AB;font-size:11px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-league-choices {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:17px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-league-choice {--fixture-accent:var(--fixture-neutral);display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:8px 13px;border-radius:8px;border:1px solid #3B454D;background:#1D252B;color:#CBD6DC;font-size:12px;font-weight:650;white-space:nowrap;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .16s ease}
+:is(.shell.stitch-live,.stitch-stage) .fixture-tone-bundesliga {--fixture-accent:var(--fixture-bundesliga)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-tone-champions {--fixture-accent:var(--fixture-champions)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-tone-europa {--fixture-accent:var(--fixture-europa)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-tone-conference {--fixture-accent:var(--fixture-conference)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-tone-all,:is(.shell.stitch-live,.stitch-stage) .fixture-tone-other {--fixture-accent:var(--fixture-neutral)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-league-choice .fixture-league-dot,:is(.shell.stitch-live,.stitch-stage) .fixture-league-tag .fixture-league-dot {display:block;flex:none;width:8px;height:8px;background:var(--fixture-accent);border-radius:50%;box-shadow:0 0 0 3px color-mix(in srgb,var(--fixture-accent) 16%,transparent)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-league-choice:is(:hover,.is-selected) {border-color:var(--fixture-accent);background:color-mix(in srgb,var(--fixture-accent) 12%,#1D252B);color:#F7FAFD}
+:is(.shell.stitch-live,.stitch-stage) .fixture-league-choice.is-selected {box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--fixture-accent) 35%,transparent)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-fields {display:grid;grid-template-columns:minmax(160px,1fr) minmax(145px,1fr) minmax(190px,1.3fr) auto;align-items:end;gap:12px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-fields label {display:grid;gap:7px;min-width:0;color:#B3C1C8;font-size:11px;font-weight:600}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-fields :is(select,input) {width:100%;min-width:0;height:43px;padding:10px 12px;border:1px solid #3B4850;border-radius:7px;background:#1E252C;color:#EDF3F6;font-size:12px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-fields input::placeholder {color:#91A3AB}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-fields .fixture-search-wrap {position:relative;display:block}
+:is(.shell.stitch-live,.stitch-stage) .fixture-search-wrap svg {position:absolute;top:13px;left:12px;color:#8DA5B0;pointer-events:none}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-fields .fixture-search-wrap input {padding-left:37px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-reset {min-height:43px;padding:9px 12px;border:1px solid #3B4850;border-radius:7px;background:#20272D;color:#BFD4DC;font-size:11px;font-weight:650}
+:is(.shell.stitch-live,.stitch-stage) .fixture-reset:hover {color:#4EDEA3;border-color:#4EDEA3}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-results {padding:20px 24px 22px;min-width:0}
+:is(.shell.stitch-live,.stitch-stage) .fixture-results-heading {display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-results-heading > div:first-child {display:grid;gap:5px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-results-heading strong {color:#F2F6FA;font-size:14px;letter-spacing:-.01em}
+:is(.shell.stitch-live,.stitch-stage) .fixture-results-heading span {color:#99ABB4;font-size:11px;line-height:1.4}
+:is(.shell.stitch-live,.stitch-stage) .fixture-view-switch {display:flex;gap:4px;padding:4px;border:1px solid #344049;border-radius:8px;background:#192127}
+:is(.shell.stitch-live,.stitch-stage) .fixture-view-switch button {display:inline-flex;align-items:center;gap:7px;justify-content:center;padding:8px 11px;min-height:34px;border:1px solid transparent;background:transparent;border-radius:6px;font-weight:650;font-size:11px;color:#B7C9D1}
+:is(.shell.stitch-live,.stitch-stage) .fixture-view-switch button:hover {color:#FFF}
+:is(.shell.stitch-live,.stitch-stage) .fixture-view-switch button.is-selected {border-color:#387D61;background:#10372A;color:#70EABB}
+:is(.shell.stitch-live,.stitch-stage) .fixture-card-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-match-card {min-width:0;display:flex;flex-direction:column;gap:13px;padding:17px 18px 14px;border:1px solid #324048;border-top:3px solid var(--fixture-accent);background:linear-gradient(150deg,color-mix(in srgb,var(--fixture-accent) 6%,#1C242A),#1A2228 52%);border-radius:10px;box-shadow:0 5px 20px #00000020;transition:border-color .16s ease,transform .16s ease,box-shadow .16s ease}
+:is(.shell.stitch-live,.stitch-stage) .fixture-match-card:hover {border-color:var(--fixture-accent);transform:translateY(-2px);box-shadow:0 10px 22px #00000040}
+:is(.shell.stitch-live,.stitch-stage) .fixture-card-top {display:flex;align-items:center;justify-content:space-between;gap:9px;min-width:0}
+:is(.shell.stitch-live,.stitch-stage) .fixture-league-tag {display:inline-flex;align-items:center;gap:8px;min-width:0;padding:6px 9px;border:1px solid color-mix(in srgb,var(--fixture-accent) 35%,#324048);border-radius:6px;color:var(--fixture-accent);background:color-mix(in srgb,var(--fixture-accent) 10%,#202931);font-size:11px;line-height:16px;font-weight:750}
+:is(.shell.stitch-live,.stitch-stage) .fixture-match-status {display:inline-flex;align-items:center;gap:7px;color:#B9C7CF;font-size:10px;line-height:16px;font-weight:700;white-space:nowrap}
+:is(.shell.stitch-live,.stitch-stage) .fixture-match-status.is-live {color:#FF8F9C}
+:is(.shell.stitch-live,.stitch-stage) .fixture-match-status.is-finished {color:#AFC5DB}
+:is(.shell.stitch-live,.stitch-stage) .fixture-status-pulse {display:block;background:#FB7185;width:7px;height:7px;border-radius:50%;box-shadow:0 0 0 3px #FB718527}
+:is(.shell.stitch-live,.stitch-stage) .fixture-card-date {display:inline-flex;align-items:center;gap:7px;color:#AABDC5;font-size:11px;font-variant-numeric:tabular-nums}
+:is(.shell.stitch-live,.stitch-stage) .fixture-match-body {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:15px;min-height:76px;padding:2px 0}
+:is(.shell.stitch-live,.stitch-stage) .fixture-team-names {display:grid;gap:5px;min-width:0}
+:is(.shell.stitch-live,.stitch-stage) .fixture-team-names strong {color:#F3F7FA;font-family:var(--font-space),sans-serif;font-size:16px;line-height:22px;font-weight:650;overflow-wrap:anywhere}
+:is(.shell.stitch-live,.stitch-stage) .fixture-team-names > span {font-size:10px;line-height:13px;color:#93A6AE;font-weight:700;letter-spacing:.1em}
+:is(.shell.stitch-live,.stitch-stage) .fixture-score {min-width:60px;white-space:nowrap;text-align:center;font-family:var(--font-space),sans-serif;font-size:20px;line-height:26px;font-weight:700;font-variant-numeric:tabular-nums;color:#F3F6F8}
+:is(.shell.stitch-live,.stitch-stage) .fixture-card-footer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding-top:11px;border-top:1px solid #323E45;color:#91A5B0;font-size:10px;line-height:16px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-card-footer > span:first-child {display:inline-flex;gap:6px;align-items:center}
+:is(.shell.stitch-live,.stitch-stage) .fixture-card-footer svg {color:var(--fixture-accent)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-warning {margin:0 0 14px;padding:11px 13px;border:1px solid #73532C;border-radius:8px;background:#362817;color:#FFCF8A;font-size:11px;line-height:1.5}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-empty {display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:10px;min-height:175px;padding:25px;color:#B7C4CC}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-empty svg {color:#4EDEA3}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-empty strong {color:#F1F5F9;font-size:15px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-empty p {max-width:480px;margin:0;font-size:12px;line-height:1.5}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-empty a {color:#4EDEA3;text-decoration:underline}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-footer {display:flex;flex-wrap:wrap;gap:7px 18px;justify-content:space-between;padding:13px 24px 17px;border-top:1px solid #2D353C;color:#94A8B0;font-size:10px;line-height:1.6}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin :is(button,input,select,a):focus-visible {outline:3px solid #4EDEA3;outline-offset:3px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin .source-fixtures-scroll {max-width:100%}
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin .source-fixtures-table {min-width:630px}
+@media (max-width:1020px) {
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-fields {grid-template-columns:repeat(2,minmax(0,1fr))}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-reset {align-self:end}
+}
+@media (max-width:700px) {
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-header {padding:17px 14px 13px;align-items:flex-start}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-header h2 {font-size:19px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-header p {font-size:11px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-refresh {padding:8px 10px;font-size:0}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-refresh svg {width:18px;height:18px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-stats {padding:13px 14px 8px;gap:7px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-stats > div {display:grid;justify-items:center;text-align:center;gap:5px;padding:10px 5px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-stats strong {margin:0;font-size:19px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-stats small {font-size:10px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-filters {padding:13px 14px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-league-choices {display:flex;overflow-x:auto;flex-wrap:nowrap;padding:3px 2px 8px;scrollbar-width:thin}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-fields {grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-team-search {grid-column:1/-1}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-reset {grid-column:1/-1}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-results {padding:14px 12px 18px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-card-grid {grid-template-columns:1fr;gap:11px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-match-card {padding:14px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-team-names strong {font-size:15px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-footer {padding:13px 14px}
+ :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin .source-fixtures-table {min-width:0}
+}
+@media (prefers-reduced-motion:reduce) {
+ :is(.shell.stitch-live,.stitch-stage) .fixture-match-card,:is(.shell.stitch-live,.stitch-stage) .fixture-league-choice {transition:none;transform:none}
+}
+
+/* Team-analysis filter alignment, matching the screenshot callout; no API changes. */
+.shell.stitch-live .stitch-team-filter {
+ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) auto;
+ grid-template-rows:auto auto auto; align-items:end; gap:9px 12px; padding:18px;
+}
+.shell.stitch-live .stitch-team-filter label[for="analysis-league"] {grid-column:1;grid-row:1}
+.shell.stitch-live .stitch-team-filter #analysis-league {grid-column:1;grid-row:2}
+.shell.stitch-live .stitch-team-filter label[for="analysis-season"] {grid-column:2;grid-row:1}
+.shell.stitch-live .stitch-team-filter #analysis-season {grid-column:2;grid-row:2}
+.shell.stitch-live .stitch-team-filter label[for="bundesliga-team"] {grid-column:3;grid-row:1}
+.shell.stitch-live .stitch-team-filter #bundesliga-team {grid-column:3;grid-row:2}
+.shell.stitch-live .stitch-team-filter button[type="submit"] {grid-column:4;grid-row:2;white-space:nowrap}
+.shell.stitch-live .stitch-team-filter .stitch-team-filter-hint {grid-column:1/-1;grid-row:3}
+@media(max-width:950px) {
+ .shell.stitch-live .stitch-team-filter {grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto auto auto auto}
+ .shell.stitch-live .stitch-team-filter label[for="bundesliga-team"] {grid-column:1;grid-row:3}
+ .shell.stitch-live .stitch-team-filter #bundesliga-team {grid-column:1/-1;grid-row:4}
+ .shell.stitch-live .stitch-team-filter button[type="submit"] {grid-column:1/-1;grid-row:5}
+ .shell.stitch-live .stitch-team-filter .stitch-team-filter-hint {grid-column:1/-1;grid-row:6}
+}

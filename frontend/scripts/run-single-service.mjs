@@ -69,6 +69,7 @@ function shutdown(exitCode = 0, signal = "SIGTERM") {
 function startChild(name, command, args, cwd, env) {
   const child = spawn(command, args, { cwd, env, stdio: "inherit", windowsHide: true });
   children.push(child);
+  if (child.pid) console.log(`${name} process started (pid=${child.pid}).`);
   child.once("error", () => {
     console.error(`${name} process could not be started.`);
     void shutdown(1);
@@ -84,8 +85,9 @@ function startChild(name, command, args, cwd, env) {
 }
 
 async function waitForBackend(child) {
-  const timeoutMs = Number(process.env.BACKEND_STARTUP_TIMEOUT_MS || "30000");
-  const deadline = Date.now() + (Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 30_000);
+  // Leave room for a cold, CPU-limited instance; this remains a bounded wait.
+  const timeoutMs = Number(process.env.BACKEND_STARTUP_TIMEOUT_MS || "90000");
+  const deadline = Date.now() + (Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 90_000);
   const healthUrl = `http://127.0.0.1:${backendPort}/health/live`;
 
   while (Date.now() < deadline) {
@@ -104,6 +106,22 @@ async function waitForBackend(child) {
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   throw new Error("Backend did not become ready before the startup timeout.");
+}
+
+
+function launchScopedArchive() {
+  // Explicit, temporary operator opt-in. Never triggered by the normal web deployment.
+  const expected = "ARCHIVE_ES_EN_2024_2027_R2_ONLY";
+  if (process.env.ES_EN_R2_ONE_SHOT_APPROVAL !== expected) return;
+  console.log("ES_EN_R2_ARCHIVE_ONE_SHOT_STARTED");
+  const child = spawn(pythonCommand,
+    ["-m", "app.jobs.es_en_season_r2", "--live", "--approval", expected],
+    { cwd: backendRoot, env: runtimeEnv, stdio: "inherit", windowsHide: true });
+  child.once("error", () => console.error("ES_EN_R2_ARCHIVE_ONE_SHOT_SPAWN_FAILED"));
+  child.once("exit", (code, signal) => {
+    console.log(code === 0 && !signal ? "ES_EN_R2_ARCHIVE_ONE_SHOT_COMPLETED" :
+      "ES_EN_R2_ARCHIVE_ONE_SHOT_FAILED");
+  });
 }
 
 async function main() {
@@ -126,12 +144,19 @@ async function main() {
       frontendRoot,
       { ...runtimeEnv, HOSTNAME: "0.0.0.0", PORT: String(renderPort) },
     );
+    launchScopedArchive();
   } catch (error) {
     console.error(`Single-service startup failed: ${error.message}`);
     await shutdown(1);
   }
 }
 
-process.on("SIGTERM", () => void shutdown(0, "SIGTERM"));
-process.on("SIGINT", () => void shutdown(0, "SIGINT"));
+process.on("SIGTERM", () => {
+  console.log("Single-service received SIGTERM; stopping both children.");
+  void shutdown(0, "SIGTERM");
+});
+process.on("SIGINT", () => {
+  console.log("Single-service received SIGINT; stopping both children.");
+  void shutdown(0, "SIGINT");
+});
 void main();
