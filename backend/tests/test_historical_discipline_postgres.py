@@ -2,6 +2,7 @@
 import os
 from dataclasses import replace
 from datetime import date
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, select, text
@@ -9,7 +10,9 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 URL = "postgresql+psycopg://discipline_test@127.0.0.1:55472/discipline_test"
-if os.environ.get("DISCIPLINE_TEST_DATABASE_URL") != URL:
+if os.environ.get("DISCIPLINE_TEST_DATABASE_URL") == "postgresql+psycopg://ledger_test@127.0.0.1:55471/ledger71":
+    URL = os.environ["DISCIPLINE_TEST_DATABASE_URL"]
+if os.environ.get("DISCIPLINE_TEST_DATABASE_URL") != URL or (Path(__file__).resolve().parents[2] / ".env").exists():
     pytest.skip("explicit local isolated discipline test DB required", allow_module_level=True)
 
 from app.historical.discipline_csv import DisciplineRow
@@ -206,7 +209,7 @@ def test_read_only_target_preflight_against_isolated_postgres_without_r2_mutatio
         # Current Alembic head and real table presence from CI migration.
         before = db.execute(text("SELECT COUNT(*) FROM historical_discipline_matches")).scalar_one()
         report = inspect_destination(
-            db, bucket, database_name="discipline_test", bucket="isolated-r2-test",
+            db, bucket, database_name=engine.url.database, bucket="isolated-r2-test",
         )
         after = db.execute(text("SELECT COUNT(*) FROM historical_discipline_matches")).scalar_one()
         assert before == after

@@ -14,7 +14,7 @@ from sqlalchemy.engine import make_url
 
 from app.jobs.historical_discipline_import import LEGACY_DATABASE_NAMES
 
-EXPECTED_HEAD = "0011_historical_discipline"
+EXPECTED_HEAD = "0013_ledger_discipline_merge"
 _DATASET_PREFIX = "match-statistics/"
 
 
@@ -42,28 +42,13 @@ def inspect_destination(session, s3_client, *, database_name: str, bucket: str) 
     A successful LIST shows at most that the configured bucket is readable.
     It does not establish R2 PUT/conditional-write or downstream licensing.
     """
-    actual = session.execute(text("SELECT current_database()")).scalar_one()
-    if actual != database_name:
-        raise DestinationBlocked("DATABASE_CONNECTION_IDENTITY_MISMATCH")
-    rows = session.execute(text("SELECT version_num FROM public.alembic_version")).all()
-    heads = [row[0] for row in rows]
-    if heads != [EXPECTED_HEAD]:
-        raise DestinationBlocked("ALEMBIC_HEAD_MISMATCH")
-    tables = session.execute(text("""
-        SELECT
-          to_regclass('public.archive_jobs') IS NOT NULL AS archive_jobs,
-          to_regclass('public.historical_discipline_matches') IS NOT NULL AS stats,
-          to_regclass('public.active_matches') IS NOT NULL AS active_matches
-    """)).one()
-    if not all(tables):
-        raise DestinationBlocked("REQUIRED_SQL_TABLE_MISSING")
+    verify_database(session, database_name=database_name)
     result = session.execute(text("""
         SELECT COUNT(*) AS verified_partitions
         FROM public.archive_jobs
         WHERE dataset_type='match-statistics' AND status='VERIFIED'
     """)).scalar_one()
     try:
-        # Never enumerate, download, overwrite or delete any match-statistics.
         s3_client.list_objects_v2(Bucket=bucket, Prefix=_DATASET_PREFIX, MaxKeys=1)
     except Exception as exc:
         raise DestinationBlocked("R2_READ_ONLY_ACCESS_FAILED") from exc
@@ -80,6 +65,28 @@ def inspect_destination(session, s3_client, *, database_name: str, bucket: str) 
         "real_match_data_uploaded": False,
         "write_operations_performed": 0,
     }
+
+
+def verify_database(session, *, database_name: str) -> None:
+    """Run on the actual writer connection before R2 writes; URL names aren't proof."""
+    actual = session.execute(text("SELECT current_database()")).scalar_one()
+    if actual != database_name:
+        raise DestinationBlocked("DATABASE_CONNECTION_IDENTITY_MISMATCH")
+    rows = session.execute(text("SELECT version_num FROM public.alembic_version")).all()
+    heads = [row[0] for row in rows]
+    if heads != [EXPECTED_HEAD]:
+        raise DestinationBlocked("ALEMBIC_HEAD_MISMATCH")
+    tables = session.execute(text("""
+        SELECT
+          to_regclass('public.archive_jobs') IS NOT NULL AS archive_jobs,
+          to_regclass('public.historical_discipline_matches') IS NOT NULL AS stats,
+          to_regclass('public.active_matches') IS NOT NULL AS active_matches,
+          to_regclass('public.prediction_evidence') IS NOT NULL AS prediction_evidence,
+          to_regclass('public.prediction_publications') IS NOT NULL AS publications,
+          to_regclass('public.prediction_settlements') IS NOT NULL AS settlements
+    """)).one()
+    if not all(tables):
+        raise DestinationBlocked("REQUIRED_SQL_TABLE_MISSING")
 
 
 def main(argv=None) -> int:

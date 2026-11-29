@@ -6,6 +6,7 @@ training, prediction settlement or destructive cleanup.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -13,7 +14,8 @@ from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
 from app.historical.discipline_csv import LEAGUES, SEASONS, preview
-from app.historical.discipline_archive import archive_source_file, _validate_report, DATASET
+from app.historical.discipline_archive import archive_source_file, partition_rows, _validate_report, DATASET
+from app.storage.r2 import parquet_bytes
 from app.models.historical_discipline import HistoricalDisciplineMatch
 from app.models.metadata import ArchiveJob
 from app.storage.archive import ArchiveReceipt, SQLArchiveTracker
@@ -62,6 +64,9 @@ def write_verified_file(
     expected_prefix = f"{DATASET}/season={season}/league={league}/date={anchor.isoformat()}/part=source-{report['file_sha256']}.parquet"
     if receipt.key != expected_prefix:
         raise ValueError("R2_SOURCE_PARTITION_IDENTITY_MISMATCH")
+    expected_payload = parquet_bytes(partition_rows(report, permission_reference=permission_reference))
+    if hashlib.sha256(expected_payload).hexdigest() != receipt.checksum or len(expected_payload) != receipt.size:
+        raise ValueError("R2_SQL_CONTENT_MISMATCH")
     imported = skipped = 0
     for row in report["rows"]:
         current = session.get(HistoricalDisciplineMatch, row.source_key)
@@ -109,12 +114,16 @@ def main(argv=None) -> int:
     parser.add_argument("--write", action="store_true", help="Explicitly request R2 upload and SQL index")
     parser.add_argument("--confirm-r2-upload", action="store_true", help="Independent explicit upload confirmation")
     parser.add_argument("--acknowledge-source-terms", action="store_true")
+    parser.add_argument("--confirm-database-name")
+    parser.add_argument("--confirm-r2-bucket")
     args = parser.parse_args(argv)
     try:
         report = preview(args.file, league=args.league, season_code=args.season)
         public = {key: value for key, value in report.items() if key != "rows"}
         public.update(status="DRY_RUN_ONLY", database_writes=0, r2_writes=0, r2="NOT_RUN")
         if args.write:
+            if not args.confirm_database_name or not args.confirm_r2_bucket:
+                raise ValueError("LIVE_TARGET_CONFIRMATION_REQUIRED")
             if not args.acknowledge_source_terms or not args.confirm_r2_upload or not args.permission_reference or (
                     args.expected_sha256 != report["file_sha256"]):
                 raise ValueError("PERMISSION_AND_SHA256_R2_CONFIRMATION_REQUIRED")
@@ -122,6 +131,8 @@ def main(argv=None) -> int:
             from app.db.session import SessionLocal
             from app.storage.r2 import R2ObjectStore
             cfg = get_settings()
+            from app.jobs.discipline_target_preflight import verify_target_names, verify_database
+            verify_target_names(cfg, expected_database=args.confirm_database_name, expected_bucket=args.confirm_r2_bucket)
             if not cfg.database_url_valid or SessionLocal is None or not cfg.r2_configured:
                 raise ValueError("SQL_OR_R2_NOT_CONFIGURED")
             database = (make_url(cfg.database_url).database or "").casefold()
@@ -130,6 +141,7 @@ def main(argv=None) -> int:
             store = R2ObjectStore(settings=cfg)
             try:
                 with SessionLocal() as session:
+                    verify_database(session, database_name=args.confirm_database_name)
                     result = archive_then_index(session, store, report=report,
                                                 permission_reference=args.permission_reference)
             finally:
@@ -141,7 +153,7 @@ def main(argv=None) -> int:
                           r2_rows=result["r2_rows"], r2_bytes=result["r2_size_bytes"])
         print(json.dumps(public, ensure_ascii=False, indent=2))
         return 0
-    except (ValueError, OSError) as exc:
+    except Exception as exc:
         code = str(exc) if str(exc).isupper() and len(str(exc)) < 120 else "DISCIPLINE_IMPORT_FAILED"
         parser.exit(2, code + "\n")
     return 2
@@ -149,3 +161,4 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

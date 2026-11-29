@@ -69,7 +69,8 @@ def load_batch_plan(directory: Path, *, rights_ref: str) -> list[dict]:
     return sorted(ready, key=lambda r: (r["season"], r["league"]))
 
 
-def run_upload(session_factory, store, plans: list[dict], *, permission_reference: str) -> list[dict]:
+def run_upload(session_factory, store, plans: list[dict], *, permission_reference: str,
+               expected_database: str | None = None) -> list[dict]:
     """Fully validated plans only; one independently verified R2+SQL transaction per file.
 
     An R2 object may persist if SQL fails; a subsequent idempotent rerun
@@ -83,6 +84,9 @@ def run_upload(session_factory, store, plans: list[dict], *, permission_referenc
     for report in plans:
         with session_factory() as session:
             try:
+                if expected_database is not None:
+                    from app.jobs.discipline_target_preflight import verify_database
+                    verify_database(session, database_name=expected_database)
                 result = archive_then_index(session, store, report=report,
                                             permission_reference=permission_reference)
             except Exception:
@@ -136,7 +140,8 @@ def main(argv=None) -> int:
             raise ValueError("R2_BUCKET_REVIEW_REQUIRED")
         store = R2ObjectStore(settings=cfg)
         try:
-            results = run_upload(SessionLocal,store,plan,permission_reference=args.permission_reference)
+            results = run_upload(SessionLocal,store,plan,permission_reference=args.permission_reference,
+                                 expected_database=args.confirm_database_name)
         finally:
             if hasattr(store.client,"close"):
                 store.client.close()

@@ -31,6 +31,7 @@ def upgrade():
 
 def downgrade():
     bind = op.get_bind()
+    bind.execute(sa.text("LOCK TABLE historical_discipline_matches IN ACCESS EXCLUSIVE MODE"))
     if bind.execute(sa.text("SELECT EXISTS (SELECT 1 FROM historical_discipline_matches)")).scalar():
         raise RuntimeError("DISCIPLINE_ARCHIVE_NOT_EMPTY_BACKUP_REQUIRED")
     op.drop_index("ix_discipline_teams", table_name="historical_discipline_matches")

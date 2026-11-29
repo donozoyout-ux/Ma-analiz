@@ -24,7 +24,7 @@ def run():
     source = dict(host="127.0.0.1",port=55471,user="ledger_test",dbname="ledger71")
     target = dict(host="127.0.0.1",port=55472,user="restore_admin",dbname="ledger71_restore")
     image=os.environ.get("LEDGER_TEST_CLIENT_IMAGE")
-    if image not in (None,"postgres:16"):
+    if image not in (None,"postgres:16","postgres:18"):
         raise RuntimeError("UNAPPROVED_ISOLATED_CLIENT_IMAGE")
     workspace=None
     def client_args(args):
@@ -44,19 +44,19 @@ def run():
     for binary in ("pg_dump","pg_dumpall","pg_restore","psql","createdb"):
         version=subprocess.check_output(client_args([binary,"--version"]),env=env,text=True)
         assert int(re.search(r"(\d+)\.",version)[1])==major, "MATCHING_POSTGRES_CLIENT_REQUIRED"
-    tables = ("prediction_publications","prediction_settlements","prediction_evidence")
+    tables = ("prediction_publications","prediction_settlements","prediction_evidence","historical_discipline_matches")
     def snapshot(config):
         with psycopg.connect(**config) as conn:
             conn.execute("SET TIME ZONE 'UTC'")
             result = []
             for table in tables:
-                rows=conn.execute(sql.SQL("SELECT row_to_json(t)::text FROM {} t ORDER BY id").format(sql.Identifier(table))).fetchall()
+                rows=conn.execute(sql.SQL("SELECT row_to_json(t)::text FROM {} t ORDER BY {}").format(sql.Identifier(table),sql.Identifier("source_key" if table=="historical_discipline_matches" else "id"))).fetchall()
                 result.append((len(rows),hashlib.sha256("\n".join(row[0] for row in rows).encode()).hexdigest()))
-            functions=conn.execute("SELECT p.proname,p.prosecdef,p.proconfig,r.rolname,p.proacl::text FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner WHERE p.proname LIKE 'prediction_%' ORDER BY p.proname").fetchall()
-            triggers=conn.execute("SELECT c.relname,t.tgname,t.tgenabled FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid WHERE c.relname LIKE 'prediction_%' AND NOT t.tgisinternal ORDER BY 1,2").fetchall()
+            functions=conn.execute("SELECT p.proname,p.prosecdef,p.proconfig,r.rolname,p.proacl::text FROM pg_proc p JOIN pg_roles r ON r.oid=p.proowner WHERE (p.proname LIKE 'prediction_%' OR p.proname='historical_discipline_immutable') ORDER BY p.proname").fetchall()
+            triggers=conn.execute("SELECT c.relname,t.tgname,t.tgenabled FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid WHERE (c.relname LIKE 'prediction_%' OR c.relname='historical_discipline_matches') AND NOT t.tgisinternal ORDER BY 1,2").fetchall()
             return result,functions,triggers
     before=snapshot(source)
-    assert all(count>0 for count,_ in before[0]), "run synthetic ledger tests first"
+    assert all(count>0 for count,_ in before[0][:3]), "run synthetic ledger tests first"
     with tempfile.TemporaryDirectory(prefix="ledger71-synthetic-backup-") as directory:
         workspace=directory
         dump=str(Path(directory)/"ledger.dump"); roles=str(Path(directory)/"roles.sql")
@@ -67,7 +67,7 @@ def run():
         command("pg_restore","-h","127.0.0.1","-p","55472","-U","restore_admin","-d","ledger71_restore","--exit-on-error",dump)
     assert snapshot(target)==before, "RESTORE_DATA_OR_GUARDS_MISMATCH"
     with psycopg.connect(**target) as conn:
-        assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]=="0012_prediction_evidence"
+        assert conn.execute("SELECT version_num FROM alembic_version").fetchone()[0]=="0013_ledger_discipline_merge"
         for role in ("ma_ledger_reader","ma_ledger_writer","ma_ledger_verifier"):
             flags=conn.execute("SELECT rolsuper,rolcreatedb,rolcreaterole,rolcanlogin,rolreplication,rolbypassrls FROM pg_roles WHERE rolname=%s",(role,)).fetchone()
             assert flags==(False,)*6

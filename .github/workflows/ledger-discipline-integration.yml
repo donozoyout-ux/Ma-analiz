@@ -1,0 +1,74 @@
+name: Ledger and discipline integration (isolated)
+on:
+  pull_request:
+    paths: ['backend/**', '.github/workflows/ledger-discipline-integration.yml']
+permissions:
+  contents: read
+jobs:
+  integrated:
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: ['16', '18']
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_USER: ledger_test
+          POSTGRES_PASSWORD: synthetic-only
+          POSTGRES_DB: ledger71
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['55471:5432']
+        options: --health-cmd "pg_isready -U ledger_test -d ledger71" --health-interval 5s --health-timeout 5s --health-retries 10
+      restore:
+        image: postgres:${{ matrix.pg }}
+        env:
+          POSTGRES_USER: restore_admin
+          POSTGRES_PASSWORD: synthetic-only
+          POSTGRES_DB: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['55472:5432']
+        options: --health-cmd "pg_isready -U restore_admin -d postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql://ledger_test@127.0.0.1:55471/ledger71
+      LEDGER_TEST_DATABASE_URL: postgresql+psycopg://ledger_test@127.0.0.1:55471/ledger71
+      DISCIPLINE_TEST_DATABASE_URL: postgresql+psycopg://ledger_test@127.0.0.1:55471/ledger71
+      LEDGER_TEST_CLIENT_IMAGE: postgres:${{ matrix.pg }}
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Both parent upgrade paths and empty downgrade
+        run: |
+          python -m alembic upgrade 0012_prediction_evidence
+          python -m alembic upgrade head
+          python -m alembic downgrade 0010_active_statistics
+          python -m alembic upgrade 0011_historical_discipline
+          python -m alembic upgrade head
+      - name: Shared database, synthetic object store, both features
+        run: >-
+          python -m pytest -q tests/test_prediction_ledger_rules.py tests/test_prediction_ledger_postgres.py
+          tests/test_prediction_ledger_evidence.py tests/test_historical_discipline_csv.py
+          tests/test_historical_discipline_stats.py tests/test_historical_discipline_r2.py
+          tests/test_historical_discipline_postgres.py tests/test_discipline_target_preflight.py
+          tests/test_discipline_source_download.py tests/test_ledger_discipline_integration.py
+      - name: Restore both histories into second cluster
+        run: python tests/ledger_restore_rehearsal.py
+      - name: Nonempty downgrade retains both histories
+        run: |
+          if python -m alembic downgrade 0010_active_statistics > "$RUNNER_TEMP/integration-downgrade.log" 2>&1; then
+            echo 'Unexpected nonempty downgrade'
+            exit 1
+          fi
+          grep -Eq 'LEDGER_NOT_EMPTY_BACKUP_AND_MANUAL_REVIEW_REQUIRED|DISCIPLINE_ARCHIVE_NOT_EMPTY_BACKUP_REQUIRED' "$RUNNER_TEMP/integration-downgrade.log"
+          python -m alembic current

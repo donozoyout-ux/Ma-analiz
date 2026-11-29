@@ -39,7 +39,7 @@ def test_preflight_cannot_use_incomplete_environment():
 
 
 class FakeSession:
-    def __init__(self, *, revision="0011_historical_discipline", missing_tables=False):
+    def __init__(self, *, revision="0013_ledger_discipline_merge", missing_tables=False):
         self.revision=revision
         self.missing_tables=missing_tables
         self.read_queries=[]

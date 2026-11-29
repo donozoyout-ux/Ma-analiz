@@ -25,9 +25,15 @@ export function BundesligaTeamPerformance() {
     })
       .then(async response => {
         if (!response.ok) throw new Error("TEAM_STATS_UNAVAILABLE");
-        return response.json() as Promise<Stats>;
+        const value = await response.json();
+        const counts = ["played", "wins", "draws", "losses", "goals_for", "goals_against", "home_played", "home_wins", "away_played", "away_wins"];
+        if (!value || typeof value.team !== "string" || !Number.isSafeInteger(value.goal_difference) ||
+            !counts.every(key => Number.isSafeInteger(value[key]) && value[key] >= 0) ||
+            !Array.isArray(value.form) || !value.form.every((item: unknown) => typeof item === "string") ||
+            !Array.isArray(value.warnings)) throw new Error("TEAM_STATS_INVALID");
+        return value as Stats;
       })
-      .then(setData)
+      .then(value => { if (!controller.signal.aborted) setData(value); })
       .catch(e => { if (e.name !== "AbortError") setError(true); });
     return () => controller.abort();
   }, [query, retry]);

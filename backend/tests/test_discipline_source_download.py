@@ -90,7 +90,7 @@ def test_changing_one_input_invalidates_every_write(tmp_path):
     (b"garbage","text/csv"),
     (b"","text/csv"),
     (b"0"*(3_000_001),"text/csv"),
-])
+], ids=["html", "invalid-csv", "empty", "oversized"])
 def test_invalid_source_never_passes(payload,mime):
     with make_client(lambda _req: httpx.Response(200,
                             headers={"Content-Type":mime},content=payload)) as client:

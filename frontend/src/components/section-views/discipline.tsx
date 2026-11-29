@@ -2,52 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-type Metric = { sample: number; average_total: number | null; average_for: number | null; average_against: number | null };
-type Summary = {
-  source: string; match_count: number; metrics: Record<"corners" | "yellows" | "reds", Metric>;
-  last_observed_at: string | null; note: string;
-  archive_integrity: string; verified_r2_partitions: number;
-};
-type Match = {
-  id: string; date: string; league_id: string; season: string;
-  home_team: string; away_team: string;
-  home_corners: number | null; away_corners: number | null;
-  home_yellows: number | null; away_yellows: number | null;
-  home_reds: number | null; away_reds: number | null;
-};
-type MatchResponse = {items: Match[]; next_offset: number | null};
+import { safeSummary, safeMatches, type Summary, type MatchResponse } from "@/lib/discipline-contract";
 const leagues = [["", "Üç lig birlikte"], ["en.pl", "Premier League"], ["de.bl1", "Bundesliga"], ["es.ll", "La Liga"]] as const;
 const seasons = [["", "Tüm sezonlar"], ["2024-2025", "2024/25"], ["2025-2026", "2025/26"], ["2026-2027", "2026/27"]] as const;
 
-function asNumber(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
-}
 function count(value: number | null | undefined) { return value == null ? "—" : value.toLocaleString("tr-TR"); }
 function metric(value: number | null | undefined) { return value == null ? "—" : value.toLocaleString("tr-TR", {maximumFractionDigits: 2}); }
 function pair(a: number | null, b: number | null) { return `${count(a)} / ${count(b)}`; }
-function safeSummary(value: unknown): value is Summary {
-  if (!value || typeof value !== "object") return false;
-  const s = value as Partial<Summary>;
-  return Number.isSafeInteger(s.match_count) && s.match_count! >= 0 &&
-    Number.isSafeInteger(s.verified_r2_partitions) && s.verified_r2_partitions! >= 0 &&
-    typeof s.archive_integrity === "string" && !!s.metrics &&
-    (["corners", "yellows", "reds"] as const).every(name => {
-      const m = s.metrics?.[name]; return !!m && Number.isSafeInteger(m.sample) && m.sample >= 0 &&
-        (m.average_total == null || asNumber(m.average_total) !== null) &&
-        (m.average_for == null || asNumber(m.average_for) !== null) &&
-        (m.average_against == null || asNumber(m.average_against) !== null);
-    });
-}
-function safeMatches(value: unknown): value is MatchResponse {
-  if (!value || typeof value !== "object") return false;
-  const r = value as Partial<MatchResponse>;
-  return Array.isArray(r.items) && (r.next_offset === null || Number.isSafeInteger(r.next_offset)) &&
-    r.items.every((m: Match) => m && typeof m.id === "string" && typeof m.date === "string" &&
-      typeof m.home_team === "string" && typeof m.away_team === "string" &&
-      (["home_corners","away_corners","home_yellows","away_yellows","home_reds","away_reds"] as const)
-        .every(key => m[key] === null || (Number.isSafeInteger(m[key]) && m[key]! >= 0)));
-}
-
 export function HistoricalDisciplinePanel() {
   const [league, setLeague] = useState("");
   const [season, setSeason] = useState("");
@@ -80,7 +41,7 @@ export function HistoricalDisciplinePanel() {
       if (!safeSummary(s) || !safeMatches(m)) throw new Error("INVALID_STATS_RESPONSE");
       return [s, m] as [Summary, MatchResponse];
     }).then(([s, m]) => {
-      setSummary(s); setMatches(m); setState("ok");
+      if (!controller.signal.aborted) { setSummary(s); setMatches(m); setState("ok"); }
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) setState("error");
     });
@@ -96,7 +57,7 @@ export function HistoricalDisciplinePanel() {
 
   return <div className="explorer-stack" data-testid="historical-discipline">
     <header className="topbar">
-      <div><div className="eyebrow">MA-ANALİZ / TARİHSEL MAÇ İSTATİSTİKLERİ</div>
+      <div><div className="eyebrow">macanalizi / TARİHSEL MAÇ İSTATİSTİKLERİ</div>
         <h1 className="title">Korner & Kart Analizi</h1>
         <p className="page-intro">Premier League, Bundesliga ve La Liga · 2024/25 sezonundan itibaren.</p>
       </div>
@@ -155,7 +116,7 @@ export function HistoricalDisciplinePanel() {
         <div className="row" style={{display:"flex",gap:12,marginTop:16,alignItems:"center"}}>
           <button type="button" className="quiet-button" disabled={offset === 0} onClick={()=>setOffset(Math.max(0,offset-20))}>Önceki</button>
           <span>Sayfa {offset/20+1}</span>
-          <button type="button" className="quiet-button" disabled={matches.next_offset===null} onClick={()=>setOffset(offset+20)}>Sonraki</button>
+          <button type="button" className="quiet-button" disabled={matches.next_offset===null} onClick={()=>{if(matches.next_offset!==null)setOffset(matches.next_offset);}}>Sonraki</button>
         </div>
       </section>
     </>}
