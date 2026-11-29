@@ -1,0 +1,77 @@
+name: TR 2024-25 source-only R2 season batch 0
+run-name: TR seven-day immutable archive verification ${{ github.sha }}
+on:
+  push:
+    branches: [codex/render-single-service]
+    paths:
+      - '.github/workflows/tr1-source-r2-season-batch.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tr1-source-r2-season-first-batch
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/codex/render-single-service'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      HISTORICAL_COLLECT_ODDS: 'false'
+      AUTO_RETENTION_DELETE_ENABLED: 'false'
+      OPERATIONAL_DELETE_ENABLED: 'false'
+    steps:
+      - name: Checkout pinned repository commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Test seven-day batch and original day-1 pilot
+        run: python -m pytest -q tests/test_openfootball_tr_season_r2_backfill.py tests/test_openfootball_tr_r2_backfill.py
+      - name: Validate complete frozen snapshot and dry-run first seven match days
+        run: |
+          set -o pipefail
+          python -m app.jobs.openfootball_tr_season_r2_backfill --dry-run --start-index 0 --batch-size 7 --league tr.1 --season 2024-2025 | tee ../tr1-season-first-batch-plan.json
+      - name: Check R2 secrets without disclosing values
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          if [ -z "$R2_ENDPOINT" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$R2_BUCKET" ]; then
+            echo '{"status":"BLOCKED","error_code":"GITHUB_R2_CREDENTIALS_NOT_CONFIGURED","live_upload":"NOT_RUN"}' | tee ../tr1-season-first-batch-report.json
+            exit 1
+          fi
+          echo 'R2_CREDENTIALS_PRESENT'
+      - name: Upload immutable source only and verify R2 checksum/readback
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_REGION: auto
+        run: |
+          set -o pipefail
+          python -m app.jobs.openfootball_tr_season_r2_backfill --live --approval TR1_2024_25_SOURCE_ONLY_BATCH_V1 --start-index 0 --batch-size 7 --league tr.1 --season 2024-2025 | tee ../tr1-season-first-batch-report.json
+      - name: Preserve dry-run and R2 receipt without PR permissions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tr1-season-first-batch-${{ github.sha }}
+          path: |
+            tr1-season-first-batch-plan.json
+            tr1-season-first-batch-report.json
+          if-no-files-found: warn
+          retention-days: 14
