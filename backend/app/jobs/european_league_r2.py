@@ -161,6 +161,8 @@ def build_day(source: Source, raw_sha: str, day: date, rows: list[dict]):
     day_rows = sorted((r for r in rows if r["date"] == day.isoformat()), key=lambda r: r["id"])
     if not day_rows:
         raise ValueError("NO_MATCHES_ON_PILOT_DATE")
+    day_rows = [row if row["regulation"] is not None else {**row, "status": "FIXTURE_ONLY"}
+                for row in day_rows]
     payload = parquet_bytes(day_rows)
     if parquet_rows(payload) != day_rows:
         raise ValueError("PARQUET_READBACK_MISMATCH")

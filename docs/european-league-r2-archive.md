@@ -57,6 +57,14 @@ Bir parti en fazla 7 tarih, 70 maç, 14 yeni nesne ve 4 MiB içerir. İlk aday i
 
 Yazma sırasında Parquet önce koşullu olarak oluşturulur, HEAD/GET ile doğrulanır ve manifest en son yayımlanır. Ardından API'nin arşiv okuyucusu aynı satırları geri okur. Hata sonraki günleri durdurur. Aynı kapsamla yeniden çalıştırmak doğrulanmış günleri atlar ve daha önce doğrulanan dosyaları korur.
 
+## Tam kapsamlı çalıştırma
+
+`european-archive-full-backfill.yml` varsayılan olarak salt okunur plan üretir. Manuel `live` çalıştırmada önce tüm envanter denetlenir ve GitHub run kimliği, Git commit'i, kaynak SHA-256 değerleri ve yazılacak her günlük nesnenin makbuzu tek `approval-manifest.json` dosyasına bağlanır. İş özeti ve plan artifact'i ortam incelemesinden önce erişilebilir. İlk kayıt için yapılan push doğrulaması yalnızca plan işini çalıştırır.
+
+Yazma işi `european-r2-batch-approval` ortamında bekler ve GitHub inceleme geçmişinde yetkili kişinin açık onayını doğrular. Ön kontrol onaylanmış plana yeni gün eklenirse durur. Partiler en fazla yedi ardışık takvim günü, 70 maç ve 4 MiB içerir. Skorlu günler önce işlenir. Aynı güne ait skorlu ve skorsuz satırlar aynı değiştirilemez nesnede kalır. Skorsuz maçlar `FIXTURE_ONLY` olarak saklanır.
+
+Durdurulan çalıştırma sonrasında yeni bir manuel çalıştırma güncel R2'yi baştan okuyup doğrulanmış günleri atlar ve kalan kapsam için yeni onay bekler. Başarısız partide kalan iş durur. Rapor yalnızca API okuyucusundan geri doğrulanan partileri başarılı sayar.
+
 [it24]: https://github.com/openfootball/italy/blob/48954d163c312aa705efacb64f771267031fe6eb/2024-25/1-seriea.txt
 [it25]: https://github.com/openfootball/italy/blob/48954d163c312aa705efacb64f771267031fe6eb/2025-26/1-seriea.txt
 [it26]: https://github.com/openfootball/football.json/blob/e6744429ee395bc86f247348c6184bb08d4eb361/2026-27/it.1.json
