@@ -112,9 +112,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r backend/requirements.txt
-      - working-directory: backend
+      # GitHub environment required reviewers gate this entire job. Never use
+      # operator-provided tokens: derive the hash from a fresh read-only R2
+      # inventory, then use the existing scope-bound approval comparison.
+      - name: Recheck exact scope and run approved immutable batch
+        working-directory: backend
         env:
-          R2_BATCH_APPROVAL: ${{ secrets.EUROPEAN_R2_OPERATOR_APPROVAL }}
           R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -124,10 +127,58 @@ jobs:
           START: ${{ inputs.start }}
           END: ${{ inputs.end }}
           MAX_MATCHES: ${{ inputs.max_matches }}
+          AUTO_RETENTION_DELETE_ENABLED: 'false'
+          OPERATIONAL_DELETE_ENABLED: 'false'
+          HISTORICAL_COLLECT_ODDS: 'false'
         run: |
-          test -n "$R2_BATCH_APPROVAL"
-          python -m app.jobs.european_archive_batch --live --require-r2 --output archive-report.json \
-            --league "$LEAGUE" --season "$SEASON" --start "$START" --end "$END" --max-matches "$MAX_MATCHES"
+          python - <<'PY'
+          import json
+          import os
+          from datetime import date
+          from pathlib import Path
+          from app.jobs.european_archive_batch import run, MAX_MATCHES, MAX_DAYS
+          from app.jobs.european_league_r2 import BUCKET
+          from app.storage.r2 import R2ObjectStore
+
+          league = os.environ["LEAGUE"]
+          season = os.environ["SEASON"]
+          start = date.fromisoformat(os.environ["START"])
+          end = date.fromisoformat(os.environ["END"])
+          cap = int(os.environ["MAX_MATCHES"])
+          assert league and season and 1 <= cap <= MAX_MATCHES, "INVALID_EXACT_BATCH_SCOPE"
+          assert start <= end and (end - start).days < MAX_DAYS, "BATCH_DATE_LIMIT"
+          assert os.environ.get("GITHUB_ACTIONS") == "true", "GITHUB_ACTIONS_REQUIRED"
+          store = R2ObjectStore()
+          try:
+              assert store.bucket == BUCKET, "R2_BUCKET_MISMATCH"
+              scope = dict(league=league, season=season, start=start, end=end, max_matches=cap, store=store)
+              dry = run(**scope)
+              assert dry["status"] == "DRY_RUN" and dry["r2"] == "READ_ONLY"
+              assert len(dry["reports"]) == 1, "INVALID_BATCH_REPORT"
+              plan = dry["reports"][0]
+              assert plan.get("inventory") == "VERIFIED", "R2_INVENTORY_NOT_VERIFIED"
+              assert plan.get("pilot", {}).get("status", "VERIFIED") == "VERIFIED", "PILOT_NOT_VERIFIED"
+              assert not plan.get("blocked") and plan.get("approval"), "BATCH_NOT_APPROVABLE"
+              assert sum(p["matches"] for p in plan["batches"]) <= cap, "BATCH_QUOTA_EXCEEDED"
+              print(json.dumps({"status": "LIVE_PRECHECK_PASSED", "league": league, "season": season,
+                                "start": str(start), "end": str(end), "max_matches": cap,
+                                "missing_matches_to_upload": sum(p["matches"] for p in plan["batches"]),
+                                "dates": [d for p in plan["batches"] for d in p["dates"]]}, sort_keys=True))
+              # Recompute source/inventory and compare against the exact dry-run hash.
+              result = run(**scope, approval=plan["approval"])
+              Path("archive-report.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+              assert result["status"] == "BATCH_EXECUTED" and len(result["reports"]) == 1
+              outcome = result["reports"][0]
+              assert not outcome.get("failed") and not outcome.get("blocked"), "BATCH_FAILED_OR_BLOCKED"
+              assert outcome.get("uploaded", 0) + outcome.get("skipped", 0) <= cap, "BATCH_SCOPE_EXCEEDED"
+              print(json.dumps({"status": "APPROVED_BATCH_VERIFIED", "league": league,
+                                "season": season, "start": str(start), "end": str(end),
+                                "uploaded": outcome["uploaded"], "skipped": outcome["skipped"],
+                                "failed": outcome["failed"], "postgresql": "NOT_USED",
+                                "render_deploy": "NOT_RUN"}, sort_keys=True))
+          finally:
+              store.client.close()
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
