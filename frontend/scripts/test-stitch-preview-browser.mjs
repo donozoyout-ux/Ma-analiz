@@ -203,6 +203,27 @@ try {
     await wait("!!document.querySelector('.fixture-bulletin .fixture-match-card')");
     await check('real_card_visible_'+width,"document.querySelector('.fixture-bulletin .fixture-match-card').getBoundingClientRect().height>=150 && document.querySelector('.fixture-bulletin .fixture-match-card').getBoundingClientRect().width>=240");
    }
+   if(i===2) {
+    await check('phase3_prediction_premium_hero_'+width,"!!document.querySelector('.navy-p3-predictions .navy-p3-hero') && !!document.querySelector('.navy-p3-predictions .navy-p3-fact-strip')");
+    await wait("!!document.querySelector('.navy-p3-predictions .stitch-prediction-card')");
+    await check('phase3_prediction_evidence_not_fabricated_'+width,"document.querySelector('#temporary-predictions')?.parentElement.textContent.includes('Yayın isabeti') && document.querySelector('#temporary-predictions')?.parentElement.textContent.includes('—') && document.querySelector('.navy-p3-predictions .stitch-prediction-card').textContent.includes('Doğrulanmamış') && document.querySelector('.navy-p3-predictions .navy-p3-hero-note').textContent.includes('kanıtı doğrulanmadı')");
+    await check('phase3_prediction_audit_retained_'+width,"!!document.querySelector('.navy-p3-predictions .stitch-prediction-audit') && document.querySelectorAll('.navy-p3-predictions .stitch-prediction-quick-filters button').length===3");
+    await evaluate("document.querySelector('.navy-p3-predictions .stitch-prediction-quick-filters button:nth-child(2)').click()");
+    await check('phase3_pending_filter_'+width,"document.querySelector('.navy-p3-predictions .stitch-prediction-quick-filters button:nth-child(2)').getAttribute('aria-pressed')==='true'");
+    await evaluate("document.querySelector('.navy-p3-predictions .stitch-prediction-quick-filters button:nth-child(1)').click()");
+   }
+   if(i===3) {
+    await wait("!!document.querySelector('.navy-p3-analysis .stitch-analysis-team-bar')");
+    await check('phase3_analysis_premium_hero_'+width,"!!document.querySelector('.navy-p3-analysis .navy-p3-hero') && document.querySelectorAll('.navy-p3-analysis .navy-p3-fact-strip>div').length===3");
+    await check('phase3_analysis_sql_scope_'+width,"document.querySelector('.navy-p3-analysis .navy-p3-hero-note').textContent.includes('R2 geçmiş arşivi') && document.querySelector('.navy-p3-analysis .stitch-analysis-team-bar').textContent.includes('FC Bayern München')");
+    await check('phase3_analysis_form_and_model_gate_'+width,"document.querySelector('.navy-p3-analysis #analysis-league')?.value==='de.bl1' && document.querySelector('.navy-p3-analysis #analysis-season')?.value==='2026-2027' && !document.querySelector('.navy-p3-analysis .stitch-analysis-technical').open");
+   }
+   if(i===4) {
+    await check('phase3_archive_premium_hero_'+width,"!!document.querySelector('.navy-p3-archive .navy-p3-hero') && !!document.querySelector('#navy-p3-r2-heading') && !!document.querySelector('#navy-p3-historical-heading')");
+    await check('phase3_archive_r2_and_history_separate_'+width,"!!document.querySelector('.navy-p3-r2 select[aria-label=\"Arşiv ligi\"]') && !!document.querySelector('.navy-p3-r2 select[aria-label=\"Arşiv sezonu\"]') && !!document.querySelector('.navy-p3-historical .match-center')");
+    await check('phase3_archive_history_locked_'+width,"!document.querySelector('.navy-p3-historical .match-center select option[value=\"all\"]') && !document.querySelector('.navy-p3-historical .match-center').textContent.includes('Kayıt kapsamı')");
+    await check('phase3_archive_attribution_'+width,"document.querySelector('.navy-p3-r2').textContent.includes('OpenFootball') && document.querySelector('.navy-p3-r2').textContent.includes('CC0')");
+   }
    if(i===3) {
     await check('analysis_filters_aligned_'+width,"document.querySelector('#analysis-league')?.getBoundingClientRect().top === document.querySelector('#analysis-season')?.getBoundingClientRect().top");
    }
@@ -251,6 +272,25 @@ try {
   await shot('navy-match-center-'+width+'.png',true);
  }
 
+
+ // Extra Phase 3 responsive acceptance: three real data pages at narrow/tablet/wide widths.
+ for(const width of [360,768,1280]) {
+  await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<700});
+  await call('Emulation.setTouchEmulationEnabled',{enabled:width<700});
+  for(const [page,label,selector] of [
+    ['/predictions','predictions','.navy-p3-predictions .navy-p3-hero'],
+    ['/analysis','analysis','.navy-p3-analysis .navy-p3-hero'],
+    ['/archive','archive','.navy-p3-archive .navy-p3-hero']
+  ]) {
+    await call('Page.navigate',{url:new URL(page,base).href});
+    await wait("document.readyState==='complete' && !!document.querySelector('.navy-phase3-page')");
+    await wait("!!document.querySelector('"+selector+"')");
+    await check('phase3_responsive_no_overflow_'+width+'_'+label,"document.documentElement.scrollWidth<=innerWidth");
+    await check('phase3_responsive_sections_'+width+'_'+label,"document.querySelectorAll('.navy-p3-fact-strip>div').length===3 && document.querySelectorAll('.navy-site-footer').length===1");
+    await shot('navy-phase3-'+width+'-'+label+'.png',true);
+  }
+ }
+
  assert.equal(errors.length,0,errors.join(','));
- console.log(`STITCH_BROWSER_PASS ${checks.length} checks; 27 screenshots (12 preview + 12 live + 3 match center responsive)`);
+ console.log(`STITCH_BROWSER_PASS ${checks.length} checks; 36 screenshots (12 preview + 12 live + 3 match center + 9 Phase 3 responsive)`);
 } finally { if(socket) socket.close(); child.kill(); await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{}); }
