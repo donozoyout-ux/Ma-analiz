@@ -1,4 +1,5 @@
 name: European archive audit and bounded batch
+run-name: "R2 archive ${{ inputs.mode || 'dry-run' }} ${{ inputs.league }} ${{ inputs.season }} ${{ inputs.start }} – ${{ inputs.end }} (max ${{ inputs.max_matches || 70 }})"
 on:
   push:
     branches: [codex/new-league-archives]
@@ -171,10 +172,21 @@ jobs:
               outcome = result["reports"][0]
               assert not outcome.get("failed") and not outcome.get("blocked"), "BATCH_FAILED_OR_BLOCKED"
               assert outcome.get("uploaded", 0) + outcome.get("skipped", 0) <= cap, "BATCH_SCOPE_EXCEEDED"
+              replay = run(**scope)["reports"][0]
+              assert replay.get("inventory") == "VERIFIED" and not replay.get("blocked"), "POST_READBACK_FAILED"
+              assert replay["approval"] == plan["approval"], "POST_APPROVAL_SCOPE_CHANGED"
+              assert not replay["batches"] and replay["skipped"] == outcome["uploaded"] + outcome["skipped"], "REPLAY_NOT_IDEMPOTENT"
+              assert replay["verified_r2"] == plan["verified_r2"] + outcome["uploaded"], "POST_ROW_COUNT_MISMATCH"
+              Path("archive-report.json").write_text(json.dumps({
+                  "result": result, "post_readback": replay,
+              }, indent=2) + "\n", encoding="utf-8")
               print(json.dumps({"status": "APPROVED_BATCH_VERIFIED", "league": league,
                                 "season": season, "start": str(start), "end": str(end),
                                 "uploaded": outcome["uploaded"], "skipped": outcome["skipped"],
-                                "failed": outcome["failed"], "postgresql": "NOT_USED",
+                                "failed": outcome["failed"], "replay_skipped": replay["skipped"],
+                                "verified_before": plan["verified_r2"], "verified_after": replay["verified_r2"],
+                                "new_source_scores": replay["verified_r2_scores"] - plan["verified_r2_scores"],
+                                "postgresql": "NOT_USED",
                                 "render_deploy": "NOT_RUN"}, sort_keys=True))
           finally:
               store.client.close()

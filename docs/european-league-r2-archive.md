@@ -53,7 +53,7 @@ Komut mevcut sezon arşivlerini ve günlük manifestleri kendi doğrulayıcılar
 python -m app.jobs.european_archive_batch --require-r2 --league fr.1 --season 2024-2025 --start 2025-05-10 --end 2025-05-10 --max-matches 9
 ```
 
-Bir parti en fazla 7 tarih, 70 maç, 14 yeni nesne ve 4 MiB içerir. İlk aday için limit 9'dur. Kapsam, kaynak revizyonu, ham SHA-256 ve planlanan satırlar tek onay değerine bağlanır. GitHub Actions canlı işi yalnızca manuel seçimle çalışır. Operatör `european-r2-batch-approval` ortamında zorunlu inceleyicileri yapılandırmalı ve tam kapsam dry-run'ından çıkan değeri `EUROPEAN_R2_OPERATOR_APPROVAL` ortam sırrına koymalıdır. GitHub Actions'ın manuel tetiklemeyi sunabilmesi için workflow tanımının varsayılan dalda da kayıtlı olması gerekir.
+Bir parti en fazla 7 tarih, 70 maç, 14 yeni nesne ve 4 MiB içerir. İlk aday için limit 9'dur. Kapsam, kaynak revizyonu, ham SHA-256 ve planlanan satırlar tek onay değerine bağlanır. GitHub Actions canlı işi yalnızca manuel tetikleme ve `european-r2-batch-approval` ortamının zorunlu inceleyici onayıyla çalışır. İş, onaydan sonra yeni bir salt okunur envanterden kapsam değerini hesaplar. Workflow arayüzünde düğme görünmezse kayıtlı workflow, GitHub REST API ile hedef dal belirtilerek tetiklenebilir.
 
 Yazma sırasında Parquet önce koşullu olarak oluşturulur, HEAD/GET ile doğrulanır ve manifest en son yayımlanır. Ardından API'nin arşiv okuyucusu aynı satırları geri okur. Hata sonraki günleri durdurur. Aynı kapsamla yeniden çalıştırmak doğrulanmış günleri atlar ve daha önce doğrulanan dosyaları korur.
 
