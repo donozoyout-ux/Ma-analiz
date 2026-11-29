@@ -1,181 +1,161 @@
-"""OpenFootball UEFA Champions League import adapter.
+"""Read-only OpenFootball UEFA Champions League daily source evidence.
 
-Reads the community-maintained football.json dataset (CC0-1.0) for UCL
-2024-25 fixtures/results and maps leagues to Bundesliga identity (de.bl1).
-
-The adapter supports two modes:
-  1. utcDate mode: uses source-provided utcDate when available (standard).
-  2. date+time mode: constructs UTC from date + time with Europe/Berlin
-     timezone declaration when utcDate is absent (UCL typical format).
-
-The adapter deliberately does NOT guess unknown timezones from bare HH:MM
-alone — it uses the declared Europe/Berlin source timezone and records the
-assumption in the row issues so the pipeline can filter or flag as needed.
+This adapter does NOT persist to PostgreSQL or R2. A score.ft observation is
+not independently verified as FINAL. Bare HH:MM is not a UTC timestamp:
+the archive writer must reject rows without corroborated kick-off UTC.
 """
-from datetime import date, datetime, timezone, timedelta
+from __future__ import annotations
+
+from datetime import date, datetime, timezone
 from hashlib import sha256
 import json
-from typing import Any, Dict, List
+from typing import Any
 
-from zoneinfo import ZoneInfo
+from app.providers.base import ProviderInvalidResponse, ProviderUnavailable
+from app.providers.normalize import normalize_match
+from app.providers.result_sources import score, utc
 
-from app.providers.result_sources import parse_openfootball, utc, score
-from app.providers.normalize import normalize_match, utc_datetime
+LEAGUE_ID = "uefa.cl"
+LEAGUE_NAME = "UEFA Champions League"
+SOURCE_DATASET = "2024-25/uefa.cl.json"
+SOURCE_URL = (
+    "https://raw.githubusercontent.com/openfootball/football.json/master/"
+    + SOURCE_DATASET
+)
+SOURCE_NAME = "UEFA Champions League 2024/25"
+SOURCE_LICENSE = "CC0-1.0"
+MAX_BYTES = 2_000_000
 
 
-LEAGUE_MAP = {
-    "uefa.cl": "de.bl1",  # Champions League -> Bundesliga identity
-}
+def canonical_season(season: str) -> str:
+    if season not in {"2024-25", "2024-2025"}:
+        raise ValueError("UNREVIEWED_OPENFOOTBALL_UEFA_SEASON")
+    return "2024-2025"
 
 
 def uefa_cl_key(season: str = "2024-25") -> str:
-    """Return the OpenFootball dataset key for the requested season."""
-    return f"{season}/uefa.cl.json"
+    canonical_season(season)
+    return SOURCE_DATASET
 
 
 def uefa_cl_source_url(season: str = "2024-25") -> str:
-    """Return the canonical source URL for the UCL dataset."""
-    return f"https://raw.githubusercontent.com/openfootball/football.json/master/{uefa_cl_key(season)}"
+    canonical_season(season)
+    return SOURCE_URL
 
 
-def fetch_uefa_cl_data(season: str = "2024-25") -> Dict[str, Any]:
-    """Fetch UCL data from the OpenFootball GitHub repo.
+def _validate_payload(payload: Any) -> dict:
+    if (
+        not isinstance(payload, dict)
+        or payload.get("name") != SOURCE_NAME
+        or not isinstance(payload.get("matches"), list)
+    ):
+        raise ProviderInvalidResponse("OPENFOOTBALL_UEFA_SCHEMA_OR_COMPETITION_INVALID")
+    return payload
 
-    Raises ProviderUnavailable / ProviderInvalidResponse on network or
-    schema errors. The caller must handle connection errors gracefully.
-    """
+
+def fetch_uefa_cl_data(season: str = "2024-25") -> dict:
+    """Read one pinned competition/season resource; never make R2/SQL writes."""
     import httpx
 
     url = uefa_cl_source_url(season)
     try:
-        resp = httpx.get(url, timeout=30)
-    except Exception as exc:
-        raise ProviderUnavailable(f"PROVIDER_UNAVAILABLE: could not fetch OpenFootball UCL data: {exc}") from exc
-    if resp.status_code != 200:
-        raise ProviderInvalidResponse(
-            f"PROVIDER_INVALID_RESPONSE: OpenFootball UCL returned HTTP {resp.status_code}"
-        )
+        response = httpx.get(url, timeout=30, follow_redirects=False)
+    except httpx.RequestError as exc:
+        raise ProviderUnavailable("OPENFOOTBALL_UNREACHABLE") from exc
+    if response.status_code != 200:
+        raise ProviderUnavailable("OPENFOOTBALL_HTTP_NOT_200")
+    if len(response.content) > MAX_BYTES:
+        raise ProviderInvalidResponse("OPENFOOTBALL_BODY_TOO_LARGE")
     try:
-        payload = resp.json()
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ProviderInvalidResponse("PROVIDER_INVALID_RESPONSE: UCL data was not valid JSON") from exc
-    if not isinstance(payload, dict) or not isinstance(payload.get("matches"), list):
-        raise ProviderInvalidResponse("PROVIDER_INVALID_RESPONSE: UCL data schema invalid — expected {matches: [...]}")
-    return payload
+        payload = response.json()
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ProviderInvalidResponse("OPENFOOTBALL_JSON_INVALID") from exc
+    return _validate_payload(payload)
 
 
-def _build_utc_from_date_time(day: date, time_str: str, *, timezone_name: str = "Europe/Berlin") -> datetime:
-    """Construct a UTC datetime from a date string and HH:MM time string.
-
-    Uses the declared source timezone (Europe/Berlin for UCL) and converts
-    to UTC. Raises ValueError if the time string is invalid or the resulting
-    datetime is ambiguous.
-    """
-    try:
-        t = datetime.strptime(time_str, "%H:%M")
-    except ValueError:
-        raise ValueError(f"Invalid time format: {time_str}")
-    local = datetime.combine(day, t.time()).replace(tzinfo=ZoneInfo(timezone_name))
-    return local.astimezone(timezone.utc)
+def _fingerprint(raw: dict) -> str:
+    identity = [
+        LEAGUE_ID,
+        "2024-2025",
+        raw.get("date"),
+        raw.get("team1"),
+        raw.get("team2"),
+        raw.get("time"),
+    ]
+    return sha256(json.dumps(identity, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def parse_uefa_cl(payload: Dict[str, Any], day: date, *, observed_at: datetime, source_url: str) -> List[Dict[str, Any]]:
-    """Parse one day's UCL matches from the OpenFootball uefa.cl payload.
+def parse_uefa_cl(
+    payload: dict, day: date, *, observed_at: datetime, source_url: str
+) -> list[dict[str, Any]]:
+    """Preserve real 2024-25 UCL date+score evidence; never fabricate kickoff UTC."""
+    _validate_payload(payload)
+    if not isinstance(observed_at, datetime) or observed_at.tzinfo is None or observed_at.utcoffset() is None:
+        raise ValueError("OBSERVATION_MUST_HAVE_TIMEZONE")
+    if not isinstance(day, date):
+        raise ValueError("INVALID_DAY")
+    if source_url != SOURCE_URL:
+        raise ValueError("OPENFOOTBALL_UEFA_SOURCE_URL_NOT_ALLOWLISTED")
 
-    Returns a list of row dicts in the format expected by normalize_match.
-    Matches are included if they match the target day. Two source formats
-    are supported:
-
-    A) utcDate present -> use source-provided UTC (standard OpenFootball).
-    B) utcDate absent -> construct UTC from date + time using
-       Europe/Berlin source timezone; the assumption is recorded in issues.
-
-    Matches without any usable time information are silently skipped.
-    """
-    rows: List[Dict[str, Any]] = []
-    for raw in payload.get("matches", []):
-        # Filter by day using the source date field only.
+    rows = []
+    seen = set()
+    for raw in payload["matches"]:
+        if not isinstance(raw, dict):
+            raise ProviderInvalidResponse("OPENFOOTBALL_MATCH_SCHEMA_INVALID")
         if raw.get("date") != day.isoformat():
             continue
+        home, away = raw.get("team1"), raw.get("team2")
+        if (
+            not isinstance(home, str) or not home.strip()
+            or not isinstance(away, str) or not away.strip()
+            or home.strip() == away.strip()
+        ):
+            raise ProviderInvalidResponse("OPENFOOTBALL_TEAM_IDENTITY_INVALID")
+        raw_ft = (raw.get("score") or {}).get("ft")
+        reported = score(*raw_ft) if isinstance(raw_ft, list) and len(raw_ft) == 2 else None
+        if raw_ft is not None and reported is None:
+            raise ProviderInvalidResponse("OPENFOOTBALL_SCORE_INVALID")
 
-        kio = utc(raw.get("utcDate"))  # standard OpenFootfall utcDate handler
-        if kio is not None and kio.date() == day:
-            # Mode A: source provided utcDate -> use it directly
-            ft = (raw.get("score") or {}).get("ft")
-            reported = score(*ft) if isinstance(ft, list) and len(ft) == 2 else None
-            fingerprint = sha256(
-                json.dumps(
-                    [raw.get("date"), raw.get("team1"), raw.get("team2"), raw.get("time")],
-                    ensure_ascii=True,
-                    sort_keys=True,
-                ).encode()
-            ).hexdigest()
-            row = {
-                "provider": "openfootball",
-                "source_match_id": None,
-                "provider_match_id": fingerprint,  # use fingerprint as provider_match_id
-                "record_fingerprint": fingerprint,
-                "identity_kind": "CONTENT_FINGERPRINT_NOT_SOURCE_ID",
-                "league": "de.bl1",
-                "home_team": raw.get("team1"),
-                "away_team": raw.get("team2"),
-                "start_time": kio.isoformat(),
-                "source_date": raw.get("date"),
-                "source_time_raw": raw.get("time"),
-                "source_status": "FULL_TIME_SCORE_REPORTED" if reported else "FIXTURE_ONLY",
-                "reported_score": reported,
-                "final_confirmed": False,
-                "issues": ["NO_EXPLICIT_FINISHED_FLAG"] + ([] if kio else ["KICKOFF_TIMEZONE_NOT_DECLARED"]),
-                "source_url": source_url,
-                "observed_at": observed_at.isoformat(),
-                "licence": "CC0-1.0",
-            }
-            rows.append(row)
-            continue
+        raw_utc = raw.get("utcDate")
+        kickoff = utc(raw_utc) if raw_utc is not None else None
+        if raw_utc is not None and kickoff is None:
+            raise ProviderInvalidResponse("OPENFOOTBALL_UTC_DATE_INVALID")
 
-        # Mode B: no utcDate -> try date+time with declared source timezone
-        time_str = raw.get("time")
-        if not time_str:
-            continue
-        try:
-            utc_kickoff = _build_utc_from_date_time(day, time_str, timezone_name="Europe/Berlin")
-        except ValueError:
-            # Cannot parse time; skip this match
-            continue
+        key = _fingerprint(raw)
+        if key in seen:
+            raise ProviderInvalidResponse("OPENFOOTBALL_DUPLICATE_SOURCE_FINGERPRINT")
+        seen.add(key)
 
-        ft = (raw.get("score") or {}).get("ft")
-        reported = score(*ft) if isinstance(ft, list) and len(ft) == 2 else None
-        fingerprint = sha256(
-            json.dumps(
-                [raw.get("date"), raw.get("team1"), raw.get("team2"), raw.get("time")],
-                ensure_ascii=True,
-                sort_keys=True,
-            ).encode()
-        ).hexdigest()
-        row = {
+        issues = ["NO_EXPLICIT_FINISHED_FLAG"]
+        if kickoff is None:
+            issues.append("KICKOFF_TIMEZONE_NOT_DECLARED")
+        if reported is None:
+            issues.append("NO_FULL_TIME_SCORE")
+        rows.append({
             "provider": "openfootball",
             "source_match_id": None,
-            "provider_match_id": fingerprint,  # use fingerprint as provider_match_id
-            "record_fingerprint": fingerprint,
+            "provider_match_id": key,
+            "record_fingerprint": key,
             "identity_kind": "CONTENT_FINGERPRINT_NOT_SOURCE_ID",
-            "league": "de.bl1",
-            "home_team": raw.get("team1"),
-            "away_team": raw.get("team2"),
-            "start_time": utc_kickoff.isoformat(),
-            "source_date": raw.get("date"),
+            "league": LEAGUE_ID,
+            "league_id": LEAGUE_ID,
+            "league_name": LEAGUE_NAME,
+            "season": "2024-2025",
+            "home_team": home.strip(),
+            "away_team": away.strip(),
+            "start_time": kickoff.isoformat() if kickoff is not None else None,
+            "source_date": day.isoformat(),
             "source_time_raw": raw.get("time"),
-            "source_status": "FULL_TIME_SCORE_REPORTED" if reported else "FIXTURE_ONLY",
+            "source_status": "FULL_TIME_SCORE_REPORTED" if reported is not None else "FIXTURE_ONLY",
             "reported_score": reported,
+            "status": "UNKNOWN",
             "final_confirmed": False,
-            # Transparently record the timezone assumption so the pipeline
-            # can filter or flag as needed.
-            "issues": ["NO_EXPLICIT_FINISHED_FLAG", "KICKOFF_ZONE_ASSUMED_ETC_GB"],
-            "source_url": source_url,
-            "observed_at": observed_at.isoformat(),
-            "licence": "CC0-1.0",
-        }
-        rows.append(row)
-
+            "source_final_confirmed": False,
+            "issues": issues,
+            "source_url": SOURCE_URL,
+            "observed_at": observed_at.astimezone(timezone.utc).isoformat(),
+            "licence": SOURCE_LICENSE,
+        })
     return rows
 
 
@@ -186,38 +166,51 @@ def import_uefa_cl_day(
     source_url: str | None = None,
     observed_at: datetime | None = None,
 ) -> dict[str, Any]:
-    """End-to-end import of one day's UCL matches into the ingestion pipeline.
-
-    Returns a dict with keys: matches_parsed, rows_normalized, records_written,
-    status. If the data cannot be fetched or no matches apply for the day,
-    status will be DATA_EMPTY or FETCH_FAILED.
-    """
-    source_url = source_url or uefa_cl_source_url(season)
-    if observed_at is None:
-        observed_at = datetime.now(timezone.utc)
+    """Read-only adapter report. NEVER imply R2 writes from normalization."""
+    canonical_season(season)
+    if source_url is not None and source_url != SOURCE_URL:
+        raise ValueError("OPENFOOTBALL_UEFA_SOURCE_URL_NOT_ALLOWLISTED")
+    observed_at = observed_at or datetime.now(timezone.utc)
     try:
         payload = fetch_uefa_cl_data(season)
-    except Exception as exc:
+        rows = parse_uefa_cl(payload, day, observed_at=observed_at, source_url=SOURCE_URL)
+    except (ProviderInvalidResponse, ProviderUnavailable, ValueError) as exc:
         return {
-            "status": "FETCH_FAILED",
-            "error": str(exc),
+            "status": "SOURCE_BLOCKED",
+            "error_code": exc.code if hasattr(exc, "code") else str(exc),
+            "matches_found": 0,
             "matches_parsed": 0,
             "rows_normalized": 0,
             "records_written": 0,
+            "r2_files_written": 0,
+            "live_upload": "NOT_RUN",
         }
-    rows = parse_uefa_cl(payload, day, observed_at=observed_at, source_url=source_url)
-    normalized: List[Dict[str, Any]] = []
+
+    normalized = []
     for row in rows:
-        try:
-            normalized.append(normalize_match(row, provider="openfootball"))
-        except (KeyError, TypeError, ValueError):
-            continue  # skip rows that cannot be normalized
+        if row["start_time"] is None:
+            continue
+        normalized.append(normalize_match(row, provider="openfootball"))
+    missing_kickoff = sum(row["start_time"] is None for row in rows)
     return {
-        "status": "SUCCESS" if normalized else "DATA_EMPTY",
+        "status": (
+            "SOURCE_EMPTY" if not rows else
+            "BLOCKED_MISSING_UTC_KICKOFF" if missing_kickoff else
+            "READ_ONLY_SOURCE_READY"
+        ),
+        "source": "openfootball",
+        "league_id": LEAGUE_ID,
+        "season": "2024-2025",
+        "day": day.isoformat(),
+        "source_url": SOURCE_URL,
+        "licence": SOURCE_LICENSE,
+        "matches_found": len(rows),
         "matches_parsed": len(rows),
+        "full_time_scores_reported": sum(row["reported_score"] is not None for row in rows),
+        "kickoff_utc_missing": missing_kickoff,
         "rows_normalized": len(normalized),
-        "records_written": len(normalized),
-        "source_url": source_url,
-        "season": season,
-        "day": str(day),
+        "records_written": 0,
+        "r2_files_written": 0,
+        "sha256_status": "SOURCE_FINGERPRINTS_ONLY_NOT_R2_CHECKSUM",
+        "live_upload": "NOT_RUN",
     }
