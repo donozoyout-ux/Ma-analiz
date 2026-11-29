@@ -263,3 +263,31 @@ def test_read_season_rejects_corrupt_slice(monkeypatch):
     monkeypatch.setattr(archive_api, "R2ObjectStore", lambda: store)
     with pytest.raises(ValueError, match="SLICE_SHA256_MISMATCH"):
         archive_api.read_season(store, "en.pl", "2026-2027")
+
+
+def test_read_season_rejects_conflicting_slice_identities(monkeypatch):
+    """Two slices for the same date with different checksums must fail read."""
+    store = _make_archive_with_slices(monkeypatch)
+    monkeypatch.setattr(archive_api, "EXPECTED",
+                        {("en.pl", "2026-2027"): (2, 2, archive_api.digest(
+                            json.dumps({"matches": []}).encode()))})
+    # Add a second slice object for the same date with different content.
+    prefix = "season-bulk/openfootball/season=2026-2027/league=en.pl"
+    conflicting_rows = [
+        {"id": "x1-conflict", "league": "en.pl", "season": "2026-2027",
+         "date": "2026-11-29", "home_team": "Conflict Home", "away_team": "Conflict Away",
+         "round": "Matchday 13", "status": "FIXTURE_ONLY", "regulation": None,
+         "verification": "SOURCE_REPORTED"},
+    ]
+    conflicting_parquet = parquet_bytes(conflicting_rows)
+    conflicting_sha = archive_api.digest(conflicting_parquet)
+    conflicting_key = (f"{prefix}/date=2026-11-29/slice={conflicting_sha}.parquet")
+    store.put_object(conflicting_key, conflicting_parquet,
+                     content_type="application/vnd.apache.parquet",
+                     metadata={"sha256": conflicting_sha,
+                               "row-count": str(len(conflicting_rows)),
+                               "archive-key": conflicting_key})
+    monkeypatch.setattr(archive_api, "R2ObjectStore", lambda: store)
+    # Two slices for the same date -> duplicate date manifest error.
+    with pytest.raises(ValueError, match="SLICE_DUPLICATE_DATE_MANIFEST"):
+        archive_api.read_season(store, "en.pl", "2026-2027")

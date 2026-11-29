@@ -32,6 +32,7 @@ SLICE_APPROVAL = "ARCHIVE_ES_EN_DE_2026_27_SLICES_R2_ONLY"
 # First live pilot scope: one league, one slice date only.
 PILOT_LEAGUE = "en.pl"
 PILOT_SEASON = "2026-2027"
+PILOT_OBJECTS_MAX = 2  # slice parquet + slice manifest per date
 
 @dataclass(frozen=True)
 class Source:
@@ -279,15 +280,16 @@ def prepare_slices(league: str, season: str, raw: bytes) -> tuple[dict, list[tup
             "raw_sha256": digest(raw)}, artifacts
 
 
-def execute(*, live=False, approval="", fetcher=None, store_factory=R2ObjectStore, slices=False):
+def execute(*, live=False, approval="", fetcher=None, store_factory=R2ObjectStore, slices=False, pilot_date=None):
     if slices:
         if live and approval != SLICE_APPROVAL:
             raise ValueError("LIVE_APPROVAL_REQUIRED")
         if not live and approval:
             raise ValueError("DRY_RUN_APPROVAL_CONFLICT")
-        # First live pilot: single league, single season only.
+        # First live pilot: single league, single season, single date only.
         pilot_leagues = {PILOT_LEAGUE} if live else set(SLICE_LEAGUES)
         pilot_seasons = {PILOT_SEASON} if live else set(SEASONS)
+        pilot_dates = {pilot_date} if (live and pilot_date) else None
         reports, artifacts = [], []
         if fetcher is None:
             with httpx.Client(trust_env=False) as client:
@@ -308,6 +310,25 @@ def execute(*, live=False, approval="", fetcher=None, store_factory=R2ObjectStor
                                                      fetcher(source))
                     reports.append(report)
                     artifacts.extend(objects)
+        # Filter to pilot date for live mode.
+        if live and pilot_dates is not None:
+            filtered_reports = []
+            filtered_artifacts = []
+            for report in reports:
+                if report.get("slice_date") in pilot_dates:
+                    filtered_reports.append(report)
+            for obj in artifacts:
+                key = obj[0]
+                for date_str in pilot_dates:
+                    if f"/date={date_str}/" in key:
+                        filtered_artifacts.append(obj)
+                        break
+            if len(filtered_reports) != 1:
+                raise ValueError("PILOT_MUST_SELECT_EXACTLY_ONE_DATE")
+            if len(filtered_artifacts) > PILOT_OBJECTS_MAX:
+                raise ValueError("PILOT_TOO_MANY_OBJECTS")
+            reports = filtered_reports
+            artifacts = filtered_artifacts
         if not live:
             total = sum(r["total_matches"] for r in reports)
             return {"status": "DRY_RUN_VALIDATED", "slices": reports,
@@ -333,12 +354,18 @@ def execute(*, live=False, approval="", fetcher=None, store_factory=R2ObjectStor
                 if head is None:
                     try:
                         store.put_object_if_absent(key, body, content_type=content_type,
-                                                   metadata={"sha256": checksum})
+                                                   metadata={"sha256": checksum,
+                                                           "row-count": str(match_count),
+                                                           "archive-key": key})
                     except FileExistsError:
                         pass
                 head = store.head_object(key)
                 if head is None or head.size != len(body) or (head.metadata or {}).get("sha256") != checksum:
                     raise ValueError("R2_SLICE_RECEIPT_MISMATCH")
+                if (head.metadata or {}).get("row-count") != str(match_count):
+                    raise ValueError("R2_SLICE_ROW_COUNT_METADATA_MISMATCH")
+                if (head.metadata or {}).get("archive-key") != key:
+                    raise ValueError("R2_SLICE_ARCHIVE_KEY_METADATA_MISMATCH")
                 actual = store.get_object(key)
                 if digest(actual) != checksum:
                     raise ValueError("R2_SLICE_SHA256_MISMATCH")
@@ -411,9 +438,12 @@ def main(argv=None):
     parser.add_argument("--approval", default="")
     parser.add_argument("--slices", action="store_true",
                         help="Post-cutoff fixture slices only (immutable date-partitioned objects)")
+    parser.add_argument("--pilot-date", default="",
+                        help="Single ISO date for live pilot (e.g. 2026-11-29)")
     args = parser.parse_args(argv)
     try:
-        result = execute(live=args.live, approval=args.approval, slices=args.slices)
+        result = execute(live=args.live, approval=args.approval, slices=args.slices,
+                         pilot_date=args.pilot_date or None)
     except Exception:
         print(json.dumps({"status": "BLOCKED", "reason": "SOURCE_OR_ARCHIVE_PREFLIGHT_FAILED"}))
         return 1

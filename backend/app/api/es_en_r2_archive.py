@@ -72,6 +72,7 @@ def read_season(store, league: str, season: str) -> list[dict]:
     slice_rows: list[dict] = []
     slice_objects = [obj for obj in store.list_objects(prefix + "/date=")
                      if obj.key.endswith(".parquet")]
+    seen_dates: set[str] = set()
     for obj in sorted(slice_objects, key=lambda o: o.key):
         info = store.head_object(obj.key)
         if info is None:
@@ -80,6 +81,8 @@ def read_season(store, league: str, season: str) -> list[dict]:
         sha = metadata.get("sha256", "")
         if not sha:
             raise ValueError("SLICE_SHA256_MISSING")
+        if metadata.get("archive-key") != obj.key:
+            raise ValueError("SLICE_ARCHIVE_KEY_MISMATCH")
         data = store.get_object(obj.key)
         if len(data) != info.size or digest(data) != sha:
             raise ValueError("SLICE_SHA256_MISMATCH")
@@ -90,6 +93,14 @@ def read_season(store, league: str, season: str) -> list[dict]:
         for r in parsed:
             if r["date"] <= SLICE_CUTOFF.isoformat():
                 raise ValueError("SLICE_DATE_NOT_POST_CUTOFF")
+        # Extract date from key path: .../date=YYYY-MM-DD/slice=...
+        try:
+            slice_date = obj.key.split("/date=")[1].split("/")[0]
+        except IndexError:
+            raise ValueError("SLICE_DATE_KEY_MALFORMED")
+        if slice_date in seen_dates:
+            raise ValueError("SLICE_DUPLICATE_DATE_MANIFEST")
+        seen_dates.add(slice_date)
         slice_rows.extend(parsed)
     if slice_rows:
         all_ids = {r["id"] for r in rows} | {r["id"] for r in slice_rows}

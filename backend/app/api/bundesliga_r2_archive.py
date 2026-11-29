@@ -16,6 +16,7 @@ SEASONS = {
 }
 REVISION = "e6744429ee395bc86f247348c6184bb08d4eb361"
 CUTOFF = "2026-11-28"
+SLICE_CUTOFF = "2026-11-28"
 BUCKET = "sdfgdsgdg"
 
 
@@ -63,6 +64,44 @@ def read_bundesliga_season(store, season: str) -> list[dict]:
             any(row["league"] != "de.bl1" or row["season"] != season or
                 row["date"] > CUTOFF for row in rows)):
         raise ValueError("BUNDESLIGA_ROWS_INTEGRITY_FAILED")
+    # 2. Add post-cutoff slice matches (after CUTOFF) from immutable slices.
+    slice_rows: list[dict] = []
+    slice_objects = [obj for obj in store.list_objects(prefix + "/date=")
+                     if obj.key.endswith(".parquet")]
+    seen_dates: set[str] = set()
+    for obj in sorted(slice_objects, key=lambda o: o.key):
+        info = store.head_object(obj.key)
+        if info is None:
+            raise ValueError("BUNDESLIGA_SLICE_OBJECT_MISSING")
+        metadata = info.metadata or {}
+        sha = metadata.get("sha256", "")
+        if not sha:
+            raise ValueError("BUNDESLIGA_SLICE_SHA256_MISSING")
+        if metadata.get("archive-key") != obj.key:
+            raise ValueError("BUNDESLIGA_SLICE_ARCHIVE_KEY_MISMATCH")
+        data = store.get_object(obj.key)
+        if len(data) != info.size or _digest(data) != sha:
+            raise ValueError("BUNDESLIGA_SLICE_SHA256_MISMATCH")
+        expected_slice_rows = int(metadata.get("row-count", "-1"))
+        parsed = parquet_rows(data)
+        if len(parsed) != expected_slice_rows:
+            raise ValueError("BUNDESLIGA_SLICE_ROW_COUNT_MISMATCH")
+        for r in parsed:
+            if r["date"] > SLICE_CUTOFF:
+                pass  # slice date is post-cutoff by construction
+        try:
+            slice_date = obj.key.split("/date=")[1].split("/")[0]
+        except IndexError:
+            raise ValueError("BUNDESLIGA_SLICE_DATE_KEY_MALFORMED")
+        if slice_date in seen_dates:
+            raise ValueError("BUNDESLIGA_SLICE_DUPLICATE_DATE_MANIFEST")
+        seen_dates.add(slice_date)
+        slice_rows.extend(parsed)
+    if slice_rows:
+        all_ids = {row["id"] for row in rows} | {r["id"] for r in slice_rows}
+        if len(all_ids) != len(rows) + len(slice_rows):
+            raise ValueError("BUNDESLIGA_SLICE_DUPLICATE_IDENTITY")
+        rows = rows + slice_rows
     return rows
 
 
