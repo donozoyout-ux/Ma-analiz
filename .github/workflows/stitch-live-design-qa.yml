@@ -70,7 +70,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: stitch-live-and-preview-24-screens-${{ github.sha }}
+          name: navy-match-center-phase2-27-screens-${{ github.sha }}
           path: frontend/reports/stitch-preview/*.png
           if-no-files-found: ignore
           retention-days: 7
