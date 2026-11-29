@@ -125,7 +125,8 @@ class R2ObjectStore(ParquetObjectStoreMixin):
     def head_object(self, key: str) -> ObjectInfo | None:
         try:
             result = self.client.head_object(Bucket=self.bucket, Key=key)
-            return ObjectInfo(key, result["ContentLength"], result.get("ETag"), result.get("Metadata", {}))
+            return ObjectInfo(key, result["ContentLength"], result.get("ETag"),
+                              result.get("Metadata", {}), result.get("LastModified"))
         except ClientError as exc:
             if exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 404:
                 return None

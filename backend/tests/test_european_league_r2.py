@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from app.api import european_league_r2 as api
+from app.analysis.archive_readback import read_analysis_archive
 from app.jobs import european_league_r2 as job
 from app.jobs import european_archive_batch as batch
 from app.storage.r2 import InMemoryObjectStore
@@ -241,3 +242,21 @@ def test_unpublished_season_skips_r2(monkeypatch):
         result = client.get(f"/archive/r2/european-leagues?league={league}&season=2027-2028")
         assert result.status_code == 200
         assert result.json()["availability"] == expected and result.json()["matches"] == []
+
+
+def test_analysis_readback_uses_verified_object_time_per_day(source_bytes):
+    from datetime import datetime, timezone
+
+    store = Store()
+    source = job.source_for(*SCOPE[:2])
+    report, rows = job.read_source(source, source_bytes)
+    first, second = datetime(2025, 1, 1, tzinfo=timezone.utc), datetime(2025, 1, 2, tzinfo=timezone.utc)
+    for day, timestamp in ((DAY, first), (date(2024, 8, 18), second)):
+        manifest, payload = job.build_day(source, report["raw_sha256"], day, rows)
+        job.publish_day(store, manifest, payload)
+        key = f"{job.prefix_for(source)}/manifests/{day}/{job.digest(job.canonical(manifest))}.json"
+        store._last_modified[manifest["parquet_key"]] = first
+        store._last_modified[key] = timestamp
+    verified = read_analysis_archive(store, *SCOPE[:2], expected_raw_sha=report["raw_sha256"])
+    assert [row["observed_at"] for row in verified] == [first, first, second]
+    assert all("observed_at" not in row for row in api.read_season(store, source))

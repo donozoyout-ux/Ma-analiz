@@ -15,7 +15,14 @@ from app.storage.r2 import R2ObjectStore, parquet_rows
 router = APIRouter(tags=["R2 European league archive"])
 
 
-def read_season(store, source, *, expected_raw_sha=None):
+def observed_at(*objects):
+    times = [obj.last_modified for obj in objects]
+    if not times or any(not isinstance(ts, datetime) or ts.utcoffset() is None for ts in times):
+        return None
+    return max(times)
+
+
+def read_season(store, source, *, expected_raw_sha=None, with_observation=False):
     prefix = prefix_for(source)
     manifest_prefix = f"{prefix}/manifests/"
     versions = {
@@ -23,12 +30,13 @@ def read_season(store, source, *, expected_raw_sha=None):
         for rank, pin in enumerate(source_versions(source.league, source.season))
     }
     snapshots = {}
+    observation_times = {}
     raw_hashes = {}
     score_evidence = {}
     for item in store.list_objects(manifest_prefix):
         raw = store.get_object(item.key)
         checksum = digest(raw)
-        verify_metadata(store, item.key, len(raw), checksum)
+        manifest_info = verify_metadata(store, item.key, len(raw), checksum)
         manifest = json.loads(raw)
         day = date.fromisoformat(manifest["date"])
         legacy = item.key == f"{manifest_prefix}{day}.json"
@@ -60,7 +68,7 @@ def read_season(store, source, *, expected_raw_sha=None):
         payload = store.get_object(key)
         if len(payload) != manifest["size"] or digest(payload) != sha:
             raise ValueError("PARQUET_SHA_MISMATCH")
-        verify_metadata(store, key, len(payload), sha)
+        parquet_info = verify_metadata(store, key, len(payload), sha)
         day_rows = parquet_rows(payload)
         rows_by_id = {row["id"]: row for row in day_rows}
         if (not day_rows or len(day_rows) != manifest["row_count"]
@@ -72,6 +80,11 @@ def read_season(store, source, *, expected_raw_sha=None):
             raise ValueError("PARQUET_SCOPE_OR_ROW_COUNT_MISMATCH")
         if snapshots.setdefault((rank, day), rows_by_id) != rows_by_id:
             raise ValueError("SOURCE_REVISION_CONFLICT")
+        if with_observation:
+            stamp = observed_at(manifest_info, parquet_info)
+            previous_stamp = observation_times.get((rank, day))
+            if stamp is not None and (previous_stamp is None or stamp < previous_stamp):
+                observation_times[rank, day] = stamp
         for row in day_rows:
             if row["regulation"] is not None:
                 score = tuple(row["regulation"])
@@ -94,13 +107,15 @@ def read_season(store, source, *, expected_raw_sha=None):
     if any(match_id not in matches or matches[match_id][1]["regulation"] is None
            for match_id in score_evidence):
         raise ValueError("SOURCE_SCORE_REGRESSION")
-    return [row for _, row in matches.values()]
+    return [{**row, "observed_at": observation_times.get((rank, date.fromisoformat(row["date"])))}
+            if with_observation else row for rank, row in matches.values()]
 
 
 def verify_metadata(store, key, size, checksum):
     info = store.head_object(key)
     if info is None or info.size != size or (info.metadata or {}).get("sha256") != checksum:
         raise ValueError("ARCHIVE_METADATA_MISMATCH")
+    return info
 
 
 @router.get("/archive/r2/european-leagues")

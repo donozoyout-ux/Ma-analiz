@@ -1,0 +1,65 @@
+name: Independent European archive and analysis readback
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/new-league-archives]
+    paths:
+      - '.github/workflows/european-archive-readback-audit.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: european-archive-operator
+  cancel-in-progress: false
+
+jobs:
+  readback:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/codex/new-league-archives'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 3cab738d10fdb94ec5f8ca17dc5ba3d926480de9
+          path: consumer-88
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 4423877608bf0b96c4a35f5bc78b257f57279230
+          path: consumer-89
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt
+      - name: HEAD, GET, hashes, score comparisons and analysis timestamps
+        working-directory: backend
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: python -m app.jobs.european_archive_readback_audit
+      - name: Exercise both consumer PRs with native and audited inputs
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          for pr in 88 89; do
+            PYTHONPATH="$GITHUB_WORKSPACE/consumer-$pr/backend" python backend/scripts/check_archive_consumers.py \
+              "$pr" backend/analysis-consumer-samples.json "backend/consumer-$pr-report.json"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: independent-inventory-and-consumers
+          path: |
+            backend/independent-r2-inventory.json
+            backend/consumer-88-report.json
+            backend/consumer-89-report.json
