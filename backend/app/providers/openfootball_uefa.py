@@ -14,6 +14,7 @@ from typing import Any
 from app.providers.base import ProviderInvalidResponse, ProviderUnavailable
 from app.providers.normalize import normalize_match
 from app.providers.result_sources import score, utc
+from app.providers.source_policy import SOURCES
 
 LEAGUE_ID = "uefa.cl"
 LEAGUE_NAME = "UEFA Champions League"
@@ -57,6 +58,8 @@ def fetch_uefa_cl_data(season: str = "2024-25") -> dict:
     """Read one pinned competition/season resource; never make R2/SQL writes."""
     import httpx
 
+    if not SOURCES["openfootball"].get("download_enabled", False):
+        raise ProviderUnavailable("OPENFOOTBALL_SOURCE_POLICY_BLOCKED")
     url = uefa_cl_source_url(season)
     try:
         response = httpx.get(url, timeout=30, follow_redirects=False)
