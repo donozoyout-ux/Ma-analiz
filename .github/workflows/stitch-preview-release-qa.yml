@@ -7,6 +7,8 @@ on:
     paths:
       - 'frontend/**'
       - '.github/workflows/stitch-preview-qa.yml'
+  pull_request:
+    branches: [codex/render-single-service]
   workflow_dispatch:
 
 permissions:
