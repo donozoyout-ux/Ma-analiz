@@ -1,0 +1,51 @@
+name: Current 2026-27 four-league R2 audit
+on:
+  push:
+    branches: [codex/render-single-service]
+    paths:
+      - '.github/workflows/current-season-four-leagues-r2-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/codex/render-single-service'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Read live production R2 archives and verify 2026-27 counts
+        run: |
+          python - <<'PY'
+          import json, urllib.parse, urllib.request
+          base = "https://ma-analiz-2.onrender.com"
+          scopes = [
+              ("de.bl1", "/api/v1/archive/r2/bundesliga", 96, 33),
+              ("en.pl", "/api/v1/archive/r2/es-en", 120, 45),
+              ("es.1", "/api/v1/archive/r2/es-en", 130, 64),
+          ]
+          output=[]
+          for league, endpoint, expected_total, expected_scores in scopes:
+              query = urllib.parse.urlencode({"league":league,"season":"2026-2027","page":1,"page_size":100})
+              first = True
+              scores = 0
+              total = None
+              page = 1
+              while True:
+                  query = urllib.parse.urlencode({"league":league,"season":"2026-2027","page":page,"page_size":100})
+                  req=urllib.request.Request(base+endpoint+"?"+query,headers={"User-Agent":"MA-ANALIZ-current-season-archive-audit/1.0"})
+                  with urllib.request.urlopen(req,timeout=40) as response:
+                      payload=json.load(response)
+                  if total is None:
+                      total=payload["total"]
+                  assert payload["league"]==league and payload["season"]=="2026-2027" and payload["source"]=="R2"
+                  rows=payload["matches"]
+                  assert all(r["verification"]=="SOURCE_REPORTED" for r in rows)
+                  scores+=sum(r["regulation"] is not None for r in rows)
+                  if page*100 >= total:
+                      break
+                  page+=1
+              assert (total,scores)==(expected_total,expected_scores),(league,total,scores)
+              output.append({"league":league,"season":"2026-2027","fixtures":total,"source_scores":scores,"status":"LIVE_R2_VERIFIED"})
+          output.append({"league":"tr.1","season":"2026-2027","status":"SOURCE_NOT_APPROVED_DO_NOT_WRITE"})
+          print(json.dumps({"status":"CURRENT_SEASON_EXISTING_ARCHIVES_AUDITED","leagues":output},sort_keys=True))
+          PY
