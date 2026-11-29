@@ -209,6 +209,9 @@ def test_equal_score_totals_do_not_hide_conflicts(monkeypatch, source_bytes, cha
 
 def test_batch_dry_run_approval_and_resume(monkeypatch, source_bytes):
     monkeypatch.setattr(batch, "PILOTS", {})
+    # A cup or playoff meeting can have the same teams as a prior round.
+    source_bytes = source_bytes.replace(b'"round":"1","team1":"E","team2":"F"',
+                                        b'"round":"2","team1":"A","team2":"B"')
     store = Store()
     kw = {"league": SCOPE[0], "season": SCOPE[1], "start": DAY,
           "end": date(2024, 8, 18), "max_matches": 3,

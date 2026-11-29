@@ -33,7 +33,29 @@ Toplu dry-run 806 tarih bölümünü Parquet'e yazıp bellekte tekrar okur. Pilo
 
 Pilot mevcut R2 istemcisini ve koşullu nesne oluşturma işlemini kullanır. Günlük Parquet ve manifest kendi SHA-256 değerleriyle adreslenir. Parquet gövdesi ve satır sayısı doğrulandıktan sonra manifest yayımlanır. Yeni gözlem eski dosyaları koruyarak yeni bir sürüm oluşturur. Aynı içeriği yeniden çalıştırmak yayımlanma sırasını değiştirmez.
 
-API her gün için depoda onaylanan en yeni kaynak revizyonunu seçer. Bir maç farklı tarihlerde görünürse en yeni kaynak revizyonundaki kayıt kullanılır. Aynı revizyona ait çelişkili kayıtlar veya önceden görülen bir skorun kaybolması arşiv okumasını durdurur. Skorlar kaynak gözlemi olarak kalır. Güncelleme için upstream commit soy zinciri, veri ve lisans incelenir, yeni tam commit SHA'sı `SOURCE_REVISIONS` sırasının sonuna eklenir ve tek günlük kapsam yeniden dry-run'dan geçirilir.
+API her gün için depoda onaylanan en yeni kaynak revizyonunu seçer. Bir maç farklı tarihlerde görünürse en yeni kaynak revizyonundaki kayıt kullanılır. Aynı sabit revizyon tek ham SHA-256 ve her tarih için tek satır kümesiyle temsil edilir. Tarih veya skor sayısı üzerinden eşitlik çözülmez. Maç kimliği bazında farklı skorlar veya daha önce görülen bir skorun kaybolması arşiv okumasını durdurur. Güncelleme için upstream commit soy zinciri, veri ve lisans incelenir, yeni tam commit SHA'sı `SOURCE_REVISIONS` sırasının sonuna eklenir ve kapsam yeniden dry-run'dan geçirilir.
+
+## Dört sezon için toplu plan
+
+`european_archive_batch` yedi ligi 2024–25 ile 2027–28 arasında kapsar. Almanya, İngiltere ve İspanya OpenFootball JSON kullanır. Türkiye için yalnızca önceki onaylı 2024–25 ve 2025–26 sabit dosyaları kullanılır. Türkiye'nin sonraki iki sezonu `BLOCKED_SOURCE_LICENSE`, diğer 2027–28 kapsamları `WAITING_FOR_SOURCE` döner. Tarihsiz fikstürler günlük dosyaya alınmaz. Kaynak skoru, ileri tarihli fikstür ve tarihi geçmiş veya bugün olan skorsuz kayıt ayrı durumlar olarak raporlanır. Skorsuz satırın oynandığı varsayılmaz. Oran alanı `NOT_AVAILABLE` döner.
+
+`backend` dizininde salt okunur denetim ve tam plan:
+
+```sh
+python -m app.jobs.european_archive_batch --require-r2 --output archive-report.json
+```
+
+Komut mevcut sezon arşivlerini ve günlük manifestleri kendi doğrulayıcılarından okur. Üç pilotu sabit kaynak skorlarıyla karşılaştırır. Birebir eşleşen günler atlanır. Mevcut günle kısmi eşleşme, çelişkili skor veya farklı tarihte görünen aynı maç operatör incelemesi için engellenir. Tur bilgisi olan liglerde aynı takımların farklı bir turdaki karşılaşması ayrı değerlendirilir. R2 erişimi olmadan `--require-r2` kaldırılırsa rapor kaynak kapsamını gösterir ve R2 sayıları bilinmiyor olarak kalır.
+
+İlk onay adayı Ligue 1, 2024–25, 10 Mayıs 2025 ve en fazla 9 maçtır:
+
+```sh
+python -m app.jobs.european_archive_batch --require-r2 --league fr.1 --season 2024-2025 --start 2025-05-10 --end 2025-05-10 --max-matches 9
+```
+
+Bir parti en fazla 7 tarih, 70 maç, 14 yeni nesne ve 4 MiB içerir. İlk aday için limit 9'dur. Kapsam, kaynak revizyonu, ham SHA-256 ve planlanan satırlar tek onay değerine bağlanır. GitHub Actions canlı işi yalnızca manuel seçimle çalışır. Operatör `european-r2-batch-approval` ortamında zorunlu inceleyicileri yapılandırmalı ve tam kapsam dry-run'ından çıkan değeri `EUROPEAN_R2_OPERATOR_APPROVAL` ortam sırrına koymalıdır. GitHub Actions'ın manuel tetiklemeyi sunabilmesi için workflow tanımının varsayılan dalda da kayıtlı olması gerekir.
+
+Yazma sırasında Parquet önce koşullu olarak oluşturulur, HEAD/GET ile doğrulanır ve manifest en son yayımlanır. Ardından API'nin arşiv okuyucusu aynı satırları geri okur. Hata sonraki günleri durdurur. Aynı kapsamla yeniden çalıştırmak doğrulanmış günleri atlar ve daha önce doğrulanan dosyaları korur.
 
 [it24]: https://github.com/openfootball/italy/blob/48954d163c312aa705efacb64f771267031fe6eb/2024-25/1-seriea.txt
 [it25]: https://github.com/openfootball/italy/blob/48954d163c312aa705efacb64f771267031fe6eb/2025-26/1-seriea.txt

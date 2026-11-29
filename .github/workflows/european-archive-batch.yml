@@ -4,6 +4,7 @@ on:
     branches: [codex/new-league-archives]
     paths:
       - '.github/workflows/european-archive-batch.yml'
+      - 'backend/app/jobs/european_archive_batch.py'
   workflow_dispatch:
     inputs:
       mode:
@@ -68,6 +69,10 @@ jobs:
           if [[ -n "$START" ]]; then args+=(--start "$START"); fi
           if [[ -n "$END" ]]; then args+=(--end "$END"); fi
           python -m app.jobs.european_archive_batch "${args[@]}"
+          if [[ -z "$LEAGUE$SEASON$START$END" ]]; then
+            python -m app.jobs.european_archive_batch --require-r2 --output first-batch-candidate.json \
+              --league fr.1 --season 2024-2025 --start 2025-05-10 --end 2025-05-10 --max-matches 9
+          fi
       - name: Print audit counts and pilot receipts
         if: always()
         working-directory: backend
@@ -90,7 +95,9 @@ jobs:
         if: always()
         with:
           name: archive-audit
-          path: backend/archive-report.json
+          path: |
+            backend/archive-report.json
+            backend/first-batch-candidate.json
   live:
     if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/codex/new-league-archives' && github.event_name == 'workflow_dispatch' && inputs.mode == 'live'
     name: "Approval for ${{ inputs.league }} ${{ inputs.season }} ${{ inputs.start }} to ${{ inputs.end }} (max ${{ inputs.max_matches }})"

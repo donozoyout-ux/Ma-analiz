@@ -13,6 +13,7 @@ import httpx
 
 from app.api.european_league_r2 import read_season
 from app.jobs.archive_inventory import match_key, merge_archives, read_legacy
+from app.jobs.es_en_season_r2 import _name
 from app.jobs.european_league_r2 import (
     BUCKET, LEAGUES, SEASONS, DownloadBudget, build_day, canonical, digest, download,
     prefix_for, publish_day, read_source, source_block, source_for,
@@ -36,6 +37,12 @@ def by_day(rows):
     for row in rows:
         grouped[row["date"]].append(row)
     return grouped
+
+
+def scheduling_key(row, league):
+    pair = match_key(row)[1:]
+    # Turkish legacy index has no round field. Treat a repeated pair as ambiguous.
+    return pair if league == "tr.1" else (*pair, _name(row["round"]))
 
 
 def read_inventory(store, source, expected_raw_sha):
@@ -101,7 +108,7 @@ def plan_scope(league, season, raw, store, *, start, end, max_matches, as_of):
                       and (end is None or row["date"] <= end.isoformat()))
     archive_days = by_day(archived or [])
     archived_by_key = {match_key(r): r["regulation"] for r in archived or []}
-    known_pairs = {match_key(row)[1:] for row in archived or []}
+    known_fixtures = {scheduling_key(row, league) for row in archived or []}
     if archived is not None:
         report["verified_r2"] = len(archived)
         report["verified_r2_scores"] = sum(r["regulation"] is not None for r in archived)
@@ -114,7 +121,7 @@ def plan_scope(league, season, raw, store, *, start, end, max_matches, as_of):
         desired = {match_key(r): r["regulation"] for r in day_rows}
         if present and present == desired:
             skipped += len(day_rows)
-        elif present or any(key[1:] in known_pairs for key in desired):
+        elif present or any(scheduling_key(row, league) in known_fixtures for row in day_rows):
             conflicts.append({"date": day, "status": "BLOCKED_EXISTING_ARCHIVE", "rows": len(day_rows)})
             continue
         else:
