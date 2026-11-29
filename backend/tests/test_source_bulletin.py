@@ -1,8 +1,22 @@
 """Read-only bulletin aggregation contract; no SQL or R2 writes."""
 from datetime import date, datetime, timedelta, timezone
 from unittest.mock import MagicMock
+from types import SimpleNamespace
+import pytest
 
 from app.api import source_bulletin as bulletin
+
+
+@pytest.fixture(autouse=True)
+def isolated_bulletin_clock(monkeypatch):
+    # New CI VMs can have <60 seconds of monotonic uptime. Test aggregation and
+    # caching with a deterministic clock beyond the production cooldown.
+    monkeypatch.setattr(bulletin, "time", SimpleNamespace(monotonic=lambda: 1000.0))
+    bulletin._CACHE.clear()
+    bulletin._LAST_ATTEMPT.clear()
+    yield
+    bulletin._CACHE.clear()
+    bulletin._LAST_ATTEMPT.clear()
 
 
 def test_bulletin_collects_four_leagues_and_reports_missing_source(monkeypatch):
