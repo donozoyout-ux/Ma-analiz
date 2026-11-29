@@ -69,3 +69,22 @@ body:has(.shell.navy-premium),html:has(.shell.navy-premium) { background:var(--n
  .navy-hero-actions a {flex:1}
 }
 @media(prefers-reduced-motion:reduce) {.navy-desktop-links a {transition:none}}
+
+/* Scoped global footer below the actual app content */
+.shell.stitch-live.navy-premium > .navy-site-footer {width:100%;flex:0 0 auto;margin-top:auto;background:#091324;border-top:1px solid #29405D;color:#B8C7E0}
+.navy-footer-inner {max-width:1440px;margin:0 auto;padding:44px clamp(18px,3.2vw,48px) 37px;display:grid;grid-template-columns:minmax(0,1.55fr) minmax(160px,.8fr) minmax(0,1.15fr);gap:clamp(22px,4vw,64px)}
+.navy-footer-inner :is(h2,p) {margin:0}
+.navy-footer-about,.navy-footer-links,.navy-footer-transparency {display:flex;flex-direction:column;align-items:flex-start;gap:13px;min-width:0}
+.navy-footer-logo {display:inline-flex;align-items:center;gap:7px;margin-bottom:4px;color:#F8FAFC;font-size:17px;font-weight:800;letter-spacing:-.04em}
+.navy-footer-logo svg,.navy-footer-logo strong {color:#37D5E3}
+.navy-footer-inner h2 {font-family:var(--font-space),sans-serif;font-size:15px;line-height:1.35;font-weight:700;color:#F8FAFC}
+.navy-footer-inner p {color:#B8C7E0;font-size:12px;line-height:1.8;max-width:480px}
+.navy-footer-inner .navy-footer-description {color:#8FA7BF}
+.navy-footer-links a {display:inline-flex;gap:9px;align-items:center;color:#B8C7E0;font-size:12px;line-height:1.6;font-weight:550}
+.navy-footer-links a:hover,.navy-footer-links a:focus-visible {color:#37D5E3}
+.navy-footer-transparency h2 {display:flex;gap:8px;align-items:center}
+.navy-footer-transparency h2 svg {color:#37D5E3}
+.navy-footer-bottom {max-width:1440px;margin:0 auto;padding:18px clamp(18px,3.2vw,48px) 25px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px 20px;border-top:1px solid #223A55;color:#8FA7BF;font-size:11px;line-height:1.6}
+.navy-site-footer a:focus-visible {outline:3px solid #37D5E3;outline-offset:4px}
+@media(max-width:800px) {.navy-footer-inner {grid-template-columns:repeat(2,minmax(0,1fr));gap:28px;padding-top:34px}.navy-footer-about {grid-column:1/-1}}
+@media(max-width:480px) {.navy-footer-inner {grid-template-columns:1fr;gap:27px;padding-top:30px;padding-bottom:30px}.navy-footer-about {grid-column:1}.navy-footer-bottom {flex-direction:column}}

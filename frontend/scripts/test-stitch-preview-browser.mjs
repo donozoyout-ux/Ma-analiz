@@ -172,6 +172,8 @@ try {
    await wait(`!!document.querySelector('${selector}')`);
    await sleep(300);
    await check(`live_palette_${width}_${i}`, `getComputedStyle(document.querySelector('.shell.stitch-live')).backgroundColor==='rgb(11, 20, 38)' && getComputedStyle(document.querySelector('.shell.stitch-live')).getPropertyValue('--premium-red').trim().toLowerCase()==='#60a5fa'`);
+    await check(`footer_about_${width}_${i}`, "document.querySelectorAll('.navy-site-footer').length===1 && document.querySelector('#navy-footer-about-title').textContent.includes('Hakkında') && document.querySelector('.navy-site-footer').textContent.includes('Veri şeffaflığı')");
+    await check(`footer_below_main_${width}_${i}`, "document.querySelector('main').nextElementSibling?.classList.contains('navy-site-footer')===true");
    await check(`live_actual_route_${width}_${i}`, `location.pathname!=='/stitch-preview' && document.querySelectorAll('main').length===1`);
    await check(`live_no_overflow_${width}_${i}`, `document.documentElement.scrollWidth<=innerWidth`);
    if(width===390) await check(`live_mobile_nav_${i}`, `document.querySelectorAll('.navy-top-bar').length===1 && getComputedStyle(document.querySelector('.navy-desktop-links')).display==='none' && getComputedStyle(document.querySelector('.navy-mobile-toggle')).display==='grid'`);
