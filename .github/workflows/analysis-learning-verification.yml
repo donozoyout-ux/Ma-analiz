@@ -1,0 +1,85 @@
+name: Analysis engine verification
+
+on:
+  push:
+    branches: [feature/analysis-learning-engine-v1]
+    paths:
+      - '.github/workflows/analysis-learning-verification.yml'
+      - 'backend/app/analysis/r2_match_analysis.py'
+      - 'backend/app/api/r2_match_analysis.py'
+      - 'backend/tests/test_r2_match_analysis.py'
+      - 'frontend/src/components/r2-learning*'
+  pull_request:
+    paths:
+      - '.github/workflows/analysis-learning-verification.yml'
+      - 'backend/app/analysis/r2_match_analysis.py'
+      - 'backend/app/api/r2_match_analysis.py'
+      - 'backend/tests/test_r2_match_analysis.py'
+      - 'frontend/src/components/r2-learning*'
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - working-directory: backend
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pytest -q tests/test_r2_match_analysis.py tests/test_bundesliga_r2_archive.py tests/test_es_en_r2_archive.py tests/test_tr_r2_archive.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - working-directory: frontend
+        run: |
+          npm ci
+          npm run typecheck
+
+  archive-example:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.event_name == 'push' && github.ref == 'refs/heads/feature/analysis-learning-engine-v1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - working-directory: backend
+        run: python -m pip install -r requirements.txt
+      - name: Verify current form against the production archive using reads only
+        working-directory: backend
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          python - <<'PY'
+          from datetime import datetime, timedelta
+          import json
+
+          from app.analysis.r2_match_analysis import ISTANBUL, compare, evaluate
+          from app.api.r2_match_analysis import load
+
+          rows = load("de.bl1", "2024-2025")
+          assert len(rows) == 306 and sum(row["regulation"] is not None for row in rows) == 306
+          now = datetime.now(ISTANBUL)
+          result = compare(rows, "FC Bayern München", "Borussia Dortmund",
+                           now.date() + timedelta(days=1), as_of=now)
+          assert result["status"] == "AVAILABLE" and [row["sample"] for row in result["teams"]] == [34, 34]
+          lessons = evaluate(rows, rows)
+          print("VERIFIED_ARCHIVE_EXAMPLE", json.dumps({
+              "league": "de.bl1", "season": "2024-2025", "source_rows": len(rows),
+              "comparison": result, "historical_holdout": lessons,
+          }, ensure_ascii=False))
+          PY
