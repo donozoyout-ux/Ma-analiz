@@ -118,14 +118,14 @@ def archive_one_day(rows: list[dict], *, store, tracker=None) -> dict:
             store, dataset=dataset, season=SEASON, league=LEAGUE_ID,
             day=DAY, rows=records, tracker=tracker, retries=2,
         )
-        if receipt.key != key or receipt.rows != len(records):
+        if receipt.key != key or receipt.row_count != len(records):
             raise RuntimeError("ARCHIVE_RECEIPT_MISMATCH")
         report["verified_r2_keys"].append({
-            "key": key, "rows": receipt.rows,
+            "key": key, "rows": receipt.row_count,
             "bytes": receipt.size, "sha256": receipt.checksum,
         })
         report["r2_files_reused" if existed else "r2_files_written"] += 1
-        report["source_rows_archived"] += receipt.rows
+        report["source_rows_archived"] += receipt.row_count
     report["sha256_status"] = "VERIFIED_READBACK"
     report["live_upload"] = "SOURCE_ONLY_VERIFIED"
     return report
