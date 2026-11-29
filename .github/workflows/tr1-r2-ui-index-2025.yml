@@ -1,0 +1,58 @@
+name: TR R2 verified UI index 2025-26
+on:
+  push:
+    branches: [codex/render-single-service]
+    paths:
+      - '.github/workflows/tr1-r2-ui-index-2025.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tr1-r2-ui-index-2025-26
+  cancel-in-progress: false
+
+jobs:
+  index:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/codex/render-single-service'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AUTO_RETENTION_DELETE_ENABLED: 'false'
+      OPERATIONAL_DELETE_ENABLED: 'false'
+      HISTORICAL_COLLECT_ODDS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Check syntax and original archive tests
+        run: |
+          python -m compileall -q app/api/tr_r2_archive.py app/jobs/openfootball_tr_r2_index.py
+          python -m pytest -q tests/test_tr_r2_archive.py tests/test_openfootball_tr_2025_r2_backfill.py
+      - name: Validate all existing 2025-26 partitions and create one verified R2 UI index
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_REGION: auto
+        run: |
+          set -euo pipefail
+          python -m app.jobs.openfootball_tr_r2_index --season 2025-2026 --live --approval TR1_SOURCE_SEASON_INDEX_ONLY_V1 | tee ../tr1-ui-index-2025.json
+      - name: Preserve verified index receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tr1-r2-ui-index-2025-${{ github.sha }}
+          path: tr1-ui-index-2024.json
+          if-no-files-found: warn
+          retention-days: 14
