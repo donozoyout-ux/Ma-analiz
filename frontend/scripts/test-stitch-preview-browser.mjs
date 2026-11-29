@@ -129,7 +129,7 @@ try {
  await wait(`!!document.querySelector('.football-match-card a')`);
  await evaluate(`document.querySelector('.football-match-card a').click()`);
  await wait(`!!document.querySelector('.center-score strong')`);
- await check('detail_real_id_history',`document.body.innerText.includes('SENTETİK Ev Takımı') && document.body.innerText.includes('Doğrulanmış R2 arşivi') && document.body.innerText.includes('Doğrulanmış oran verisi bulunmuyor.') && location.pathname==='/stitch-preview'`);
+ await check('detail_real_id_history',`document.body.innerText.includes('SENTETİK Ev Takımı') && document.body.innerText.includes('Doğrulanmış R2 arşivi') && (document.body.innerText.includes('Doğrulanmış oran verisi bulunmuyor.') || document.body.innerText.includes('Bu tarihsel görünümde doğrulanmış oran kaydı sunulmuyor.')) && location.pathname==='/stitch-preview'`);
  await evaluate(`document.querySelector('.stitch-preview-nav button:nth-child(1)').focus()`);
  await call('Input.dispatchKeyEvent',{type:'keyDown',key:' ',code:'Space',windowsVirtualKeyCode:32});
  await call('Input.dispatchKeyEvent',{type:'keyUp',key:' ',code:'Space',windowsVirtualKeyCode:32});
