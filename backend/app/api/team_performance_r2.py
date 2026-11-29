@@ -18,7 +18,7 @@ router = APIRouter(tags=["R2 Team Performance"])
 def team_performance_r2(
     team: str = Query(min_length=1, max_length=150),
     league: str = Query("de.bl1",
-                        pattern=r"^(de\.bl1|es\.1|en\.pl|tr\.1)$"),
+                        pattern=r"^(de\.bl1|es\.1|en\.pl|tr\.1|fr\.1|it\.1|be\.1)$"),
     season: str = Query("2026-2027",
                         pattern=r"^(2024-2025|2025-2026|2026-2027|2027-2028)$"),
 ) -> dict[str, Any]:

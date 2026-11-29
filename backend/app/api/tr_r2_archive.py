@@ -23,8 +23,18 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def read_season(store, league: str, season: str) -> list[dict]:
+def read_turkish_season(store, season: str) -> list[dict]:
     """Read verified tr.1 season data from R2 archives.
+
+    Signature matches read_turkish_season(store, season) used by the analysis
+    engine. Supports 2024-2025 and 2025-2026 seasons. Returns an empty list
+    when no archive data has been uploaded yet (distinct from a read error).
+    """
+    return read_season(store, "tr.1", season)
+
+
+def read_season(store, league: str, season: str) -> list[dict]:
+    """Read verified season data from R2 archives.
 
     Supports 2024-2025 and 2025-2026 seasons. Returns an empty list when no
     archive data has been uploaded yet (distinct from a read error).

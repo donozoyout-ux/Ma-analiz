@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BarChart3, ShieldCheck, Trophy, Home, ArrowLeft, Shell, ShieldAlert } from "lucide-react";
+import { BarChart3, ShieldCheck, Trophy, Home, ArrowLeft, Shell, ShieldAlert, Shield, Activity, Database, Clock, Users } from "lucide-react";
 
 const LEAGUES = [
   { id: "de.bl1", name: "Bundesliga" },
   { id: "en.pl", name: "Premier League" },
   { id: "es.1", name: "La Liga" },
   { id: "tr.1", name: "Türkiye Süper Lig" },
+  { id: "fr.1", name: "Ligue 1" },
+  { id: "it.1", name: "Serie A" },
+  { id: "be.1", name: "Belçika Pro League" },
 ] as const;
 
 const SEASONS = ["2024-2025", "2025-2026", "2026-2027", "2027-2028"] as const;
@@ -25,6 +28,49 @@ type TeamStats = {
 };
 
 type ApiResponse = TeamStats;
+
+type ComparisonResult = {
+  status: string;
+  expected: string;
+  points_gap: number | null;
+  edge_threshold: number;
+  teams: Array<{
+    team: string;
+    sample: number;
+    unscored: number;
+    not_available_at_cutoff: number;
+    last5: { matches: number; wins: number; draws: number; losses: number; points_per_match: number };
+    home: { matches: number; wins: number; draws: number; losses: number; points_per_match: number };
+    away: { matches: number; wins: number; draws: number; losses: number; points_per_match: number };
+  }>;
+  cutoff: string;
+  reason?: string;
+};
+
+type LessonScenario = {
+  id: string;
+  date: string;
+  home: string;
+  away: string;
+  expected: string;
+  actual: string;
+  score: [number, number];
+  test_result: string;
+  points_gap: number | null;
+};
+
+type LessonsResult = {
+  status: string;
+  scenarios: LessonScenario[];
+  excluded: number;
+  scored_targets: number;
+  unscored_targets_excluded: number;
+  ml_training: boolean;
+  ml_note: string;
+  holdout_start: string;
+  summary: Record<string, number>;
+  data_access_note: string;
+};
 
 function validStats(value: unknown): value is TeamStats {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
@@ -66,6 +112,17 @@ export function TeamPerformanceDashboard() {
   const [retry, setRetry] = useState(0);
   const leagueName = LEAGUES.find(x => x.id === league)?.name ?? "Bilinmeyen lig";
 
+  // Match comparison state
+  const [cmpHome, setCmpHome] = useState("");
+  const [cmpAway, setCmpAway] = useState("");
+  const [cmpDay, setCmpDay] = useState("");
+  const [cmpData, setCmpData] = useState<ComparisonResult | null>(null);
+  const [cmpError, setCmpError] = useState(false);
+
+  // Training center state
+  const [lessons, setLessons] = useState<LessonsResult | null>(null);
+  const [lessonsError, setLessonsError] = useState(false);
+
   const resetScope = (nextLeague: string, nextSeason: string) => {
     setLeague(nextLeague);
     setSeason(nextSeason);
@@ -98,9 +155,69 @@ export function TeamPerformanceDashboard() {
     return () => controller.abort();
   }, [league, season, query, retry]);
 
+  // Match comparison effect
+  useEffect(() => {
+    const controller = new AbortController();
+    setCmpData(null);
+    setCmpError(false);
+    if (!cmpHome.trim() || !cmpAway.trim() || !cmpDay) return () => controller.abort();
+    const params = new URLSearchParams({
+      league, season, day: cmpDay, home: cmpHome, away: cmpAway,
+    });
+    fetch(`/api/v1/analysis/r2/compare?${params.toString()}`, {
+      signal: controller.signal, cache: "no-store",
+    })
+      .then(async response => {
+        if (!response.ok) throw new Error("COMPARE_UNAVAILABLE");
+        return response.json();
+      })
+      .then(value => { if (!controller.signal.aborted) setCmpData(value); })
+      .catch(e => { if (!controller.signal.aborted && e.name !== "AbortError") setCmpError(true); });
+    return () => controller.abort();
+  }, [league, season, cmpHome, cmpAway, cmpDay]);
+
+  // Training center effect
+  useEffect(() => {
+    const controller = new AbortController();
+    setLessons(null);
+    setLessonsError(false);
+    const params = new URLSearchParams({ league, season });
+    fetch(`/api/v1/analysis/r2/lessons?${params.toString()}`, {
+      signal: controller.signal, cache: "no-store",
+    })
+      .then(async response => {
+        if (!response.ok) throw new Error("LESSONS_UNAVAILABLE");
+        return response.json();
+      })
+      .then(value => { if (!controller.signal.aborted) setLessons(value); })
+      .catch(e => { if (!controller.signal.aborted && e.name !== "AbortError") setLessonsError(true); });
+    return () => controller.abort();
+  }, [league, season]);
+
   const recent5 = data?.form_5 ?? [];
   const recent10 = data?.form_10 ?? [];
   const hasData = data && data.played > 0;
+
+  const winRate = data ? percent(data.wins, data.played) : 0;
+  const drawRate = data ? percent(data.draws, data.played) : 0;
+  const lossRate = data ? percent(data.losses, data.played) : 0;
+
+  const strengths: string[] = [];
+  const weaknesses: string[] = [];
+  if (data && data.played > 0) {
+    const winRateVal = data.wins / data.played;
+    const cleanSheetRateVal = data.clean_sheets / data.played;
+    const homeWinRateVal = data.home_played > 0 ? data.home_wins / data.home_played : 0;
+    if (winRateVal > 0.5) strengths.push("Yüksek galibiyet oranı");
+    if (cleanSheetRateVal > 0.3) strengths.push("Güçlü savunma (golsüz maç oranı)");
+    if (data.goals_per_match && data.goals_per_match > 1.5) strengths.push("Yüksek gol ortalaması");
+    if (homeWinRateVal > 0.5) strengths.push("Ev sahibi olarak güçlü");
+    if (data.losses > data.wins) weaknesses.push("Mağlubiyet oranı galibiyetinden yüksek");
+    if (data.clean_sheets === 0 && data.played > 0) weaknesses.push("Golsüz maç yok");
+    if (data.goals_against > data.goals_for) weaknesses.push("Yenilen gol atılan golden fazla");
+    if (strengths.length === 0) strengths.push("Belirgin güçlü yön tespit edilmedi");
+    if (weaknesses.length === 0) weaknesses.push("Belirgin zayıf yön tespit edilmedi");
+  }
 
   return (
     <section className="team-performance-dashboard" aria-label="Takım performansı paneli">
@@ -176,9 +293,8 @@ export function TeamPerformanceDashboard() {
               ["Galibiyet", data.wins],
               ["Beraberlik", data.draws],
               ["Mağlubiyet", data.losses],
-              ["Atılan gol", data.goals_for],
-              ["Yenilen gol", data.goals_against],
-              ["Gol averajı", data.goal_difference],
+              ["Galibiyet oranı", `${winRate}%`],
+              ["Beraberlik oranı", `${drawRate}%`],
               ["Maç başına gol", data.goals_per_match === null ? "—" : data.goals_per_match.toFixed(2)],
               ["Gol yemeden maç", data.clean_sheets],
               ["Gol yemeden oran", data.clean_sheet_rate === null ? "—" : `%${(data.clean_sheet_rate * 100).toFixed(1)}`],
@@ -224,6 +340,21 @@ export function TeamPerformanceDashboard() {
               </div>
               <p className="scope-note">Bir takım için maç sayısı sıfırsa yüzde veya başarı iddiası üretilmez.</p>
             </section>
+
+            <section className="card panel" aria-labelledby="strengths-weaknesses">
+              <div className="panel-head"><h3 id="strengths-weaknesses">Güçlü ve zayıf yönler</h3><span>R2 veri kapsamına dayalı değerlendirme</span></div>
+              <div className="strength-weakness-grid">
+                <div className="strength-card card">
+                  <h4><Shield size={18} aria-hidden="true"/> Güçlü yönler</h4>
+                  <ul>{strengths.map((s, i) => <li key={i}>{s}</li>)}</ul>
+                </div>
+                <div className="weakness-card card">
+                  <h4><ShieldAlert size={18} aria-hidden="true"/> Zayıf yönler</h4>
+                  <ul>{weaknesses.map((s, i) => <li key={i}>{s}</li>)}</ul>
+                </div>
+              </div>
+              <p className="scope-note">Bu değerlendirme yalnızca doğrulanmış R2 arşivindeki maç sonuçlarına dayanır; tahmin veya garanti değildir.</p>
+            </section>
           </div>
 
           <section className="card panel" aria-labelledby="recent-form">
@@ -258,6 +389,125 @@ export function TeamPerformanceDashboard() {
                 <ul>{data.warnings.map((message, index) => <li key={index}>{message}</li>)}</ul>
               </div>
             )}
+          </section>
+
+          {/* Match comparison section */}
+          <section className="card panel" aria-labelledby="match-comparison">
+            <div className="panel-head"><h3 id="match-comparison">Maç karşılaştırması</h3><span>İki takımın doğrulanmış geçmişi karşılaştırılır</span></div>
+            <div className="compare-form card">
+              <form onSubmit={event => {
+                event.preventDefault();
+              }}>
+                <div className="compare-fields">
+                  <label><span>Ev sahibi</span>
+                    <input value={cmpHome} onChange={e => setCmpHome(e.target.value)} placeholder="Ev sahibi takımı" />
+                  </label>
+                  <label><span>Deplasman</span>
+                    <input value={cmpAway} onChange={e => setCmpAway(e.target.value)} placeholder="Deplasman takımı" />
+                  </label>
+                  <label><span>Maç tarihi</span>
+                    <input type="date" value={cmpDay} onChange={e => setCmpDay(e.target.value)} />
+                  </label>
+                </div>
+                <button type="button" className="primary-button" disabled={!(cmpHome.trim() && cmpAway.trim() && cmpDay)}>
+                  Karşılaştır
+                </button>
+              </form>
+              {cmpError ? (
+                <div className="warnings" role="alert">
+                  <strong>Karşılaştırma yapılamadı</strong>
+                  <span>R2 arşivinden veri okunamadı veya geçersiz takım/tarih seçildi.</span>
+                </div>
+              ) : cmpData ? (
+                cmpData.status === "INSUFFICIENT_DATA" ? (
+                  <div className="insufficient-data card empty">
+                    <strong>Yetersiz veri</strong>
+                    <span>{cmpData.reason || "En az 5 doğrulanmış maç gerekli."}</span>
+                    <p className="scope-note">Maç öncesi veri erişimi kanıtlanamadığı için karşılaştırma yapılamıyor.</p>
+                  </div>
+                ) : (
+                  <div className="compare-result card">
+                    <div className="compare-teams">
+                      <div>
+                        <strong>{cmpData.teams[0]?.team}</strong>
+                        <span>Son 5: {cmpData.teams[0]?.last5?.matches} maç · PPM: {cmpData.teams[0]?.last5?.points_per_match}</span>
+                      </div>
+                      <div className="compare-vs">VS</div>
+                      <div>
+                        <strong>{cmpData.teams[1]?.team}</strong>
+                        <span>Son 5: {cmpData.teams[1]?.last5?.matches} maç · PPM: {cmpData.teams[1]?.last5?.points_per_match}</span>
+                      </div>
+                    </div>
+                    <div className="compare-edge">
+                      <span className="edge-label">Beklenen sonuç:</span>
+                      <span className={`edge-value ${cmpData.expected}`}>{cmpData.expected}</span>
+                      <span className="edge-gap">Puan farkı: {cmpData.points_gap}</span>
+                    </div>
+                    <p className="scope-note">Kural tabanlı karşılaştırma; kesin tahmin veya garanti değildir. Oran verisi bulunmuyorsa oran değerlendirmesi yapılmaz.</p>
+                  </div>
+                )
+              ) : null}
+            </div>
+          </section>
+
+          {/* Training center section */}
+          <section className="card panel" aria-labelledby="training-center">
+            <div className="panel-head"><h3 id="training-center">Eğitim merkezi</h3><span>Geçmiş senaryo değerlendirme</span></div>
+            {lessonsError ? (
+              <div className="warnings" role="alert">
+                <strong>Eğitim merkezi verisi okunamadı</strong>
+                <span>R2 arşivinden geçmiş değerlendirme verisi alınamadı.</span>
+              </div>
+            ) : lessons ? (
+              <>
+                <div className="lessons-stats card">
+                  <div className="stat-item">
+                    <strong>Senaryo sayısı:</strong> <span>{lessons.scored_targets}</span>
+                  </div>
+                  <div className="stat-item">
+                    <strong>Değerlendirilen:</strong> <span>{lessons.scenarios.length}</span>
+                  </div>
+                  <div className="stat-item">
+                    <strong>Hesaplanamayan:</strong> <span>{lessons.excluded}</span>
+                  </div>
+                  <div className="stat-item">
+                    <strong>Holdout başlangıcı:</strong> <span>{lessons.holdout_start}</span>
+                  </div>
+                </div>
+                <div className="lessons-summary">
+                  <strong>Özet:</strong>
+                  <span>{JSON.stringify(lessons.summary)}</span>
+                </div>
+                <div className="lessons-table card">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Tarih</th><th>Maç</th><th>Beklenen</th><th>Gerçekleşen</th><th>Skor</th><th>Sonuç</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {lessons.scenarios.map((s, i) => (
+                        <tr key={i}>
+                          <td>{s.date}</td>
+                          <td>{s.home} – {s.away}</td>
+                          <td>{s.expected}</td>
+                          <td>{s.actual}</td>
+                          <td>{s.score.join(" – ")}</td>
+                          <td>{s.test_result}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {lessons.scenarios.length === 0 && (
+                    <p>Değerlendirilebilir senaryo bulunamadı.</p>
+                  )}
+                </div>
+                <div className="lessons-notes">
+                  <p><strong>ML eğitimi:</strong> {lessons.ml_note}</p>
+                  <p><strong>Veri erişimi:</strong> {lessons.data_access_note || "Geçmiş değerlendirmelerde gelecek veri sızıntısı yoktur."}</p>
+                </div>
+              </>
+            ) : null}
           </section>
 
           <p className="scope-note">

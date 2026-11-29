@@ -33,6 +33,23 @@ ROWS_ES = [
 ]
 
 
+ROWS_TR_2024_25 = [
+    {"id": "m1", "league": "tr.1", "season": "2024-2025", "date": "2024-08-09",
+     "home_team": "Galatasaray", "away_team": "Fenerbahçe", "round": "1. Hafta",
+     "status": "FINISHED", "regulation": [2, 1], "verification": "SOURCE_REPORTED"},
+    {"id": "m2", "league": "tr.1", "season": "2024-2025", "date": "2024-08-16",
+     "home_team": "Beşiktaş", "away_team": "Galatasaray", "round": "2. Hafta",
+     "status": "FINISHED", "regulation": [0, 0], "verification": "SOURCE_REPORTED"},
+]
+
+
+ROWS_TR_2025_26 = [
+    {"id": "m1", "league": "tr.1", "season": "2025-2026", "date": "2025-08-08",
+     "home_team": "Galatasaray", "away_team": "Beşiktaş", "round": "1. Hafta",
+     "status": "FINISHED", "regulation": [3, 0], "verification": "SOURCE_REPORTED"},
+]
+
+
 class FakeStore:
     """Minimal in-memory store for testing."""
     def __init__(self, rows_by_key):
@@ -148,11 +165,10 @@ def test_la_liga_stats_from_r2(monkeypatch):
 
 # ── Süper Lig regression tests ───────────────────────────────────────────
 
-def test_super_lig_supported(monkeypatch):
-    """tr.1 is a supported league; returns empty stats when no archive data."""
+def test_super_lig_2024_25_stats(monkeypatch):
     from app.api import tr_r2_archive as tr_api
-    monkeypatch.setattr(tr_api, "read_season",
-                        lambda store, league, season: [])
+    monkeypatch.setattr(tr_api, "read_turkish_season",
+                        lambda store, season: ROWS_TR_2024_25)
 
     result = compute_team_stats("Galatasaray", league="tr.1",
                                 season="2024-2025")
@@ -160,30 +176,78 @@ def test_super_lig_supported(monkeypatch):
     assert result["league_id"] == "tr.1"
     assert result["season"] == "2024-2025"
     assert result["source"] == "R2"
-    assert result["played"] == 0
-    assert result["wins"] == 0
-    assert "NO_SOURCE_SCORES_IN_ARCHIVE" in result["warnings"]
-    assert "TR1_R2_ARCHIVE_NOT_AVAILABLE" not in result["warnings"]
+    assert result["played"] == 2
+    assert result["wins"] == 1  # m1 (2-1 win)
+    assert result["draws"] == 1  # m2 (0-0 draw)
+    assert result["losses"] == 0
+    assert result["goals_for"] == 2
+    assert result["goals_against"] == 1
+    assert result["goal_difference"] == 1
+    assert result["home_played"] == 1  # m1 at home
+    assert result["home_wins"] == 1
+    assert result["away_played"] == 1  # m2 away
+    assert result["away_wins"] == 0
+    assert result["form_5"] == ["D", "W"]
+    assert result["matches_analyzed"] == 2
 
 
-def test_super_lig_2025_2026_supported(monkeypatch):
-    """tr.1 supports 2025-2026 season."""
+def test_super_lig_2025_26_stats(monkeypatch):
     from app.api import tr_r2_archive as tr_api
-    monkeypatch.setattr(tr_api, "read_season",
-                        lambda store, league, season: [])
+    monkeypatch.setattr(tr_api, "read_turkish_season",
+                        lambda store, season: ROWS_TR_2025_26)
 
-    result = compute_team_stats("Fenerbahçe", league="tr.1",
+    result = compute_team_stats("Galatasaray", league="tr.1",
                                 season="2025-2026")
+    assert result["team"] == "Galatasaray"
     assert result["league_id"] == "tr.1"
     assert result["season"] == "2025-2026"
+    assert result["played"] == 1
+    assert result["wins"] == 1
+    assert result["form_5"] == ["W"]
+
+
+def test_super_lig_unsupported_season_blocked():
+    """tr.1 does not support 2026-2027 — must raise UNSUPPORTED_TR_SEASON."""
+    with pytest.raises(ValueError, match="UNSUPPORTED_TR_SEASON"):
+        compute_team_stats("Galatasaray", league="tr.1",
+                           season="2026-2027")
+
+
+def test_new_leagues_empty_stats():
+    """New leagues (fr.1, it.1, be.1) have no verified R2 archive -> empty stats."""
+    for league in ("fr.1", "it.1", "be.1"):
+        result = compute_team_stats("Test Team", league=league, season="2026-2027")
+        assert result["played"] == 0
+        assert result["wins"] == 0
+        assert result["league_id"] == league
+        assert "R2_ARCHIVE_UNAVAILABLE" in result["warnings"][0] or result["warnings"][0] == "NO_SOURCE_SCORES_IN_ARCHIVE"
+
+
+def test_new_league_2027_2028_empty():
+    """2027-2028 season has no source data -> safe empty state."""
+    result = compute_team_stats("Test Team", league="fr.1", season="2027-2028")
     assert result["played"] == 0
+    assert result["season"] == "2027-2028"
+
+
+def test_super_lig_no_scores(monkeypatch):
+    from app.api import tr_r2_archive as tr_api
+    monkeypatch.setattr(tr_api, "read_turkish_season",
+                        lambda store, season: [])
+
+    result = compute_team_stats("Galatasaray", league="tr.1",
+                                season="2024-2025")
+    assert result["played"] == 0
+    assert result["wins"] == 0
+    assert result["goals_per_match"] is None
+    assert "NO_SOURCE_SCORES_IN_ARCHIVE" in result["warnings"]
 
 
 # ── Validation / error handling ──────────────────────────────────────────
 
 def test_invalid_league_blocked():
     with pytest.raises(ValueError, match="UNSUPPORTED_LEAGUE"):
-        compute_team_stats("Any Team", league="fr.1", season="2026-2027")
+        compute_team_stats("Any Team", league="nl.1", season="2026-2027")
 
 
 def test_invalid_season_blocked():

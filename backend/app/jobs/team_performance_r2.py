@@ -12,13 +12,22 @@ from typing import Any, Optional, Callable
 from app.storage.r2 import ObjectStore, R2ObjectStore
 
 SUPPORTED_SEASONS = ["2024-2025", "2025-2026", "2026-2027", "2027-2028"]
+TR_SEASONS = ["2024-2025", "2025-2026"]
 
-# League -> R2 archive reader callable with signature read_season(store, league, season).
-LEAGUE_READERS: dict[str, Callable] = {
-    "de.bl1": None,  # resolved lazily via _get_reader
-    "es.1": None,
-    "en.pl": None,
-    "tr.1": None,
+# League -> R2 archive reader callable. Readers are resolved lazily at call
+# time so monkeypatching in tests takes effect. Signatures:
+#   de.bl1: read_bundesliga_season(store, season)          -> 2 args
+#   es.1/en.pl: read_season(store, league, season)         -> 3 args
+#   tr.1: read_turkish_season(store, season)               -> 2 args
+#   fr.1/it.1/be.1: no verified R2 archive -> empty stats
+LEAGUE_READERS: dict[str, str] = {
+    "de.bl1": "bundlesliga_r2_archive",
+    "es.1": "es_en_r2_archive",
+    "en.pl": "es_en_r2_archive",
+    "tr.1": "tr_r2_archive",
+    "fr.1": "no_archive",
+    "it.1": "no_archive",
+    "be.1": "no_archive",
 }
 
 
@@ -32,16 +41,19 @@ def validate_league(league: str) -> str:
     return league
 
 
-def validate_season(season: str) -> str:
+def validate_season(league: str, season: str) -> str:
     if season not in SUPPORTED_SEASONS:
         raise TeamPerformanceBlocked(f"UNSUPPORTED_SEASON:{season}")
+    if league == "tr.1" and season not in TR_SEASONS:
+        raise TeamPerformanceBlocked(f"UNSUPPORTED_TR_SEASON:{season}")
     return season
 
 
 def _get_reader(league: str) -> Callable:
     """Look up the R2 archive reader for a league at call time.
 
-    All readers share the signature read_season(store, league, season).
+    Returns a callable with signature (store, league, season) -> list[dict].
+    Readers with a 2-arg native signature (bundesliga, turkish) are wrapped.
     Using module attribute access (not import-time binding) so that
     monkeypatching in tests takes effect.
     """
@@ -55,7 +67,13 @@ def _get_reader(league: str) -> Callable:
         return api.read_season
     if league == "tr.1":
         import app.api.tr_r2_archive as api
-        return api.read_season
+        def _reader(store, league, season):
+            return api.read_turkish_season(store, season)
+        return _reader
+    if league in ("fr.1", "it.1", "be.1"):
+        def _reader(store, league, season):
+            return []  # No verified R2 archive for these leagues
+        return _reader
     raise TeamPerformanceBlocked(f"UNSUPPORTED_LEAGUE:{league}")
 
 
@@ -99,6 +117,7 @@ def compute_team_stats(team: str, *, league: str, season: str,
     Supports Bundesliga (de.bl1), Premier League (en.pl), La Liga (es.1)
     and Turkish Süper Lig (tr.1).
     Seasons: 2024-2025, 2025-2026, 2026-2027, 2027-2028.
+    Turkish Süper Lig supports 2024-2025 and 2025-2026 only.
 
     Never creates an SQL engine or writes. Only matches with source FT
     scores (regulation != null) are included. Future fixtures are never
@@ -115,7 +134,7 @@ def compute_team_stats(team: str, *, league: str, season: str,
         raise TeamPerformanceBlocked("INVALID_TEAM")
     team = team.strip()
     validate_league(league)
-    validate_season(season)
+    validate_season(league, season)
 
     if store is None:
         store = R2ObjectStore()

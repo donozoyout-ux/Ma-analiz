@@ -47,3 +47,6 @@ app.include_router(team_performance_r2_router, prefix="/api/v1")
 
 from app.api.tr_r2_archive import router as tr_r2_archive_router
 app.include_router(tr_r2_archive_router, prefix="/api/v1")
+
+from app.api.r2_match_analysis import router as r2_match_analysis_router
+app.include_router(r2_match_analysis_router, prefix="/api/v1")
