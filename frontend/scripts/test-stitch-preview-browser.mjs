@@ -180,8 +180,13 @@ try {
     await wait("!!document.querySelector('.fixture-bulletin .fixture-league-choice')");
     await check('real_match_cards_default_'+width,"!!document.querySelector('.fixture-bulletin .fixture-card-grid') && document.querySelector('.fixture-bulletin button[aria-label=\"Kart görünümü\"]').getAttribute('aria-pressed')==='true'");
     await check('real_colorful_league_chip_'+width,"document.querySelector('.fixture-bulletin .fixture-tone-bundesliga')!==null");
+    await check('real_league_color_'+width,"getComputedStyle(document.querySelector('.fixture-bulletin .fixture-tone-bundesliga')).getPropertyValue('--fixture-accent').trim().toLowerCase()==='#4edea3'");
     await evaluate("document.querySelector('.fixture-bulletin button[aria-label=\"Liste görünümü\"]').click()");
+    await wait("!!document.querySelector('.fixture-bulletin .source-fixtures-table')");
     await check('real_list_accessible_'+width,"!!document.querySelector('.fixture-bulletin .source-fixtures-table')");
+    await evaluate("document.querySelector('.fixture-bulletin button[aria-label=\"Kart görünümü\"]').click()");
+    await wait("!!document.querySelector('.fixture-bulletin .fixture-match-card')");
+    await check('real_card_visible_'+width,"document.querySelector('.fixture-bulletin .fixture-match-card').getBoundingClientRect().height>=150 && document.querySelector('.fixture-bulletin .fixture-match-card').getBoundingClientRect().width>=240");
    }
    if(i===3) {
     await check('analysis_filters_aligned_'+width,"document.querySelector('#analysis-league')?.getBoundingClientRect().top === document.querySelector('#analysis-season')?.getBoundingClientRect().top");
@@ -211,6 +216,7 @@ try {
     await evaluate("document.querySelector('#stitch-home-tab-predictions').click()");
     await check('reference_prediction_tab_restored_'+width,"!document.querySelector('#stitch-home-panel-predictions').hidden");
    }
+   if(i===1) await sleep(450);
    await shot(`stitch-live-${width}-${i}.png`,true);
   }
  }
