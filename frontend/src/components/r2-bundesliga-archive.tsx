@@ -39,6 +39,7 @@ export function R2BundesligaArchive() {
   const [league, setLeague] = useState("de.bl1");
   const [season, setSeason] = useState("2024-2025");
   const [team, setTeam] = useState("");
+  const [scoredOnly, setScoredOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [report, setReport] = useState<ArchiveResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -51,6 +52,7 @@ export function R2BundesligaArchive() {
     setReport(null);
     const params = new URLSearchParams({ season, team, page: String(page), page_size: "25" });
     if (league === "es.1" || league === "en.pl") params.set("league", league);
+    if (league === "tr.1") params.set("scored_only", String(scoredOnly));
     const path = league === "tr.1" ? "/api/v1/archive/r2/turkey" : league === "de.bl1" ? "/api/v1/archive/r2/bundesliga" : "/api/v1/archive/r2/es-en";
     fetch(`${path}?${params}`, {
       cache: "no-store", signal: controller.signal,
@@ -69,20 +71,20 @@ export function R2BundesligaArchive() {
       .catch(() => { if (!controller.signal.aborted) setError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [league, season, team, page]);
+  }, [league, season, team, page, scoredOnly]);
 
   const total = report?.total ?? 0;
   return <section className="card match-list-panel" aria-label="Dört lig R2 maç arşivi">
     <div className="list-toolbar">
       <div>
         <strong>{LEAGUES.find(item => item.id === league)?.name} · Doğrulanmış R2 arşivi</strong>
-        <span>{loading ? "Arşiv okunuyor…" : error ? "Arşive ulaşılamıyor" : `${total} maç bulundu`}</span>
+        <span>{loading ? "Arşiv okunuyor…" : error ? "Arşive ulaşılamıyor" : `${total} ${league === "tr.1" && scoredOnly ? "skoru bulunan maç" : "maç"} bulundu`}</span>
       </div>
       <span className="today-chip">OpenFootball · CC0</span>
     </div>
     <div className="filter-grid center-filter-grid">
       <label><span>Lig</span><select aria-label="Arşiv ligi" value={league}
-        onChange={event => { const next = event.target.value; setLeague(next); if (next === "tr.1" && season === "2026-2027") setSeason("2024-2025"); setPage(1); }}>
+        onChange={event => { const next = event.target.value; setLeague(next); setScoredOnly(next === "tr.1"); if (next === "tr.1" && season === "2026-2027") setSeason("2024-2025"); setPage(1); }}>
         {LEAGUES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
       <label>
@@ -98,6 +100,15 @@ export function R2BundesligaArchive() {
           value={team} onChange={event => { setTeam(event.target.value); setPage(1); }} />
       </label>
     </div>
+    {league === "tr.1" && <div className="list-toolbar" role="group" aria-label="Süper Lig skor görünümü">
+      <label style={{display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer"}}>
+        <input type="checkbox" aria-label="Yalnızca kaynak skoru bulunan maçlar" checked={scoredOnly}
+          onChange={event => { setScoredOnly(event.target.checked); setPage(1); }} />
+        <strong>Skoru olan maçları göster</strong>
+      </label>
+      <span>2024–25: 338/342 · 2025–26: 90/306 kaynak skoru</span>
+    </div>}
+    {league === "tr.1" && season === "2025-2026" && <p className="scope-note">2025–26 arşivinde 216 fikstürün kaynak skoru yok. Tüm maçları görmek için filtreyi kapatabilirsin. Skorlar bağımsız doğrulanmış sonuç değildir.</p>}
     {loading ? <p role="status">R2 manifesti ve maç dosyası SHA-256 ile doğrulanıyor…</p> :
      error ? <p role="alert">R2 arşivine erişilemiyor. Dosya doğrulaması veya sunucu bağlantısı başarısız olabilir.</p> :
      report && report.matches.length === 0 ? <p>Bu filtrede maç bulunamadı.</p> :
@@ -108,8 +119,8 @@ export function R2BundesligaArchive() {
            <td>{match.date}</td>
            <td>{match.round}</td>
            <td>{match.home_team} – {match.away_team}</td>
-           <td>{match.regulation ? `${match.regulation[0]} – ${match.regulation[1]}` : "—"}</td>
-           <td>{match.regulation ? "Kaynak skoru" : "Skor belirsiz"}</td>
+           <td>{Array.isArray(match.regulation) && match.regulation.length === 2 ? `${match.regulation[0]} – ${match.regulation[1]}` : "—"}</td>
+           <td>{Array.isArray(match.regulation) && match.regulation.length === 2 ? "Kaynak skoru (teyitsiz)" : "Kaynakta skor yok"}</td>
          </tr>)}</tbody>
        </table>
      </div>}
