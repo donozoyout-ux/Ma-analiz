@@ -66,17 +66,27 @@ def read_season(store, source):
                        or row["season"] != source.season or row["source_url"] != pin.url
                        or row["verification"] != "SOURCE_REPORTED" for row in day_rows)):
             raise ValueError("PARQUET_SCOPE_OR_ROW_COUNT_MISMATCH")
-        if snapshots.setdefault((rank, day), rows_by_id) != rows_by_id:
-            raise ValueError("SOURCE_REVISION_CONFLICT")
+        snapshots.setdefault((rank, day), []).append(rows_by_id)
         score_evidence.update(row["id"] for row in day_rows if row["regulation"] is not None)
 
     latest_by_day = {}
-    for rank, day in sorted(snapshots):
-        latest_by_day[day] = rank
+    for (rank, day), versions_list in snapshots.items():
+        # Trusted version selection: the version with the most source scores
+        # wins for a given day, preventing backward data loss when older
+        # source data is re-loaded later with incomplete score information.
+        best_rows = max(
+            versions_list,
+            key=lambda rows: sum(r["regulation"] is not None for r in rows.values()),
+        )
+        if day not in latest_by_day or rank > latest_by_day[day][0]:
+            latest_by_day[day] = (rank, best_rows)
 
     matches = {}
-    for day, rank in latest_by_day.items():
-        for match_id, row in snapshots[rank, day].items():
+    # Process days from latest to earliest: a rescheduled match on a later
+    # date supersedes the same match ID on an earlier date.
+    for day in sorted(latest_by_day.keys(), reverse=True):
+        rank, rows_by_id = latest_by_day[day]
+        for match_id, row in rows_by_id.items():
             previous = matches.get(match_id)
             if previous is not None and previous[0] == rank and previous[1] != row:
                 raise ValueError("SOURCE_REVISION_CONFLICT")
