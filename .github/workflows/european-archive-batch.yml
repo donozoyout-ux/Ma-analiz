@@ -1,0 +1,128 @@
+name: European archive audit and bounded batch
+on:
+  push:
+    branches: [codex/new-league-archives]
+    paths:
+      - '.github/workflows/european-archive-batch.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [dry-run, live]
+        default: dry-run
+      league:
+        description: League ID (blank audits all)
+        type: string
+        default: ''
+      season:
+        description: Full season (blank audits all)
+        type: string
+        default: ''
+      start:
+        description: Inclusive ISO start date
+        type: string
+        default: ''
+      end:
+        description: Inclusive ISO end date
+        type: string
+        default: ''
+      max_matches:
+        description: Maximum matches approved for this batch (1–70)
+        type: number
+        default: 70
+permissions:
+  contents: read
+concurrency:
+  group: european-archive-operator
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/codex/new-league-archives' && inputs.mode != 'live'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt
+      - name: Audit the three pilots and plan missing dates with HEAD and GET
+        working-directory: backend
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          LEAGUE: ${{ inputs.league }}
+          SEASON: ${{ inputs.season }}
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+          MAX_MATCHES: ${{ inputs.max_matches || 70 }}
+        run: |
+          args=(--require-r2 --output archive-report.json --max-matches "$MAX_MATCHES")
+          if [[ -n "$LEAGUE" ]]; then args+=(--league "$LEAGUE"); fi
+          if [[ -n "$SEASON" ]]; then args+=(--season "$SEASON"); fi
+          if [[ -n "$START" ]]; then args+=(--start "$START"); fi
+          if [[ -n "$END" ]]; then args+=(--end "$END"); fi
+          python -m app.jobs.european_archive_batch "${args[@]}"
+      - name: Print audit counts and pilot receipts
+        if: always()
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("archive-report.json").read_text())
+          fields = ("league", "season", "fixtures", "scores", "undated", "verified_r2",
+                    "verified_r2_scores", "missing_r2", "missing_r2_source_scores",
+                    "estimated_parquet", "estimated_manifests", "status", "inventory",
+                    "audit_error", "pilot", "match_status_counts")
+          for scope in report["reports"]:
+              short = {key: scope[key] for key in fields if key in scope}
+              short["batch_count"] = len(scope.get("batches", []))
+              short["blocked_days"] = len(scope.get("blocked", []))
+              print(json.dumps(short))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: archive-audit
+          path: backend/archive-report.json
+  live:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/codex/new-league-archives' && github.event_name == 'workflow_dispatch' && inputs.mode == 'live'
+    name: "Approval for ${{ inputs.league }} ${{ inputs.season }} ${{ inputs.start }} to ${{ inputs.end }} (max ${{ inputs.max_matches }})"
+    environment: european-r2-batch-approval
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt
+      - working-directory: backend
+        env:
+          R2_BATCH_APPROVAL: ${{ secrets.EUROPEAN_R2_OPERATOR_APPROVAL }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          LEAGUE: ${{ inputs.league }}
+          SEASON: ${{ inputs.season }}
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+          MAX_MATCHES: ${{ inputs.max_matches }}
+        run: |
+          test -n "$R2_BATCH_APPROVAL"
+          python -m app.jobs.european_archive_batch --live --require-r2 --output archive-report.json \
+            --league "$LEAGUE" --season "$SEASON" --start "$START" --end "$END" --max-matches "$MAX_MATCHES"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: archive-batch
+          path: backend/archive-report.json

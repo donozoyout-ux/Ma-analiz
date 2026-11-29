@@ -1,19 +1,21 @@
 """Read verified daily European league partitions from the existing R2 bucket."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 import json
 import re
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.jobs.european_league_r2 import BUCKET, digest, prefix_for, source_for, source_versions
+from app.jobs.archive_inventory import merge_archives, read_legacy
+from app.jobs.european_league_r2 import BUCKET, digest, prefix_for, source_block, source_for, source_versions
 from app.storage.r2 import R2ObjectStore, parquet_rows
 
 router = APIRouter(tags=["R2 European league archive"])
 
 
-def read_season(store, source):
+def read_season(store, source, *, expected_raw_sha=None):
     prefix = prefix_for(source)
     manifest_prefix = f"{prefix}/manifests/"
     versions = {
@@ -22,7 +24,7 @@ def read_season(store, source):
     }
     snapshots = {}
     raw_hashes = {}
-    score_evidence = set()
+    score_evidence = {}
     for item in store.list_objects(manifest_prefix):
         raw = store.get_object(item.key)
         checksum = digest(raw)
@@ -52,6 +54,8 @@ def read_season(store, source):
             raise ValueError("MANIFEST_SCOPE_MISMATCH")
         if raw_hashes.setdefault(revision, raw_sha) != raw_sha:
             raise ValueError("SOURCE_REVISION_CONFLICT")
+        if revision == source.revision and expected_raw_sha is not None and raw_sha != expected_raw_sha:
+            raise ValueError("PINNED_SOURCE_SHA_MISMATCH")
 
         payload = store.get_object(key)
         if len(payload) != manifest["size"] or digest(payload) != sha:
@@ -66,26 +70,21 @@ def read_season(store, source):
                        or row["season"] != source.season or row["source_url"] != pin.url
                        or row["verification"] != "SOURCE_REPORTED" for row in day_rows)):
             raise ValueError("PARQUET_SCOPE_OR_ROW_COUNT_MISMATCH")
-        snapshots.setdefault((rank, day), []).append(rows_by_id)
-        score_evidence.update(row["id"] for row in day_rows if row["regulation"] is not None)
+        if snapshots.setdefault((rank, day), rows_by_id) != rows_by_id:
+            raise ValueError("SOURCE_REVISION_CONFLICT")
+        for row in day_rows:
+            if row["regulation"] is not None:
+                score = tuple(row["regulation"])
+                if score_evidence.setdefault(row["id"], score) != score:
+                    raise ValueError("SOURCE_SCORE_CONFLICT")
 
     latest_by_day = {}
-    for (rank, day), versions_list in snapshots.items():
-        # Trusted version selection: the version with the most source scores
-        # wins for a given day, preventing backward data loss when older
-        # source data is re-loaded later with incomplete score information.
-        best_rows = max(
-            versions_list,
-            key=lambda rows: sum(r["regulation"] is not None for r in rows.values()),
-        )
+    for (rank, day), rows_by_id in snapshots.items():
         if day not in latest_by_day or rank > latest_by_day[day][0]:
-            latest_by_day[day] = (rank, best_rows)
+            latest_by_day[day] = (rank, rows_by_id)
 
     matches = {}
-    # Process days from latest to earliest: a rescheduled match on a later
-    # date supersedes the same match ID on an earlier date.
-    for day in sorted(latest_by_day.keys(), reverse=True):
-        rank, rows_by_id = latest_by_day[day]
+    for rank, rows_by_id in latest_by_day.values():
         for match_id, row in rows_by_id.items():
             previous = matches.get(match_id)
             if previous is not None and previous[0] == rank and previous[1] != row:
@@ -108,8 +107,14 @@ def verify_metadata(store, key, size, checksum):
 def archived_european_leagues(
     league: str, season: str, team: str = Query("", max_length=80),
     page: int = Query(1, ge=1, le=30), page_size: int = Query(25, ge=1, le=100),
+    scored_only: bool = False,
 ):
     try:
+        blocked = source_block(league, season)
+        if blocked:
+            return {"season": season, "league": league, "source": "R2", "published": False,
+                    "availability": blocked, "total": 0, "page": page, "page_size": page_size,
+                    "matches": []}
         source = source_for(league, season)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="UNSUPPORTED_SCOPE") from exc
@@ -118,7 +123,7 @@ def archived_european_leagues(
         try:
             if store.bucket != BUCKET:
                 raise ValueError("BUCKET_MISMATCH")
-            rows = read_season(store, source)
+            rows = merge_archives(read_legacy(store, league, season), read_season(store, source))
         finally:
             close = getattr(getattr(store, "client", None), "close", None)
             if callable(close):
@@ -127,12 +132,15 @@ def archived_european_leagues(
         raise HTTPException(status_code=503, detail="R2_EUROPEAN_ARCHIVE_UNAVAILABLE") from exc
 
     needle = team.strip().casefold()
-    filtered = [row for row in rows if needle in row["home_team"].casefold()
-                or needle in row["away_team"].casefold()]
+    filtered = [row for row in rows if (not scored_only or row["regulation"] is not None)
+                and (needle in row["home_team"].casefold() or needle in row["away_team"].casefold())]
+    today = datetime.now(ZoneInfo("Europe/Istanbul")).date().isoformat()
     filtered.sort(key=lambda row: (row["date"], row["id"]), reverse=True)
     offset = (page - 1) * page_size
     fields = ("id", "date", "home_team", "away_team", "round", "status", "regulation", "verification")
     return {"season": season, "league": league, "source": "R2", "published": bool(rows),
             "total": len(filtered), "page": page, "page_size": page_size,
-            "matches": [{field: row[field] for field in fields}
+            "matches": [{**{field: row[field] for field in fields},
+                         "archive_status": ("SOURCE_SCORE_REPORTED" if row["regulation"] is not None else
+                                            "FUTURE_FIXTURE" if row["date"] > today else "NO_SOURCE_SCORE")}
                         for row in filtered[offset:offset + page_size]]}

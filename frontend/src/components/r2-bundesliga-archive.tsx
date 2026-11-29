@@ -11,6 +11,7 @@ type ArchiveMatch = {
   status: string;
   regulation: [number, number] | null;
   verification: string;
+  archive_status?: string;
 };
 type ArchiveResponse = {
   season: string;
@@ -18,6 +19,7 @@ type ArchiveResponse = {
   source: string;
   total: number;
   published?: boolean;
+  availability?: string;
   page: number;
   page_size: number;
   matches: ArchiveMatch[];
@@ -26,7 +28,8 @@ type ArchiveResponse = {
 const SEASONS = [
   { id: "2024-2025", name: "2024–25" },
   { id: "2025-2026", name: "2025–26" },
-  { id: "2026-2027", name: "2026–27 · 28 Kasım'a kadar" },
+  { id: "2026-2027", name: "2026–27" },
+  { id: "2027-2028", name: "2027–28" },
 ];
 
 const LEAGUES = [
@@ -38,8 +41,6 @@ const LEAGUES = [
   { id: "fr.1", name: "Fransa Ligue 1" },
   { id: "be.1", name: "Belçika Pro League" },
 ];
-
-const DAILY_LEAGUES = new Set(["it.1", "fr.1", "be.1"]);
 
 export function R2BundesligaArchive() {
   const [league, setLeague] = useState("de.bl1");
@@ -56,13 +57,9 @@ export function R2BundesligaArchive() {
     setLoading(true);
     setError(false);
     setReport(null);
-    const params = new URLSearchParams({ season, team, page: String(page), page_size: "25" });
-    if (league === "es.1" || league === "en.pl" || DAILY_LEAGUES.has(league)) params.set("league", league);
+    const params = new URLSearchParams({ league, season, team, page: String(page), page_size: "25" });
     if (league === "tr.1") params.set("scored_only", String(scoredOnly));
-    const archiveRoutes: Record<string, string> = {
-      "tr.1": "turkey", "de.bl1": "bundesliga", "es.1": "es-en", "en.pl": "es-en",
-    };
-    const path = `/api/v1/archive/r2/${archiveRoutes[league] ?? "european-leagues"}`;
+    const path = "/api/v1/archive/r2/european-leagues";
     fetch(`${path}?${params}`, {
       cache: "no-store", signal: controller.signal,
     })
@@ -93,14 +90,14 @@ export function R2BundesligaArchive() {
     </div>
     <div className="filter-grid center-filter-grid">
       <label><span>Lig</span><select aria-label="Arşiv ligi" value={league}
-        onChange={event => { const next = event.target.value; setLeague(next); setScoredOnly(next === "tr.1"); if (next === "tr.1" && season === "2026-2027") setSeason("2024-2025"); setPage(1); }}>
+        onChange={event => { const next = event.target.value; setLeague(next); setScoredOnly(next === "tr.1"); setPage(1); }}>
         {LEAGUES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
       <label>
         <span>Sezon</span>
         <select aria-label="Arşiv sezonu" value={season}
           onChange={event => { setSeason(event.target.value); setPage(1); }}>
-          {SEASONS.filter(item => league !== "tr.1" || item.id !== "2026-2027").map(item => <option key={item.id} value={item.id}>{DAILY_LEAGUES.has(league) && item.id === "2026-2027" ? "2026–27" : item.name}</option>)}
+          {SEASONS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </label>
       <label>
@@ -109,7 +106,7 @@ export function R2BundesligaArchive() {
           value={team} onChange={event => { setTeam(event.target.value); setPage(1); }} />
       </label>
     </div>
-    {league === "tr.1" && <div className="list-toolbar" role="group" aria-label="Süper Lig skor görünümü">
+    {league === "tr.1" && (season === "2024-2025" || season === "2025-2026") && <div className="list-toolbar" role="group" aria-label="Süper Lig skor görünümü">
       <label style={{display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer"}}>
         <input type="checkbox" aria-label="Yalnızca kaynak skoru bulunan maçlar" checked={scoredOnly}
           onChange={event => { setScoredOnly(event.target.checked); setPage(1); }} />
@@ -120,7 +117,10 @@ export function R2BundesligaArchive() {
     {league === "tr.1" && season === "2025-2026" && <p className="scope-note">2025–26 arşivinde 216 fikstürün kaynak skoru yok. Tüm maçları görmek için filtreyi kapatabilirsin. Skorlar bağımsız doğrulanmış sonuç değildir.</p>}
     {loading ? <p role="status">R2 manifesti ve maç dosyası SHA-256 ile doğrulanıyor…</p> :
      error ? <p role="alert">R2 arşivine erişilemiyor. Dosya doğrulaması veya sunucu bağlantısı başarısız olabilir.</p> :
-     report?.published === false ? <p role="status">Seçili lig ve sezon henüz arşivlenmedi.</p> :
+     report?.published === false ? <p role="status">{report.availability === "BLOCKED_SOURCE_LICENSE"
+       ? "Bu sezon için onaylı veri kaynağı bulunmuyor."
+       : report.availability === "WAITING_FOR_SOURCE" ? "Sezon fikstürü için onaylı kaynak bekleniyor."
+       : "Seçili lig ve sezon henüz arşivlenmedi."}</p> :
      report && report.matches.length === 0 ? <p>Bu filtrede maç bulunamadı.</p> :
      <div className="records-scroll" role="region" tabIndex={0} aria-label="Seçili lig maç sonuçları">
        <table className="records-table">
@@ -130,7 +130,8 @@ export function R2BundesligaArchive() {
            <td>{match.round}</td>
            <td>{match.home_team} – {match.away_team}</td>
            <td>{Array.isArray(match.regulation) && match.regulation.length === 2 ? `${match.regulation[0]} – ${match.regulation[1]}` : "—"}</td>
-           <td>{Array.isArray(match.regulation) && match.regulation.length === 2 ? "Kaynak skoru (teyitsiz)" : "Kaynakta skor yok"}</td>
+           <td>{match.archive_status === "SOURCE_SCORE_REPORTED" ? "Kaynak skoru (teyitsiz)" :
+             match.archive_status === "FUTURE_FIXTURE" ? "Gelecek fikstür" : "Kaynakta skor yok"}</td>
          </tr>)}</tbody>
        </table>
      </div>}

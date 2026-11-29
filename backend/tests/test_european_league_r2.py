@@ -9,6 +9,7 @@ import pytest
 
 from app.api import european_league_r2 as api
 from app.jobs import european_league_r2 as job
+from app.jobs import european_archive_batch as batch
 from app.storage.r2 import InMemoryObjectStore
 
 
@@ -183,3 +184,57 @@ def test_invalid_source_score_is_rejected(source_bytes):
     data["matches"][0]["score"]["ft"] = [True, 0]
     with pytest.raises(ValueError, match="INVALID_SOURCE_SCORE"):
         job.read_source(job.source_for(*SCOPE[:2]), job.canonical(data))
+
+
+@pytest.mark.parametrize(("changes", "error"), [
+    ({"played": {"ft": [1, 0]}}, "SOURCE_SCORE_CONFLICT"),
+    ({"played": {}, "unscored": {"ft": [2, 1]}}, "SOURCE_SCORE_REGRESSION"),
+])
+def test_equal_score_totals_do_not_hide_conflicts(monkeypatch, source_bytes, changes, error):
+    monkeypatch.setitem(job.SOURCE_REVISIONS, "football.json", (job.REVISION, "1" * 40))
+    older, newer = job.source_versions(*SCOPE[:2])
+    updated = json.loads(source_bytes)
+    for label, index in (("played", 0), ("unscored", 1)):
+        if label in changes:
+            updated["matches"][index]["score"] = changes[label]
+    store = Store()
+    for source, raw in ((newer, job.canonical(updated)), (older, source_bytes)):
+        report, rows = job.read_source(source, raw)
+        manifest, payload = job.build_day(source, report["raw_sha256"], DAY, rows)
+        assert manifest["scores"] == 1
+        job.publish_day(store, manifest, payload)
+    with pytest.raises(ValueError, match=error):
+        api.read_season(store, newer)
+
+
+def test_batch_dry_run_approval_and_resume(monkeypatch, source_bytes):
+    monkeypatch.setattr(batch, "PILOTS", {})
+    store = Store()
+    kw = {"league": SCOPE[0], "season": SCOPE[1], "start": DAY,
+          "end": date(2024, 8, 18), "max_matches": 3,
+          "fetcher": lambda _: source_bytes, "store": store}
+    dry = batch.run(**kw)["reports"][0]
+    assert dry["verified_r2"] == 0 and dry["estimated_parquet"] == 2
+    assert store.list_objects() == []
+    with pytest.raises(ValueError, match="BATCH_APPROVAL_MISMATCH"):
+        batch.run(**kw, approval="wrong")
+    assert store.list_objects() == []
+    source = job.source_for(*SCOPE[:2])
+    report, rows = job.read_source(source, source_bytes)
+    job.publish_day(store, *job.build_day(source, report["raw_sha256"], DAY, rows))
+    live = batch.run(**kw, approval=dry["approval"])["reports"][0]
+    assert live["skipped"] == 2 and live["uploaded"] == 1
+    assert len(store.list_objects()) == 4
+    replay = batch.run(**kw, approval=dry["approval"])["reports"][0]
+    assert replay["skipped"] == 3 and replay["uploaded"] == 0
+
+
+def test_unpublished_season_skips_r2(monkeypatch):
+    monkeypatch.setattr(api, "R2ObjectStore", lambda: pytest.fail("opened R2"))
+    app = FastAPI()
+    app.include_router(api.router)
+    client = TestClient(app)
+    for league, expected in (("fr.1", "WAITING_FOR_SOURCE"), ("tr.1", "BLOCKED_SOURCE_LICENSE")):
+        result = client.get(f"/archive/r2/european-leagues?league={league}&season=2027-2028")
+        assert result.status_code == 200
+        assert result.json()["availability"] == expected and result.json()["matches"] == []

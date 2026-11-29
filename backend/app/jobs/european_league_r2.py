@@ -12,12 +12,14 @@ import httpx
 
 from app.core.config import get_settings
 from app.jobs.es_en_season_r2 import (
-    BUCKET, REVISION, SEASONS, DownloadBudget, Source, archive_verified,
+    BUCKET, REVISION, SEASONS as HISTORICAL_SEASONS, DownloadBudget, Source, archive_verified,
     canonical, digest, download, parse_season,
 )
+from app.jobs.openfootball_tr_r2_index import SOURCES as TURKISH_SOURCES
 from app.storage.r2 import R2ObjectStore, parquet_bytes, parquet_rows
 
-LEAGUES = ("it.1", "fr.1", "be.1")
+SEASONS = (*HISTORICAL_SEASONS, "2027-2028")
+LEAGUES = ("it.1", "fr.1", "be.1", "de.bl1", "en.pl", "es.1", "tr.1")
 BELGIUM_REVISION = "1166d3c9c5725aec01e1bbeaa20f6467e39ddbb8"
 ITALY_REVISION = "48954d163c312aa705efacb64f771267031fe6eb"
 EUROPE_REVISION = "63df627f3c87ce71708f016522ea236cf74332c3"
@@ -25,6 +27,10 @@ SOURCE_COUNTS = {
     "it.1": (380, 380, 380),
     "fr.1": (306, 306, 306),
     "be.1": (313, 240, 306),
+    "de.bl1": (306, 306, 306),
+    "en.pl": (380, 380, 380),
+    "es.1": (380, 380, 380),
+    "tr.1": (342, 306),
 }
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
 # Oldest to newest. Append only after reviewing the upstream commit ancestry,
@@ -37,11 +43,22 @@ SOURCE_REVISIONS = {
 }
 
 
-def source_versions(league: str, season: str) -> tuple[Source, ...]:
+def source_block(league: str, season: str) -> str | None:
     if league not in LEAGUES or season not in SEASONS:
         raise ValueError("UNSUPPORTED_SCOPE")
+    if league == "tr.1" and season in ("2026-2027", "2027-2028"):
+        return "BLOCKED_SOURCE_LICENSE"
+    if season == "2027-2028":
+        return "WAITING_FOR_SOURCE"
+    return None
+
+
+def source_versions(league: str, season: str) -> tuple[Source, ...]:
+    if blocked := source_block(league, season):
+        raise ValueError(blocked)
     year = f"{season[:4]}-{season[-2:]}"
-    repo, path = "football.json", f"{year}/{league}.json"
+    filename = {"de.bl1": "de.1", "en.pl": "en.1"}.get(league, league)
+    repo, path = "football.json", f"{year}/{filename}.json"
     if league == "it.1" and year != "2026-27":
         repo, path = "italy", f"{year}/1-seriea.txt"
     if league == "fr.1" and year != "2024-25":
@@ -50,6 +67,11 @@ def source_versions(league: str, season: str) -> tuple[Source, ...]:
         repo, path = "belgium", f"{year}/be1.txt"
     root = f"https://raw.githubusercontent.com/openfootball/{repo}"
     fmt = "football.txt" if path.endswith(".txt") else "football.json"
+    if league == "tr.1":
+        approved = TURKISH_SOURCES[season][0]
+        return (Source(league, season, "openfootball", fmt, approved.SOURCE_URL,
+                       approved.SOURCE_LICENSE, f"{root}/{approved.SOURCE_COMMIT}/LICENSE.md",
+                       approved.SOURCE_COMMIT),)
     return tuple(Source(league, season, "openfootball", fmt, f"{root}/{revision}/{path}",
                         "CC0-1.0", f"{root}/{revision}/LICENSE.md", revision)
                  for revision in SOURCE_REVISIONS[repo])
@@ -192,11 +214,14 @@ def execute(*, scope=None, approval=None, fetcher=None, store_factory=R2ObjectSt
     if approval and scope is None:
         raise ValueError("SINGLE_PILOT_SCOPE_REQUIRED")
     with httpx.Client(trust_env=False) as client:
-        fetch = fetcher or partial(download, client=client, budget=DownloadBudget(remaining_attempts=9))
+        fetch = fetcher or partial(download, client=client, budget=DownloadBudget(remaining_attempts=28))
         if scope is None:
             reports = []
             for league in LEAGUES:
                 for season in SEASONS:
+                    if blocked := source_block(league, season):
+                        reports.append({"league": league, "season": season, "status": blocked})
+                        continue
                     source = source_for(league, season)
                     report, rows = read_source(source, fetch(source))
                     counts = Counter(r["date"] for r in rows)
