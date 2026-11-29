@@ -58,7 +58,7 @@ def fetch_uefa_cl_data(season: str = "2024-25") -> dict:
     """Read one pinned competition/season resource; never make R2/SQL writes."""
     import httpx
 
-    if not SOURCES["openfootball"].get("download_enabled", False):
+    if not SOURCES["openfootball_uefa"].get("download_enabled", False):
         raise ProviderUnavailable("OPENFOOTBALL_SOURCE_POLICY_BLOCKED")
     url = uefa_cl_source_url(season)
     try:
