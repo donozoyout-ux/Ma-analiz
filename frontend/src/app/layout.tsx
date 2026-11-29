@@ -4,6 +4,7 @@ import "./globals.css";
 import "./motion.css";
 import "./premium-dashboard.css";
 import "./stitch-live.css";
+import "./stitch-home.css";
 import { Sidebar } from "@/components/sidebar";
 import { StitchMobileNavigation } from "@/components/stitch-mobile-navigation";
 import { ApplicationSurface } from "@/components/application-surface";
