@@ -14,7 +14,7 @@ from app.api.bundesliga_r2_archive import read_bundesliga_season
 from app.api.es_en_r2_archive import read_season as read_es_en_season
 from app.api.tr_r2_archive import read_turkish_season
 
-LEAGUES = ("de.bl1", "en.pl", "es.1", "tr.1")
+LEAGUES = ("de.bl1", "en.pl", "es.1", "tr.1", "fr.1", "it.1", "be.1")
 SEASONS = ("2024-2025", "2025-2026", "2026-2027")
 TR_SEASONS = ("2024-2025", "2025-2026")
 ISTANBUL = ZoneInfo("Europe/Istanbul")
@@ -31,6 +31,40 @@ def team_key(name: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", name).casefold().split())
 
 
+class SnapshotEvidence:
+    """Wrap R2 store to track last_modified per object for observed_at proof.
+
+    Every head_object() call records the object's last_modified timestamp.
+    available_at() returns the latest modification time across all accessed
+    objects, proving when the archive evidence was last verified.
+    """
+
+    def __init__(self, store):
+        self.store = store
+        self._last_modified: dict[str, datetime] = {}
+
+    def list_objects(self, prefix=""):
+        return self.store.list_objects(prefix)
+
+    def head_object(self, key):
+        info = self.store.head_object(key)
+        if info is not None and isinstance(info.last_modified, datetime):
+            self._last_modified[key] = info.last_modified
+        return info
+
+    def get_object(self, key):
+        return self.store.get_object(key)
+
+    def available_at(self) -> datetime | None:
+        times = [
+            ts for ts in self._last_modified.values()
+            if isinstance(ts, datetime) and ts.utcoffset() is not None
+        ]
+        if not times:
+            return None
+        return max(times)
+
+
 def _get_reader(league: str):
     if league == "de.bl1":
         import app.api.bundesliga_r2_archive as api
@@ -41,14 +75,26 @@ def _get_reader(league: str):
     if league == "tr.1":
         import app.api.tr_r2_archive as api
         return api.read_turkish_season
+    if league in ("fr.1", "it.1", "be.1"):
+        def _empty_reader(store, league, season):
+            return []  # No verified R2 archive for these leagues
+        return _empty_reader
     raise ValueError(f"UNSUPPORTED_LEAGUE:{league}")
 
 
 def read_snapshot(store, league: str, season: str) -> list[dict]:
-    """Read and deduplicate a verified R2 season snapshot."""
+    """Read and deduplicate a verified R2 season snapshot.
+
+    Wraps the store with SnapshotEvidence to capture last_modified timestamps
+    for each accessed object. Each row is annotated with observed_at (the
+    latest object modification time), enabling point-in-time analysis that
+    prevents lookahead bias.
+    """
     reader = _get_reader(league)
-    rows = reader(store, league, season)
-    return deduplicate(rows)
+    proof = SnapshotEvidence(store)
+    rows = reader(proof, league, season)
+    available = proof.available_at()
+    return deduplicate([{**row, "observed_at": available} for row in rows])
 
 
 def deduplicate(rows: list[dict]) -> list[dict]:
