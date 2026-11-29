@@ -41,6 +41,7 @@ def archived_turkey(
     team: str = Query("", max_length=80),
     page: int = Query(1, ge=1, le=30),
     page_size: int = Query(25, ge=1, le=100),
+    scored_only: bool = Query(False),
 ):
     if season not in SOURCES:
         raise HTTPException(status_code=422, detail="TR_UNSUPPORTED_SEASON")
@@ -58,6 +59,8 @@ def archived_turkey(
     if needle:
         rows = [r for r in rows if needle in r["home_team"].casefold()
                 or needle in r["away_team"].casefold()]
+    if scored_only:
+        rows = [r for r in rows if r["regulation"] is not None]
     rows.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
     offset = (page - 1) * page_size
     return {
@@ -65,5 +68,6 @@ def archived_turkey(
         "source_verification": "SOURCE_REPORTED_NOT_INDEPENDENTLY_VERIFIED",
         "score_coverage": "PARTIAL_SOURCE_ONLY" if season == "2025-2026" else "SOURCE_REPORTED",
         "total": len(rows), "page": page, "page_size": page_size,
+        "scored_only": scored_only,
         "matches": rows[offset:offset + page_size],
     }
