@@ -1,0 +1,41 @@
+name: TR R2 archive production API smoke
+on:
+  push:
+    branches: [codex/render-single-service]
+    paths:
+      - '.github/workflows/tr1-r2-api-production-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/codex/render-single-service'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Verify both live Turkish R2 seasons through real public FastAPI
+        run: |
+          python - <<'PY'
+          import json, time, urllib.request, urllib.error
+          base = 'https://ma-analiz-2.onrender.com/api/v1/archive/r2/turkey'
+          for season, total, scores in (('2024-2025',342,338), ('2025-2026',306,90)):
+              url = f'{base}?season={season}&page=1&page_size=1'
+              for attempt in range(35):
+                  try:
+                      req = urllib.request.Request(url,headers={'User-Agent':'MA-ANALIZ-R2-integrity-smoke/1.0'})
+                      with urllib.request.urlopen(req,timeout=18) as response:
+                          data=json.load(response)
+                      assert data['league']=='tr.1' and data['season']==season
+                      assert data['source']=='R2' and data['total']==total
+                      assert len(data['matches'])==1
+                      assert data['matches'][0]['verification']=='SOURCE_REPORTED_NOT_INDEPENDENTLY_VERIFIED'
+                      assert data['score_coverage']==('PARTIAL_SOURCE_ONLY' if season=='2025-2026' else 'SOURCE_REPORTED')
+                      print(json.dumps({'status':'LIVE_API_VERIFIED','season':season,'total':total,
+                                        'source_score_count_from_verified_receipt':scores},sort_keys=True))
+                      break
+                  except (urllib.error.HTTPError,urllib.error.URLError,TimeoutError,AssertionError,ValueError) as error:
+                      print('NOT_READY',season,attempt+1,type(error).__name__,flush=True)
+                      if attempt==34:
+                          raise
+                      time.sleep(8)
+          PY
