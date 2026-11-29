@@ -5,8 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 
+from app.api import es_en_r2_archive as archive_api
 from app.jobs import es_en_season_r2 as bulk
-from app.storage.r2 import InMemoryObjectStore
+from app.storage.r2 import InMemoryObjectStore, parquet_bytes
 
 
 def fake_file(source):
@@ -97,8 +98,8 @@ def test_slices_live_immutable_replay_no_overwrite(monkeypatch):
 def test_slices_conflicting_preexisting_blocks_all_writes(monkeypatch):
     monkeypatch.setattr(bulk, "get_settings", lambda: SimpleNamespace(r2_bucket=bulk.BUCKET))
     store = Store()
-    report, objects = bulk.prepare_slices("es.1", "2026-2027",
-                                          fake_file(bulk.slice_source_for("es.1", "2026-2027")))
+    report, objects = bulk.prepare_slices("en.pl", "2026-2027",
+                                          fake_file(bulk.slice_source_for("en.pl", "2026-2027")))
     store.put_object(objects[0][0], b"bad", content_type="application/octet-stream")
     with pytest.raises(ValueError, match="R2_OBJECT_CONFLICT"):
         bulk.execute(slices=True, live=True, approval=bulk.SLICE_APPROVAL,
@@ -122,3 +123,143 @@ def test_slices_sha256_and_row_count_readback(monkeypatch):
     for info in stored_keys:
         body = store.get_object(info.key)
         assert info.metadata.get("sha256") == bulk.digest(body), info.key
+
+
+def test_score_less_fixtures_are_fixture_only_not_finished():
+    """Score-less fixtures must be FIXTURE_ONLY, never FINISHED/completed."""
+    source = bulk.slice_source_for("en.pl", "2026-2027")
+    matches = [
+        {"round": "Matchday 1", "date": "2026-11-29",
+         "team1": "Home FC 0", "team2": "Away FC 0", "score": None},
+        {"round": "Matchday 1", "date": "2026-11-29",
+         "team1": "Home FC 1", "team2": "Away FC 1", "score": {"ft": [2, 1]}},
+    ]
+    raw = json.dumps({"matches": matches}).encode()
+    rows = bulk.parse_season(source, raw)
+    assert len(rows) == 2
+    for r in rows:
+        assert r["regulation"] is None or isinstance(r["regulation"], list)
+    fixture_only = [r for r in rows if r["regulation"] is None]
+    finished = [r for r in rows if r["regulation"] is not None]
+    assert len(fixture_only) == 1
+    assert len(finished) == 1
+    assert fixture_only[0]["status"] == "FIXTURE_ONLY"
+    assert fixture_only[0]["regulation"] is None
+    assert finished[0]["status"] == "FINISHED"
+    assert finished[0]["regulation"] == [2, 1]
+
+
+def _make_archive_with_slices(monkeypatch, league="en.pl", season="2026-2027"):
+    """Build a full archive (season + slices) in an in-memory store."""
+    store = InMemoryObjectStore()
+    store.bucket = archive_api.BUCKET
+    store.client = SimpleNamespace(close=lambda: None)
+
+    # Season archive rows (pre-cutoff).
+    season_rows = [
+        {"id": "s1", "league": league, "season": season, "date": "2026-11-15",
+         "home_team": "Home A", "away_team": "Away A", "round": "Matchday 10",
+         "status": "FINISHED", "regulation": [2, 1], "verification": "SOURCE_REPORTED"},
+        {"id": "s2", "league": league, "season": season, "date": "2026-11-22",
+         "home_team": "Home B", "away_team": "Bway B", "round": "Matchday 11",
+         "status": "FINISHED", "regulation": [1, 1], "verification": "SOURCE_REPORTED"},
+    ]
+    # Slice rows (post-cutoff).
+    slice_rows = [
+        {"id": "x1", "league": league, "season": season, "date": "2026-11-29",
+         "home_team": "Home X", "away_team": "Away X", "round": "Matchday 13",
+         "status": "FIXTURE_ONLY", "regulation": None, "verification": "SOURCE_REPORTED"},
+        {"id": "x2", "league": league, "season": season, "date": "2026-12-06",
+         "home_team": "Home Y", "away_team": "Away Y", "round": "Matchday 14",
+         "status": "FINISHED", "regulation": [3, 0], "verification": "SOURCE_REPORTED"},
+    ]
+
+    prefix = f"season-bulk/openfootball/season={season}/league={league}"
+
+    # Raw object.
+    raw = json.dumps({"matches": []}).encode()
+    raw_sha = archive_api.digest(raw)
+    raw_key = f"{prefix}/raw/{raw_sha}.json"
+    store.put_object(raw_key, raw, content_type="application/json",
+                     metadata={"sha256": raw_sha})
+
+    # Season parquet.
+    season_parquet = parquet_bytes(season_rows)
+    season_sha = archive_api.digest(season_parquet)
+    season_key = f"{prefix}/matches/{season_sha}.parquet"
+    store.put_object(season_key, season_parquet, content_type="application/vnd.apache.parquet",
+                     metadata={"sha256": season_sha, "row-count": str(len(season_rows)),
+                               "archive-key": season_key})
+
+    # Season manifest.
+    manifest = {
+        "league": league, "season": season, "source": archive_api.source_for(league, season).url,
+        "revision": archive_api.REVISION, "licence": "CC0-1.0",
+        "licence_url": archive_api.source_for(league, season).licence_url,
+        "cutoff": archive_api.CUTOFF.isoformat(), "matches": len(season_rows),
+        "scores": sum(r["regulation"] is not None for r in season_rows),
+        "score_verification": "SOURCE_REPORTED",
+        "raw": {"key": raw_key, "sha256": raw_sha, "size": len(raw)},
+        "parquet": {"key": season_key, "sha256": season_sha, "size": len(season_parquet),
+                    "row_count": len(season_rows)},
+    }
+    manifest_payload = json.dumps(manifest).encode()
+    manifest_sha = archive_api.digest(manifest_payload)
+    manifest_key = f"{prefix}/manifests/{manifest_sha}.json"
+    store.put_object(manifest_key, manifest_payload, content_type="application/json")
+
+    # Slice parquet object.
+    slice_parquet = parquet_bytes(slice_rows)
+    slice_sha = archive_api.digest(slice_parquet)
+    slice_key = (f"{prefix}/date=2026-11-29/slice={slice_sha}.parquet")
+    store.put_object(slice_key, slice_parquet, content_type="application/vnd.apache.parquet",
+                     metadata={"sha256": slice_sha, "row-count": str(len(slice_rows)),
+                               "archive-key": slice_key})
+
+    return store
+
+
+def test_read_season_includes_slices_from_archive_api(monkeypatch):
+    """Archive API reader must combine season archive rows with post-cutoff slices."""
+    store = _make_archive_with_slices(monkeypatch)
+    # Patch EXPECTED to match synthetic test archive.
+    monkeypatch.setattr(archive_api, "EXPECTED",
+                        {("en.pl", "2026-2027"): (2, 2, archive_api.digest(
+                            json.dumps({"matches": []}).encode()))})
+    monkeypatch.setattr(archive_api, "R2ObjectStore", lambda: store)
+    rows = archive_api.read_season(store, "en.pl", "2026-2027")
+    # 2 season rows + 2 slice rows = 4 total.
+    assert len(rows) == 4
+    ids = {r["id"] for r in rows}
+    assert ids == {"s1", "s2", "x1", "x2"}
+    # Season rows are pre-cutoff.
+    season_rows = [r for r in rows if r["date"] <= "2026-11-28"]
+    assert len(season_rows) == 2
+    # Slice rows are post-cutoff.
+    slice_rows = [r for r in rows if r["date"] > "2026-11-28"]
+    assert len(slice_rows) == 2
+    assert all(r["status"] in ("FINISHED", "FIXTURE_ONLY") for r in slice_rows)
+    # Score-less slice row is FIXTURE_ONLY.
+    fixture_only = [r for r in slice_rows if r["regulation"] is None]
+    assert len(fixture_only) == 1
+    assert fixture_only[0]["id"] == "x1"
+
+
+def test_read_season_rejects_corrupt_slice(monkeypatch):
+    """Corrupt slice object must fail the archive read."""
+    store = _make_archive_with_slices(monkeypatch)
+    monkeypatch.setattr(archive_api, "EXPECTED",
+                        {("en.pl", "2026-2027"): (2, 2, archive_api.digest(
+                            json.dumps({"matches": []}).encode()))})
+    # Tamper with the slice parquet object body but keep metadata.
+    slice_obj = None
+    for obj in store.list_objects():
+        if obj.key.endswith(".parquet") and "slice=" in obj.key:
+            slice_obj = obj
+    assert slice_obj is not None
+    info = store.head_object(slice_obj.key)
+    store.put_object(slice_obj.key, b"tampered", content_type="application/octet-stream",
+                     metadata=info.metadata or {})
+    monkeypatch.setattr(archive_api, "R2ObjectStore", lambda: store)
+    with pytest.raises(ValueError, match="SLICE_SHA256_MISMATCH"):
+        archive_api.read_season(store, "en.pl", "2026-2027")

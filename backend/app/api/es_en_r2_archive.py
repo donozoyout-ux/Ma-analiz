@@ -6,7 +6,7 @@ import json
 from fastapi import APIRouter, HTTPException, Query
 
 from app.storage.r2 import R2ObjectStore, parquet_rows
-from app.jobs.es_en_season_r2 import REVISION, CUTOFF, BUCKET, source_for
+from app.jobs.es_en_season_r2 import REVISION, CUTOFF, BUCKET, source_for, SLICE_CUTOFF
 
 router = APIRouter(tags=["R2 Spain and England archive"])
 EXPECTED = {
@@ -30,6 +30,7 @@ def read_season(store, league: str, season: str) -> list[dict]:
     expected_rows, expected_scores, expected_raw_sha = EXPECTED[key]
     source = source_for(league, season)
     prefix = f"season-bulk/openfootball/season={season}/league={league}"
+    # 1. Validate existing season archive (matches up to CUTOFF).
     manifests = store.list_objects(prefix + "/manifests/")
     if len(manifests) != 1:
         raise ValueError("MANIFEST_NOT_UNIQUE")
@@ -67,6 +68,34 @@ def read_season(store, league: str, season: str) -> list[dict]:
             any(r["league"] != league or r["season"] != season or r["date"] > CUTOFF.isoformat()
                 for r in rows)):
         raise ValueError("ARCHIVE_INTEGRITY_FAILED")
+    # 2. Add post-cutoff slice matches (after CUTOFF) from immutable slices.
+    slice_rows: list[dict] = []
+    slice_objects = [obj for obj in store.list_objects(prefix + "/date=")
+                     if obj.key.endswith(".parquet")]
+    for obj in sorted(slice_objects, key=lambda o: o.key):
+        info = store.head_object(obj.key)
+        if info is None:
+            raise ValueError("SLICE_OBJECT_MISSING")
+        metadata = info.metadata or {}
+        sha = metadata.get("sha256", "")
+        if not sha:
+            raise ValueError("SLICE_SHA256_MISSING")
+        data = store.get_object(obj.key)
+        if len(data) != info.size or digest(data) != sha:
+            raise ValueError("SLICE_SHA256_MISMATCH")
+        expected_slice_rows = int(metadata.get("row-count", "-1"))
+        parsed = parquet_rows(data)
+        if len(parsed) != expected_slice_rows:
+            raise ValueError("SLICE_ROW_COUNT_MISMATCH")
+        for r in parsed:
+            if r["date"] <= SLICE_CUTOFF.isoformat():
+                raise ValueError("SLICE_DATE_NOT_POST_CUTOFF")
+        slice_rows.extend(parsed)
+    if slice_rows:
+        all_ids = {r["id"] for r in rows} | {r["id"] for r in slice_rows}
+        if len(all_ids) != len(rows) + len(slice_rows):
+            raise ValueError("SLICE_DUPLICATE_IDENTITY")
+        rows = rows + slice_rows
     return rows
 
 

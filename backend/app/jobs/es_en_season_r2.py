@@ -29,6 +29,9 @@ SLICE_LEAGUES = {"de.bl1": "Bundesliga", "es.1": "La Liga", "en.pl": "Premier Le
 SLICE_FILES = {"de.bl1": "de.1.json", "es.1": "es.1.json", "en.pl": "en.1.json"}
 SLICE_CUTOFF = date(2026, 11, 28)
 SLICE_APPROVAL = "ARCHIVE_ES_EN_DE_2026_27_SLICES_R2_ONLY"
+# First live pilot scope: one league, one slice date only.
+PILOT_LEAGUE = "en.pl"
+PILOT_SEASON = "2026-2027"
 
 @dataclass(frozen=True)
 class Source:
@@ -92,7 +95,7 @@ def parse_season(source: Source, raw: bytes) -> list[dict]:
             "away_team_id": value(f"ma-analiz/team/{source.provider}/{_name(away)}"),
             "date": day.isoformat(), "kickoff_utc": None, "stage": "DOMESTIC_LEAGUE",
             "round": match["round"], "tie_id": None, "leg": None,
-            "status": "FINISHED" if scores.get("ft") is not None else "SCHEDULED",
+            "status": "FINISHED" if scores.get("ft") is not None else "FIXTURE_ONLY",
             "half_time": scores.get("ht"), "regulation": scores.get("ft"),
             "extra_time": None, "penalties": None,
             "verification": "SOURCE_REPORTED", "odds_status": "ODDS_UNAVAILABLE",
@@ -282,21 +285,24 @@ def execute(*, live=False, approval="", fetcher=None, store_factory=R2ObjectStor
             raise ValueError("LIVE_APPROVAL_REQUIRED")
         if not live and approval:
             raise ValueError("DRY_RUN_APPROVAL_CONFLICT")
+        # First live pilot: single league, single season only.
+        pilot_leagues = {PILOT_LEAGUE} if live else set(SLICE_LEAGUES)
+        pilot_seasons = {PILOT_SEASON} if live else set(SEASONS)
         reports, artifacts = [], []
         if fetcher is None:
             with httpx.Client(trust_env=False) as client:
-                budget = DownloadBudget(remaining_attempts=len(SLICE_LEAGUES) * 3,
+                budget = DownloadBudget(remaining_attempts=len(pilot_leagues) * 3,
                                         remaining_bytes=12 * 1024 * 1024)
-                for league in SLICE_LEAGUES:
-                    for season in SEASONS:
+                for league in pilot_leagues:
+                    for season in pilot_seasons:
                         source = slice_source_for(league, season)
                         report, objects = prepare_slices(league, season,
                                                          download(source, client, budget))
                         reports.append(report)
                         artifacts.extend(objects)
         else:
-            for league in SLICE_LEAGUES:
-                for season in SEASONS:
+            for league in pilot_leagues:
+                for season in pilot_seasons:
                     source = slice_source_for(league, season)
                     report, objects = prepare_slices(league, season,
                                                      fetcher(source))
