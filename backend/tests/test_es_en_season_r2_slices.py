@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.api import es_en_r2_archive as archive_api
+from app.api import bundesliga_r2_archive as bundesliga_api
 from app.jobs import es_en_season_r2 as bulk
 from app.storage.r2 import InMemoryObjectStore, parquet_bytes
 
@@ -84,13 +85,15 @@ def test_slices_live_immutable_replay_no_overwrite(monkeypatch):
     monkeypatch.setattr(bulk, "get_settings", lambda: SimpleNamespace(r2_bucket=bulk.BUCKET))
     store = Store()
     first = bulk.execute(slices=True, live=True, approval=bulk.SLICE_APPROVAL,
-                         fetcher=fake_file, store_factory=lambda: store)
+                         fetcher=fake_file, store_factory=lambda: store,
+                         pilot_date="2026-11-29")
     assert first["status"] == "R2_SLICE_VERIFIED"
     assert first["objects_verified"] > 0
     original = store.put_object_if_absent
     store.put_object_if_absent = lambda *args, **kwargs: pytest.fail("overwrote existing slice")
     second = bulk.execute(slices=True, live=True, approval=bulk.SLICE_APPROVAL,
-                          fetcher=fake_file, store_factory=lambda: store)
+                          fetcher=fake_file, store_factory=lambda: store,
+                          pilot_date="2026-11-29")
     assert second["previously_existing"] == first["objects_verified"]
     store.put_object_if_absent = original
 
@@ -103,7 +106,8 @@ def test_slices_conflicting_preexisting_blocks_all_writes(monkeypatch):
     store.put_object(objects[0][0], b"bad", content_type="application/octet-stream")
     with pytest.raises(ValueError, match="R2_OBJECT_CONFLICT"):
         bulk.execute(slices=True, live=True, approval=bulk.SLICE_APPROVAL,
-                     fetcher=fake_file, store_factory=lambda: store)
+                     fetcher=fake_file, store_factory=lambda: store,
+                     pilot_date="2026-11-29")
     assert len(store.list_objects()) == 1
     assert store.get_object(objects[0][0]) == b"bad"
 
@@ -112,7 +116,8 @@ def test_slices_sha256_and_row_count_readback(monkeypatch):
     monkeypatch.setattr(bulk, "get_settings", lambda: SimpleNamespace(r2_bucket=bulk.BUCKET))
     store = Store()
     result = bulk.execute(slices=True, live=True, approval=bulk.SLICE_APPROVAL,
-                          fetcher=fake_file, store_factory=lambda: store)
+                          fetcher=fake_file, store_factory=lambda: store,
+                          pilot_date="2026-11-29")
     assert result["status"] == "R2_SLICE_VERIFIED"
     # Every object must be readable and match its SHA-256.
     for key, body, _ in [o for r in result["slices"] for o in []]:
@@ -291,3 +296,83 @@ def test_read_season_rejects_conflicting_slice_identities(monkeypatch):
     # Two slices for the same date -> duplicate date manifest error.
     with pytest.raises(ValueError, match="SLICE_DUPLICATE_DATE_MANIFEST"):
         archive_api.read_season(store, "en.pl", "2026-2027")
+
+
+def test_live_without_pilot_date_is_blocked(monkeypatch):
+    """Live slice mode must require --pilot-date; otherwise BLOCKED."""
+    monkeypatch.setattr(bulk, "get_settings", lambda: SimpleNamespace(r2_bucket=bulk.BUCKET))
+    store = Store()
+    with pytest.raises(ValueError, match="PILOT_DATE_REQUIRED_FOR_LIVE"):
+        bulk.execute(slices=True, live=True, approval=bulk.SLICE_APPROVAL,
+                     fetcher=fake_file, store_factory=lambda: store,
+                     pilot_date=None)
+
+
+def test_bundesliga_read_rejects_non_post_cutoff_slice(monkeypatch):
+    """Bundesliga archive reader must reject slice rows on/before cutoff."""
+    store = InMemoryObjectStore()
+    store.bucket = bundesliga_api.BUCKET
+    store.client = SimpleNamespace(close=lambda: None)
+
+    # Season archive (pre-cutoff, 1 row).
+    season_rows = [
+        {"id": "b1", "league": "de.bl1", "season": "2026-2027",
+         "date": "2026-11-15", "home_team": "Home A", "away_team": "Away A",
+         "round": "Matchday 10", "status": "FINISHED", "regulation": [2, 1],
+         "verification": "SOURCE_REPORTED"},
+    ]
+    prefix = "season-bulk/openfootball/season=2026-2027/league=de.bl1"
+
+    raw = json.dumps({"matches": []}).encode()
+    raw_sha = bundesliga_api._digest(raw)
+    raw_key = f"{prefix}/raw/{raw_sha}.json"
+    store.put_object(raw_key, raw, content_type="application/json",
+                     metadata={"sha256": raw_sha})
+
+    season_parquet = parquet_bytes(season_rows)
+    season_sha = bundesliga_api._digest(season_parquet)
+    season_key = f"{prefix}/matches/{season_sha}.parquet"
+    store.put_object(season_key, season_parquet,
+                     content_type="application/vnd.apache.parquet",
+                     metadata={"sha256": season_sha,
+                               "row-count": str(len(season_rows)),
+                               "archive-key": season_key})
+
+    manifest = {
+        "league": "de.bl1", "season": "2026-2027",
+        "source": "https://example.com/de.1.json", "revision": bundesliga_api.REVISION,
+        "licence": "CC0-1.0", "licence_url": "https://example.com/LICENSE.md",
+        "cutoff": bundesliga_api.CUTOFF, "matches": len(season_rows),
+        "scores": 1, "score_verification": "SOURCE_REPORTED",
+        "raw": {"key": raw_key, "sha256": raw_sha, "size": len(raw)},
+        "parquet": {"key": season_key, "sha256": season_sha,
+                    "size": len(season_parquet), "row_count": len(season_rows)},
+    }
+    manifest_payload = json.dumps(manifest).encode()
+    manifest_sha = bundesliga_api._digest(manifest_payload)
+    manifest_key = f"{prefix}/manifests/{manifest_sha}.json"
+    store.put_object(manifest_key, manifest_payload, content_type="application/json")
+
+    # Patch expected season scope to match synthetic test archive.
+    monkeypatch.setattr(bundesliga_api, "SEASONS",
+                        {"2026-2027": (1, 1, raw_sha)})
+
+    # Slice with a row ON the cutoff date (should be rejected).
+    bad_slice_rows = [
+        {"id": "bs1", "league": "de.bl1", "season": "2026-2027",
+         "date": "2026-11-28", "home_team": "Bad Home", "away_team": "Bad Away",
+         "round": "Matchday 11", "status": "FIXTURE_ONLY", "regulation": None,
+         "verification": "SOURCE_REPORTED"},
+    ]
+    bad_parquet = parquet_bytes(bad_slice_rows)
+    bad_sha = bundesliga_api._digest(bad_parquet)
+    bad_key = (f"{prefix}/date=2026-11-28/slice={bad_sha}.parquet")
+    store.put_object(bad_key, bad_parquet,
+                     content_type="application/vnd.apache.parquet",
+                     metadata={"sha256": bad_sha,
+                               "row-count": str(len(bad_slice_rows)),
+                               "archive-key": bad_key})
+
+    monkeypatch.setattr(bundesliga_api, "R2ObjectStore", lambda: store)
+    with pytest.raises(ValueError, match="BUNDESLIGA_SLICE_DATE_NOT_POST_CUTOFF"):
+        bundesliga_api.read_bundesliga_season(store, "2026-2027")

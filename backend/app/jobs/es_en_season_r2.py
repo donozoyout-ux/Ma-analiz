@@ -289,6 +289,8 @@ def execute(*, live=False, approval="", fetcher=None, store_factory=R2ObjectStor
         # First live pilot: single league, single season, single date only.
         pilot_leagues = {PILOT_LEAGUE} if live else set(SLICE_LEAGUES)
         pilot_seasons = {PILOT_SEASON} if live else set(SEASONS)
+        if live and not pilot_date:
+            raise ValueError("PILOT_DATE_REQUIRED_FOR_LIVE")
         pilot_dates = {pilot_date} if (live and pilot_date) else None
         reports, artifacts = [], []
         if fetcher is None:
@@ -315,7 +317,8 @@ def execute(*, live=False, approval="", fetcher=None, store_factory=R2ObjectStor
             filtered_reports = []
             filtered_artifacts = []
             for report in reports:
-                if report.get("slice_date") in pilot_dates:
+                report_dates = set(report.get("slice_dates", []))
+                if report_dates & pilot_dates:
                     filtered_reports.append(report)
             for obj in artifacts:
                 key = obj[0]

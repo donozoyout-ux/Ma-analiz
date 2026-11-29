@@ -87,8 +87,8 @@ def read_bundesliga_season(store, season: str) -> list[dict]:
         if len(parsed) != expected_slice_rows:
             raise ValueError("BUNDESLIGA_SLICE_ROW_COUNT_MISMATCH")
         for r in parsed:
-            if r["date"] > SLICE_CUTOFF:
-                pass  # slice date is post-cutoff by construction
+            if r["date"] <= SLICE_CUTOFF:
+                raise ValueError("BUNDESLIGA_SLICE_DATE_NOT_POST_CUTOFF")
         try:
             slice_date = obj.key.split("/date=")[1].split("/")[0]
         except IndexError:
