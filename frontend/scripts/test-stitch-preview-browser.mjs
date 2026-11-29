@@ -138,9 +138,11 @@ try {
  await wait(`!!document.querySelector('.stitch-preview-nav')`); await evaluate(`document.querySelector('.stitch-preview-nav button:nth-child(4)').click()`);
  await wait(`document.body.innerText.includes('Takım istatistikleri okunamadı')`); checks.push('invalid_stats_rejected');
  mode='error'; await call('Page.navigate',{url:new URL('/stitch-preview',base).href});
+ await wait(`!!document.querySelector('.stitch-preview-nav button:nth-child(2)')`); await evaluate(`document.querySelector('.stitch-preview-nav button:nth-child(2)').click()`);
  await wait(`document.body.innerText.includes('Veri kaynağına bağlanılamadı')`);
  await check('error_no_fabricated_data',`!document.querySelector('.football-match-card')`);
  mode='empty';await call('Page.navigate',{url:new URL('/stitch-preview',base).href});
+ await wait(`!!document.querySelector('.stitch-preview-nav button:nth-child(2)')`); await evaluate(`document.querySelector('.stitch-preview-nav button:nth-child(2)').click()`);
  await wait(`document.body.innerText.includes('Seçilen filtrelerde maç bulunamadı')`);
  await check('empty_no_fabricated_data',`!document.querySelector('.football-match-card')`);
  await evaluate(`document.querySelector('.stitch-preview-nav button:nth-child(3)').click()`);
@@ -187,7 +189,7 @@ try {
     await wait("!!document.querySelector('#stitch-home-panel-fixtures .source-fixtures-table tbody tr')");
     await check('reference_fixture_tab_'+width,"document.querySelector('#stitch-home-tab-fixtures').getAttribute('aria-selected')==='true'");
     await evaluate("document.querySelector('#stitch-home-tab-results').click()");
-    await check('reference_results_no_fabrication_'+width,"document.querySelector('#stitch-home-panel-results').textContent.includes('doğrulanmış') && document.querySelector('#stitch-home-panel-predictions').hidden");
+    await check('reference_results_no_fabrication_'+width,"document.querySelector('#stitch-home-panel-results').textContent.toLocaleLowerCase('tr-TR').includes('doğrulanmış') && document.querySelector('#stitch-home-panel-predictions').hidden");
     await evaluate("document.querySelector('#stitch-home-tab-predictions').click()");
     await check('reference_prediction_tab_restored_'+width,"!document.querySelector('#stitch-home-panel-predictions').hidden");
    }
