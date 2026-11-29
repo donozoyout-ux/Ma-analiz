@@ -27,23 +27,36 @@ SOURCE_COUNTS = {
     "be.1": (313, 240, 306),
 }
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+# Oldest to newest. Append only after reviewing the upstream commit ancestry,
+# dataset and licence. A branch name or an R2 upload time cannot order revisions.
+SOURCE_REVISIONS = {
+    "football.json": (REVISION,),
+    "italy": (ITALY_REVISION,),
+    "europe": (EUROPE_REVISION,),
+    "belgium": (BELGIUM_REVISION,),
+}
 
 
-def source_for(league: str, season: str) -> Source:
+def source_versions(league: str, season: str) -> tuple[Source, ...]:
     if league not in LEAGUES or season not in SEASONS:
         raise ValueError("UNSUPPORTED_SCOPE")
     year = f"{season[:4]}-{season[-2:]}"
-    repo, revision, path = "football.json", REVISION, f"{year}/{league}.json"
+    repo, path = "football.json", f"{year}/{league}.json"
     if league == "it.1" and year != "2026-27":
-        repo, revision, path = "italy", ITALY_REVISION, f"{year}/1-seriea.txt"
+        repo, path = "italy", f"{year}/1-seriea.txt"
     if league == "fr.1" and year != "2024-25":
-        repo, revision, path = "europe", EUROPE_REVISION, f"france/{year}_fr1.txt"
+        repo, path = "europe", f"france/{year}_fr1.txt"
     if league == "be.1" and year != "2024-25":
-        repo, revision, path = "belgium", BELGIUM_REVISION, f"{year}/be1.txt"
-    root = f"https://raw.githubusercontent.com/openfootball/{repo}/{revision}"
+        repo, path = "belgium", f"{year}/be1.txt"
+    root = f"https://raw.githubusercontent.com/openfootball/{repo}"
     fmt = "football.txt" if path.endswith(".txt") else "football.json"
-    return Source(league, season, "openfootball", fmt, f"{root}/{path}",
-                  "CC0-1.0", f"{root}/LICENSE.md", revision)
+    return tuple(Source(league, season, "openfootball", fmt, f"{root}/{revision}/{path}",
+                        "CC0-1.0", f"{root}/{revision}/LICENSE.md", revision)
+                 for revision in SOURCE_REVISIONS[repo])
+
+
+def source_for(league: str, season: str) -> Source:
+    return source_versions(league, season)[-1]
 
 
 def text_matches(source: Source, raw: bytes) -> list[dict]:
@@ -153,7 +166,12 @@ def publish_day(store, manifest: dict, payload: bytes) -> None:
     so new observations for the same date create a new version without
     modifying prior snapshots. `archive_verified` guarantees no overwrite.
     """
-    source = source_for(manifest["league"], manifest["season"])
+    versions = source_versions(manifest["league"], manifest["season"])
+    if not any((manifest["revision"], manifest["source"], manifest["licence"], manifest["licence_url"])
+               == (source.revision, source.url, source.licence, source.licence_url)
+               for source in versions):
+        raise ValueError("UNAPPROVED_SOURCE_REVISION")
+    source = versions[-1]
     prefix = prefix_for(source)
     body = canonical(manifest)
     day = date.fromisoformat(manifest["date"])

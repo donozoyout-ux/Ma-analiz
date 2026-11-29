@@ -1,13 +1,13 @@
 """Read verified daily European league partitions from the existing R2 bucket."""
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date
 import json
 import re
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.jobs.european_league_r2 import BUCKET, digest, prefix_for, source_for
+from app.jobs.european_league_r2 import BUCKET, digest, prefix_for, source_for, source_versions
 from app.storage.r2 import R2ObjectStore, parquet_rows
 
 router = APIRouter(tags=["R2 European league archive"])
@@ -16,10 +16,17 @@ router = APIRouter(tags=["R2 European league archive"])
 def read_season(store, source):
     prefix = prefix_for(source)
     manifest_prefix = f"{prefix}/manifests/"
-    latest_by_day = {}
+    versions = {
+        pin.revision: (rank, pin)
+        for rank, pin in enumerate(source_versions(source.league, source.season))
+    }
+    snapshots = {}
+    raw_hashes = {}
+    score_evidence = set()
     for item in store.list_objects(manifest_prefix):
         raw = store.get_object(item.key)
         checksum = digest(raw)
+        verify_metadata(store, item.key, len(raw), checksum)
         manifest = json.loads(raw)
         day = date.fromisoformat(manifest["date"])
         legacy = item.key == f"{manifest_prefix}{day}.json"
@@ -28,44 +35,63 @@ def read_season(store, source):
             raise ValueError("INVALID_PARQUET_SHA")
         key = f"{prefix}/date={day}/slice={sha}.parquet"
         if legacy:
-            info = store.head_object(item.key)
-            if info is None or info.size != len(raw) or (info.metadata or {}).get("sha256") != checksum:
-                raise ValueError("MANIFEST_SHA_MISMATCH")
             key = f"{prefix}/date={day}/matches.parquet"
         elif item.key != f"{manifest_prefix}{day}/{checksum}.json" or manifest["snapshot_id"] != sha:
             raise ValueError("MANIFEST_SHA_MISMATCH")
         revision = manifest["revision"]
-        if (not re.fullmatch(r"[0-9a-f]{40}", revision)
-                or manifest["parquet_key"] != key
+        if revision not in versions:
+            raise ValueError("UNAPPROVED_SOURCE_REVISION")
+        rank, pin = versions[revision]
+        raw_sha = manifest["raw_sha256"]
+        if (manifest["parquet_key"] != key
                 or not date(int(source.season[:4]), 7, 1) <= day < date(int(source.season[-4:]), 7, 1)
                 or manifest["league"] != source.league or manifest["season"] != source.season
-                or manifest["source"] != source.url.replace(source.revision, revision)
-                or manifest["licence"] != source.licence
-                or manifest["licence_url"] != source.licence_url.replace(source.revision, revision)):
+                or manifest["source"] != pin.url or manifest["licence"] != pin.licence
+                or manifest["licence_url"] != pin.licence_url
+                or not re.fullmatch(r"[0-9a-f]{64}", raw_sha)):
             raise ValueError("MANIFEST_SCOPE_MISMATCH")
-        rank = (not legacy, item.last_modified or datetime.min.replace(tzinfo=timezone.utc),
-                manifest["scores"], day, item.key)
-        if day not in latest_by_day or rank > latest_by_day[day][0]:
-            latest_by_day[day] = rank, manifest
+        if raw_hashes.setdefault(revision, raw_sha) != raw_sha:
+            raise ValueError("SOURCE_REVISION_CONFLICT")
 
-    rows_by_id = {}
-    for _, manifest in sorted(latest_by_day.values(), key=lambda version: version[0]):
-        payload = store.get_object(manifest["parquet_key"])
-        if len(payload) != manifest["size"] or digest(payload) != manifest["sha256"]:
+        payload = store.get_object(key)
+        if len(payload) != manifest["size"] or digest(payload) != sha:
             raise ValueError("PARQUET_SHA_MISMATCH")
+        verify_metadata(store, key, len(payload), sha)
         day_rows = parquet_rows(payload)
+        rows_by_id = {row["id"]: row for row in day_rows}
         if (not day_rows or len(day_rows) != manifest["row_count"]
                 or sum(row["regulation"] is not None for row in day_rows) != manifest["scores"]
-                or len({row["id"] for row in day_rows}) != len(day_rows)
-                or any(row["date"] != manifest["date"] or row["league"] != source.league
-                       or row["season"] != source.season or row["source_url"] != manifest["source"]
-                       or row["verification"] != "SOURCE_REPORTED"
-                       for row in day_rows)):
+                or len(rows_by_id) != len(day_rows)
+                or any(row["date"] != day.isoformat() or row["league"] != source.league
+                       or row["season"] != source.season or row["source_url"] != pin.url
+                       or row["verification"] != "SOURCE_REPORTED" for row in day_rows)):
             raise ValueError("PARQUET_SCOPE_OR_ROW_COUNT_MISMATCH")
-        # Source match IDs are stable across date changes within a league and season.
-        for row in day_rows:
-            rows_by_id[row["id"]] = row
-    return list(rows_by_id.values())
+        if snapshots.setdefault((rank, day), rows_by_id) != rows_by_id:
+            raise ValueError("SOURCE_REVISION_CONFLICT")
+        score_evidence.update(row["id"] for row in day_rows if row["regulation"] is not None)
+
+    latest_by_day = {}
+    for rank, day in sorted(snapshots):
+        latest_by_day[day] = rank
+
+    matches = {}
+    for day, rank in latest_by_day.items():
+        for match_id, row in snapshots[rank, day].items():
+            previous = matches.get(match_id)
+            if previous is not None and previous[0] == rank and previous[1] != row:
+                raise ValueError("SOURCE_REVISION_CONFLICT")
+            if previous is None or previous[0] < rank:
+                matches[match_id] = rank, row
+    if any(match_id not in matches or matches[match_id][1]["regulation"] is None
+           for match_id in score_evidence):
+        raise ValueError("SOURCE_SCORE_REGRESSION")
+    return [row for _, row in matches.values()]
+
+
+def verify_metadata(store, key, size, checksum):
+    info = store.head_object(key)
+    if info is None or info.size != size or (info.metadata or {}).get("sha256") != checksum:
+        raise ValueError("ARCHIVE_METADATA_MISMATCH")
 
 
 @router.get("/archive/r2/european-leagues")

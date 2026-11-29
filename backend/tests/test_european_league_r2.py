@@ -58,30 +58,63 @@ def test_single_day_requires_exact_approval_and_supports_idempotent_replay(monke
     assert pilot(source_bytes, lambda: store, report["approval_token"]) == first
 
 
-def test_new_score_and_reschedule_preserve_old_snapshot_and_deduplicate(source_bytes):
+def test_older_revision_uploaded_last_cannot_replace_latest_score(monkeypatch, source_bytes):
+    monkeypatch.setitem(job.SOURCE_REVISIONS, "football.json",
+                        (job.REVISION, "1" * 40, "2" * 40))
+    old_source, new_source, rescheduled_source = job.source_versions(*SCOPE[:2])
     store = Store()
-    source = job.source_for(*SCOPE[:2])
-    report, rows = job.read_source(source, source_bytes)
-    manifest, payload = job.build_day(source, report["raw_sha256"], DAY, rows)
-    job.publish_day(store, manifest, payload)
     updated = json.loads(source_bytes)
     updated["matches"][1]["score"] = {"ft": [2, 1]}
-    report, rows = job.read_source(source, job.canonical(updated))
-    newer, new_payload = job.build_day(source, report["raw_sha256"], DAY, rows)
-    job.publish_day(store, newer, new_payload)
-    job.publish_day(store, manifest, payload)
+
+    def publish(source, raw, day):
+        report, rows = job.read_source(source, raw)
+        manifest, payload = job.build_day(source, report["raw_sha256"], day, rows)
+        job.publish_day(store, manifest, payload)
+        return manifest, payload
+
+    publish(new_source, job.canonical(updated), DAY)
+    # This is the older revision's first upload, so its R2 timestamp is newer.
+    old, old_payload = publish(old_source, source_bytes, DAY)
     assert len(store.list_objects()) == 4
-    assert store.get_object(manifest["parquet_key"]) == payload
-    visible = {row["home_team"]: row for row in api.read_season(store, source)}
+    assert store.get_object(old["parquet_key"]) == old_payload
+    visible = {row["home_team"]: row for row in api.read_season(store, rescheduled_source)}
     assert visible["C"]["regulation"] == [2, 1]
 
     updated["matches"][1]["date"] = "2024-08-18"
-    report, rows = job.read_source(source, job.canonical(updated))
-    rescheduled, rescheduled_payload = job.build_day(source, report["raw_sha256"], date(2024, 8, 18), rows)
-    job.publish_day(store, rescheduled, rescheduled_payload)
-    season = api.read_season(store, source)
+    publish(rescheduled_source, job.canonical(updated), date(2024, 8, 18))
+    season = api.read_season(store, rescheduled_source)
     assert len(season) == 3
-    assert [row["date"] for row in season if row["home_team"] == "C"] == ["2024-08-18"]
+    assert [(row["date"], row["regulation"]) for row in season if row["home_team"] == "C"] == [
+        ("2024-08-18", [2, 1]),
+    ]
+
+    store.put_object(old["parquet_key"], old_payload, content_type="application/octet-stream")
+    with pytest.raises(ValueError, match="ARCHIVE_METADATA_MISMATCH"):
+        api.read_season(store, rescheduled_source)
+
+
+def test_conflicting_observations_for_same_revision_fail_closed(source_bytes):
+    source = job.source_for(*SCOPE[:2])
+    store = Store()
+    for raw in (source_bytes, source_bytes.replace(b"[0,0]", b"[1,0]")):
+        report, rows = job.read_source(source, raw)
+        manifest, payload = job.build_day(source, report["raw_sha256"], DAY, rows)
+        job.publish_day(store, manifest, payload)
+    with pytest.raises(ValueError, match="SOURCE_REVISION_CONFLICT"):
+        api.read_season(store, source)
+
+
+def test_new_revision_cannot_silently_remove_observed_score(monkeypatch, source_bytes):
+    monkeypatch.setitem(job.SOURCE_REVISIONS, "football.json", (job.REVISION, "1" * 40))
+    old_source, new_source = job.source_versions(*SCOPE[:2])
+    store = Store()
+    for source, raw in ((old_source, source_bytes),
+                        (new_source, source_bytes.replace(b'{"ft":[0,0]}', b'{}'))):
+        report, rows = job.read_source(source, raw)
+        manifest, payload = job.build_day(source, report["raw_sha256"], DAY, rows)
+        job.publish_day(store, manifest, payload)
+    with pytest.raises(ValueError, match="SOURCE_SCORE_REGRESSION"):
+        api.read_season(store, new_source)
 
 
 def test_uncommitted_payload_conflict_keeps_manifest_absent(source_bytes):
@@ -115,12 +148,14 @@ def test_route_empty_filtered_and_rejects_corrupt_archive(monkeypatch, source_by
     assert response["matches"][0]["regulation"] == [0, 0]
     key = store.list_objects(f"{job.prefix_for(source)}/manifests/")[0].key
     wrong_count = job.canonical({**manifest, "row_count": 3})
-    store.put_object(key, wrong_count, content_type="application/json")
+    store.put_object(key, wrong_count, content_type="application/json",
+                     metadata={"sha256": job.digest(wrong_count)})
     with pytest.raises(ValueError, match="MANIFEST_SHA_MISMATCH"):
         api.read_season(store, source)
     store.delete_object(key)
     wrong_key = f"{job.prefix_for(source)}/manifests/{DAY}/{job.digest(wrong_count)}.json"
-    store.put_object(wrong_key, wrong_count, content_type="application/json")
+    store.put_object(wrong_key, wrong_count, content_type="application/json",
+                     metadata={"sha256": job.digest(wrong_count)})
     with pytest.raises(ValueError, match="PARQUET_SCOPE_OR_ROW_COUNT_MISMATCH"):
         api.read_season(store, source)
     store.put_object(manifest["parquet_key"], payload[:-1], content_type="application/octet-stream")

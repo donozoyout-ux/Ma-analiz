@@ -33,7 +33,7 @@ Toplu dry-run 806 tarih bölümünü Parquet'e yazıp bellekte tekrar okur. Pilo
 
 Pilot mevcut R2 istemcisini ve koşullu nesne oluşturma işlemini kullanır. Günlük Parquet ve manifest kendi SHA-256 değerleriyle adreslenir. Parquet gövdesi ve satır sayısı doğrulandıktan sonra manifest yayımlanır. Yeni gözlem eski dosyaları koruyarak yeni bir sürüm oluşturur. Aynı içeriği yeniden çalıştırmak yayımlanma sırasını değiştirmez.
 
-API her gün için en son yayımlanan sürümü okur. Aynı yayımlanma zamanında daha çok kaynak skoru bulunan sürüm önceliklidir, kalan eşitlik manifest anahtarıyla çözülür. Farklı tarihlerde bulunan aynı maç kimliği tek satırda gösterilir ve en yeni yayın önceliklidir. Skorlar kaynak gözlemi olarak kalır. Kaynak güncellemesi için incelenmiş OpenFootball revizyonu sabitlenir ve tek günlük kapsam yeniden dry-run'dan geçirilir.
+API her gün için depoda onaylanan en yeni kaynak revizyonunu seçer. Bir maç farklı tarihlerde görünürse en yeni kaynak revizyonundaki kayıt kullanılır. Aynı revizyona ait çelişkili kayıtlar veya önceden görülen bir skorun kaybolması arşiv okumasını durdurur. Skorlar kaynak gözlemi olarak kalır. Güncelleme için upstream commit soy zinciri, veri ve lisans incelenir, yeni tam commit SHA'sı `SOURCE_REVISIONS` sırasının sonuna eklenir ve tek günlük kapsam yeniden dry-run'dan geçirilir.
 
 [it24]: https://github.com/openfootball/italy/blob/48954d163c312aa705efacb64f771267031fe6eb/2024-25/1-seriea.txt
 [it25]: https://github.com/openfootball/italy/blob/48954d163c312aa705efacb64f771267031fe6eb/2025-26/1-seriea.txt
