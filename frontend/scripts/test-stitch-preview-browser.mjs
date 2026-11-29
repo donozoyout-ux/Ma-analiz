@@ -176,6 +176,16 @@ try {
    await check(`live_no_overflow_${width}_${i}`, `document.documentElement.scrollWidth<=innerWidth`);
    if(width===390) await check(`live_mobile_nav_${i}`, `document.querySelectorAll('.stitch-live-bottom-nav a').length===4 && getComputedStyle(document.querySelector('.stitch-live-bottom-nav')).display==='grid'`);
    if(width===1440) await check(`live_desktop_sidebar_${i}`, `!!document.querySelector('.sidebar .nav-links') && getComputedStyle(document.querySelector('.stitch-live-bottom-nav')).display==='none'`);
+   if(i===1) {
+    await wait("!!document.querySelector('.fixture-bulletin .fixture-league-choice')");
+    await check('real_match_cards_default_'+width,"!!document.querySelector('.fixture-bulletin .fixture-card-grid') && document.querySelector('.fixture-bulletin button[aria-label=\"Kart görünümü\"]').getAttribute('aria-pressed')==='true'");
+    await check('real_colorful_league_chip_'+width,"document.querySelector('.fixture-bulletin .fixture-tone-bundesliga')!==null");
+    await evaluate("document.querySelector('.fixture-bulletin button[aria-label=\"Liste görünümü\"]').click()");
+    await check('real_list_accessible_'+width,"!!document.querySelector('.fixture-bulletin .source-fixtures-table')");
+   }
+   if(i===3) {
+    await check('analysis_filters_aligned_'+width,"document.querySelector('#analysis-league')?.getBoundingClientRect().top === document.querySelector('#analysis-season')?.getBoundingClientRect().top");
+   }
    if(i===0) {
     await wait("document.querySelectorAll('.stitch-home-kpi').length===4");
     await check('reference_four_kpis_'+width,"document.querySelectorAll('.stitch-home-kpi').length===4 && document.querySelector('.stitch-home-kpis').getBoundingClientRect().top<document.querySelector('.stitch-home-feed').getBoundingClientRect().top");
@@ -186,7 +196,15 @@ try {
     await wait("!!document.querySelector('.stitch-home-prediction-card')");
     await check('reference_real_api_prediction_'+width,"document.querySelector('.stitch-home-prediction-card').textContent.includes('SENTETİK Ev Takımı') && document.querySelector('.stitch-home-prediction-card').textContent.includes('DOĞRULANMAMIŞ') && document.querySelector('.stitch-home-prediction-card').textContent.includes('—')");
     await evaluate("document.querySelector('#stitch-home-tab-fixtures').click()");
+    await wait("!!document.querySelector('#stitch-home-panel-fixtures .fixture-match-card')");
+    await check('fixture_cards_default_'+width,"document.querySelector('#stitch-home-panel-fixtures .fixture-card-grid')!==null && document.querySelector('#stitch-home-panel-fixtures .fixture-match-card').textContent.includes('SENTETİK')");
+    await check('fixture_league_chips_'+width,"document.querySelectorAll('#stitch-home-panel-fixtures .fixture-league-choice').length===5");
+    await evaluate("document.querySelector('#stitch-home-panel-fixtures button[aria-label=\"Liste görünümü\"]').click()");
     await wait("!!document.querySelector('#stitch-home-panel-fixtures .source-fixtures-table tbody tr')");
+    await check('fixture_list_toggle_'+width,"document.querySelector('#stitch-home-panel-fixtures button[aria-label=\"Liste görünümü\"]').getAttribute('aria-pressed')==='true'");
+    await evaluate("document.querySelector('#stitch-home-panel-fixtures button[aria-label=\"Kart görünümü\"]').click()");
+    await wait("!!document.querySelector('#stitch-home-panel-fixtures .fixture-match-card')");
+
     await check('reference_fixture_tab_'+width,"document.querySelector('#stitch-home-tab-fixtures').getAttribute('aria-selected')==='true'");
     await evaluate("document.querySelector('#stitch-home-tab-results').click()");
     await check('reference_results_no_fabrication_'+width,"document.querySelector('#stitch-home-panel-results').textContent.toLocaleLowerCase('tr-TR').includes('doğrulanmış') && document.querySelector('#stitch-home-panel-predictions').hidden");
