@@ -86,8 +86,8 @@ export function R2BundesligaArchive() {
   return <section className="card match-list-panel" aria-label="R2 maç arşivi">
     <div className="list-toolbar">
       <div>
-        <strong>{LEAGUES.find(item => item.id === league)?.name} · Doğrulanmış R2 arşivi</strong>
-        <span>{loading ? "Arşiv okunuyor…" : error ? "Arşive ulaşılamıyor" : report?.published === false ? "Bu sezon için arşiv bekleniyor" : `${total} ${league === "tr.1" && scoredOnly ? "skoru bulunan maç" : "maç"} bulundu`}</span>
+        <strong>{LEAGUES.find(item => item.id === league)?.name} · R2 arşivi</strong>
+        {report?.published !== false && <span>{loading ? "Arşiv okunuyor…" : error ? "Arşive ulaşılamıyor" : `${total} ${league === "tr.1" && scoredOnly ? "skoru bulunan maç" : "maç"} bulundu`}</span>}
       </div>
       <span className="today-chip">OpenFootball · CC0</span>
     </div>
@@ -120,7 +120,7 @@ export function R2BundesligaArchive() {
     {league === "tr.1" && season === "2025-2026" && <p className="scope-note">2025–26 arşivinde 216 fikstürün kaynak skoru yok. Tüm maçları görmek için filtreyi kapatabilirsin. Skorlar bağımsız doğrulanmış sonuç değildir.</p>}
     {loading ? <p role="status">R2 manifesti ve maç dosyası SHA-256 ile doğrulanıyor…</p> :
      error ? <p role="alert">R2 arşivine erişilemiyor. Dosya doğrulaması veya sunucu bağlantısı başarısız olabilir.</p> :
-     report?.published === false ? <p>Seçili lig ve sezon için henüz günlük arşiv yayımlanmadı.</p> :
+     report?.published === false ? <p role="status">Seçili lig ve sezon henüz arşivlenmedi.</p> :
      report && report.matches.length === 0 ? <p>Bu filtrede maç bulunamadı.</p> :
      <div className="records-scroll" role="region" tabIndex={0} aria-label="Seçili lig maç sonuçları">
        <table className="records-table">

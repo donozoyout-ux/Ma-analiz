@@ -31,7 +31,9 @@ python -m app.jobs.european_league_r2 --league fr.1 --season 2024-2025 --date 20
 
 Toplu dry-run 806 tarih bölümünü Parquet'e yazıp bellekte tekrar okur. Pilot adayı 9 maç ve 9 kaynak skoru içeriyor. Pilot dry-run çıktısı kaynak ve Parquet SHA-256 değerlerini, satır sayısını ve tek lig, sezon, tarih ve manifest içeriğine bağlı onay değerini gösterir. Canlı pilot için açık kullanıcı onayı gerekir. Onay alınırsa aynı kapsam komutuna dry-run çıktısındaki değer `--approval` ile verilir.
 
-Pilot mevcut R2 istemcisini ve koşullu nesne oluşturma işlemini kullanır. Önce günlük Parquet gövdesi SHA-256 ve satır sayısıyla doğrulanır, sonra manifest yayımlanır. Aynı içerikle yeniden çalıştırma idempotenttir. Arşiv ekranı yalnızca yayımlanmış manifestleri okur.
+Pilot mevcut R2 istemcisini ve koşullu nesne oluşturma işlemini kullanır. Günlük Parquet ve manifest kendi SHA-256 değerleriyle adreslenir. Parquet gövdesi ve satır sayısı doğrulandıktan sonra manifest yayımlanır. Yeni gözlem eski dosyaları koruyarak yeni bir sürüm oluşturur. Aynı içeriği yeniden çalıştırmak yayımlanma sırasını değiştirmez.
+
+API her gün için en son yayımlanan sürümü okur. Aynı yayımlanma zamanında daha çok kaynak skoru bulunan sürüm önceliklidir, kalan eşitlik manifest anahtarıyla çözülür. Farklı tarihlerde bulunan aynı maç kimliği tek satırda gösterilir ve en yeni yayın önceliklidir. Skorlar kaynak gözlemi olarak kalır. Kaynak güncellemesi için incelenmiş OpenFootball revizyonu sabitlenir ve tek günlük kapsam yeniden dry-run'dan geçirilir.
 
 [it24]: https://github.com/openfootball/italy/blob/48954d163c312aa705efacb64f771267031fe6eb/2024-25/1-seriea.txt
 [it25]: https://github.com/openfootball/italy/blob/48954d163c312aa705efacb64f771267031fe6eb/2025-26/1-seriea.txt

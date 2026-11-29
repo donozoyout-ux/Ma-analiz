@@ -131,27 +131,43 @@ def build_day(source: Source, raw_sha: str, day: date, rows: list[dict]):
         raise ValueError("PARQUET_READBACK_MISMATCH")
     prefix = prefix_for(source)
     sha = digest(payload)
+    slice_key = f"{prefix}/date={day}/slice={sha}.parquet"
     manifest = {
         "league": source.league, "season": source.season, "date": day.isoformat(),
         "source": source.url, "revision": source.revision, "raw_sha256": raw_sha,
         "licence": source.licence, "licence_url": source.licence_url,
         "row_count": len(day_rows),
         "scores": sum(r["regulation"] is not None for r in day_rows),
-        "parquet_key": f"{prefix}/date={day}/matches.parquet", "sha256": sha, "size": len(payload),
+        "parquet_key": slice_key, "sha256": sha, "size": len(payload),
+        "snapshot_id": sha,
     }
     return manifest, payload
 
 
 def publish_day(store, manifest: dict, payload: bytes) -> None:
-    """Claim the date's Parquet key, then publish the manifest as the commit marker."""
+    """Publish an immutable, content-addressed daily snapshot.
+
+    The Parquet object is written under a content-addressed key
+    (``slice=<sha>.parquet``). The manifest is written under a
+    content-addressed key too (``manifests/<date>/<manifest-sha>.json``),
+    so new observations for the same date create a new version without
+    modifying prior snapshots. `archive_verified` guarantees no overwrite.
+    """
     source = source_for(manifest["league"], manifest["season"])
-    key = f"{prefix_for(source)}/manifests/{manifest['date']}.json"
+    prefix = prefix_for(source)
     body = canonical(manifest)
-    if store.head_object(key) is not None and store.get_object(key) != body:
+    day = date.fromisoformat(manifest["date"])
+    sha = digest(payload)
+    if (sha != manifest["sha256"] or sha != manifest["snapshot_id"]
+            or len(payload) != manifest["size"]
+            or manifest["parquet_key"] != f"{prefix}/date={day}/slice={sha}.parquet"):
+        raise ValueError("PARQUET_RECEIPT_MISMATCH")
+    manifest_key = f"{prefix}/manifests/{day}/{digest(body)}.json"
+    if store.head_object(manifest_key) is not None and store.get_object(manifest_key) != body:
         raise ValueError("R2_MANIFEST_CONFLICT")
     archive_verified(store, manifest["parquet_key"], payload, "application/vnd.apache.parquet",
                      rows=manifest["row_count"])
-    archive_verified(store, key, body, "application/json")
+    archive_verified(store, manifest_key, body, "application/json")
 
 
 def execute(*, scope=None, approval=None, fetcher=None, store_factory=R2ObjectStore):

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Protocol
 
 import boto3
@@ -17,6 +18,7 @@ class ObjectInfo:
     size: int
     etag: str | None = None
     metadata: dict[str, str] | None = None
+    last_modified: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -105,8 +107,13 @@ class R2ObjectStore(ParquetObjectStoreMixin):
         self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type, Metadata=metadata or {})
 
     def put_object_if_absent(self, key: str, body: bytes, *, content_type: str, metadata: dict[str, str] | None = None) -> None:
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type,
-                               Metadata=metadata or {}, IfNoneMatch="*")
+        try:
+            self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type,
+                                   Metadata=metadata or {}, IfNoneMatch="*")
+        except ClientError as exc:
+            if exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode") == 412:
+                raise FileExistsError(key) from exc
+            raise
 
     def get_object(self, key: str) -> bytes:
         body = self.client.get_object(Bucket=self.bucket, Key=key)["Body"]
@@ -131,7 +138,9 @@ class R2ObjectStore(ParquetObjectStoreMixin):
         paginator = self.client.get_paginator("list_objects_v2")
         found = []
         for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
-            found.extend(ObjectInfo(item["Key"], item["Size"], item.get("ETag")) for item in page.get("Contents", []))
+            found.extend(ObjectInfo(item["Key"], item["Size"], item.get("ETag"),
+                                    last_modified=item.get("LastModified"))
+                         for item in page.get("Contents", []))
         return found
 
     def object_exists(self, key: str) -> bool:
@@ -142,9 +151,11 @@ class InMemoryObjectStore(ParquetObjectStoreMixin):
     """Explicit test/local adapter; never selected as a production fallback."""
     def __init__(self) -> None:
         self._objects: dict[str, tuple[bytes, str, dict[str, str]]] = {}
+        self._last_modified: dict[str, datetime] = {}
 
     def put_object(self, key: str, body: bytes, *, content_type: str, metadata: dict[str, str] | None = None) -> None:
         self._objects[key] = (bytes(body), content_type, dict(metadata or {}))
+        self._last_modified[key] = datetime.now(timezone.utc)
 
     def put_object_if_absent(self, key: str, body: bytes, *, content_type: str, metadata: dict[str, str] | None = None) -> None:
         if key in self._objects:
@@ -162,10 +173,12 @@ class InMemoryObjectStore(ParquetObjectStoreMixin):
         if item is None:
             return None
         payload, _, metadata = item
-        return ObjectInfo(key, len(payload), hashlib.md5(payload).hexdigest(), metadata.copy())
+        return ObjectInfo(key, len(payload), hashlib.md5(payload).hexdigest(), metadata.copy(),
+                          self._last_modified.get(key))
 
     def delete_object(self, key: str) -> None:
         self._objects.pop(key, None)
+        self._last_modified.pop(key, None)
 
     def list_objects(self, prefix: str = "") -> list[ObjectInfo]:
         return [self.head_object(key) for key in sorted(self._objects) if key.startswith(prefix)]

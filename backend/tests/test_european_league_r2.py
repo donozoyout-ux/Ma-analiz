@@ -58,16 +58,30 @@ def test_single_day_requires_exact_approval_and_supports_idempotent_replay(monke
     assert pilot(source_bytes, lambda: store, report["approval_token"]) == first
 
 
-def test_conflicting_date_stays_immutable(source_bytes):
+def test_new_score_and_reschedule_preserve_old_snapshot_and_deduplicate(source_bytes):
     store = Store()
     source = job.source_for(*SCOPE[:2])
     report, rows = job.read_source(source, source_bytes)
     manifest, payload = job.build_day(source, report["raw_sha256"], DAY, rows)
     job.publish_day(store, manifest, payload)
-    with pytest.raises(ValueError, match="R2_MANIFEST_CONFLICT"):
-        job.publish_day(store, {**manifest, "raw_sha256": "other"}, payload)
-    assert len(store.list_objects()) == 2
-    assert len(api.read_season(store, source)) == 2
+    updated = json.loads(source_bytes)
+    updated["matches"][1]["score"] = {"ft": [2, 1]}
+    report, rows = job.read_source(source, job.canonical(updated))
+    newer, new_payload = job.build_day(source, report["raw_sha256"], DAY, rows)
+    job.publish_day(store, newer, new_payload)
+    job.publish_day(store, manifest, payload)
+    assert len(store.list_objects()) == 4
+    assert store.get_object(manifest["parquet_key"]) == payload
+    visible = {row["home_team"]: row for row in api.read_season(store, source)}
+    assert visible["C"]["regulation"] == [2, 1]
+
+    updated["matches"][1]["date"] = "2024-08-18"
+    report, rows = job.read_source(source, job.canonical(updated))
+    rescheduled, rescheduled_payload = job.build_day(source, report["raw_sha256"], date(2024, 8, 18), rows)
+    job.publish_day(store, rescheduled, rescheduled_payload)
+    season = api.read_season(store, source)
+    assert len(season) == 3
+    assert [row["date"] for row in season if row["home_team"] == "C"] == ["2024-08-18"]
 
 
 def test_uncommitted_payload_conflict_keeps_manifest_absent(source_bytes):
@@ -99,10 +113,14 @@ def test_route_empty_filtered_and_rejects_corrupt_archive(monkeypatch, source_by
     assert response["published"] is True
     assert response["total"] == 1
     assert response["matches"][0]["regulation"] == [0, 0]
-    key = f"{job.prefix_for(source)}/manifests/{DAY}.json"
+    key = store.list_objects(f"{job.prefix_for(source)}/manifests/")[0].key
     wrong_count = job.canonical({**manifest, "row_count": 3})
-    store.put_object(key, wrong_count, content_type="application/json",
-                     metadata={"sha256": job.digest(wrong_count)})
+    store.put_object(key, wrong_count, content_type="application/json")
+    with pytest.raises(ValueError, match="MANIFEST_SHA_MISMATCH"):
+        api.read_season(store, source)
+    store.delete_object(key)
+    wrong_key = f"{job.prefix_for(source)}/manifests/{DAY}/{job.digest(wrong_count)}.json"
+    store.put_object(wrong_key, wrong_count, content_type="application/json")
     with pytest.raises(ValueError, match="PARQUET_SCOPE_OR_ROW_COUNT_MISMATCH"):
         api.read_season(store, source)
     store.put_object(manifest["parquet_key"], payload[:-1], content_type="application/octet-stream")
