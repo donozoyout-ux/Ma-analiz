@@ -2,13 +2,14 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, BarChart3, Boxes, BrainCircuit, ChartNoAxesCombined, LayoutDashboard, Menu, Settings2, X } from "lucide-react";
+import { Activity, BarChart3, Boxes, BrainCircuit, ChartCandlestick, ChartNoAxesCombined, LayoutDashboard, Menu, Settings2, X } from "lucide-react";
 import { activeSection, sections } from "@/lib/navigation";
 const links = [
  { title: "Genel Bakış", href: "/", Icon: LayoutDashboard },
  { ...sections.matches, Icon: Activity },
  { ...sections.predictions, Icon: BrainCircuit },
  { ...sections.analysis, Icon: BarChart3 },
+ { title: "Oran Analizi", href: "/odds", Icon: ChartCandlestick },
  { ...sections.archive, Icon: Boxes },
 ];
 export function Sidebar() {

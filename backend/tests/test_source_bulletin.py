@@ -77,3 +77,31 @@ def test_bulletin_matches_actual_source_league_identity():
     assert any(f["league_id"] == "uefa.cl" for f in report["failures"])
     bulletin._CACHE.clear()
     bulletin._LAST_ATTEMPT.clear()
+
+
+def test_first_source_request_never_cools_down_before_any_attempt(monkeypatch):
+    """A freshly booted process may have monotonic clock value below 60s."""
+    bulletin._CACHE.clear()
+    bulletin._LAST_ATTEMPT.clear()
+    monkeypatch.setattr(bulletin.time, "monotonic", lambda: 5.0)
+    calls = []
+
+    class Source:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def get_competition_window(self, shortcut, start, end):
+            calls.append(shortcut)
+            return []
+
+    result = bulletin.build_bulletin(date(2026, 11, 24), provider_factory=Source)
+    assert calls == [short for short, _, _ in bulletin.SOURCES]
+    assert result["failures"] == []
+    bulletin._CACHE.clear()
+    bulletin._LAST_ATTEMPT.clear()
