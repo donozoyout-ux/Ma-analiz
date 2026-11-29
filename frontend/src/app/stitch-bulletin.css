@@ -56,7 +56,7 @@
 .shell.stitch-live .fixture-view-switch button:hover {color:#FFF}
 .shell.stitch-live .fixture-view-switch button.is-selected {border-color:#387D61;background:#10372A;color:#70EABB}
 .shell.stitch-live .fixture-card-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.shell.stitch-live .fixture-match-card {--fixture-accent:var(--fixture-neutral);min-width:0;display:flex;flex-direction:column;gap:13px;padding:17px 18px 14px;border:1px solid #324048;border-top:3px solid var(--fixture-accent);background:linear-gradient(150deg,color-mix(in srgb,var(--fixture-accent) 6%,#1C242A),#1A2228 52%);border-radius:10px;box-shadow:0 5px 20px #00000020;transition:border-color .16s ease,transform .16s ease,box-shadow .16s ease}
+.shell.stitch-live .fixture-match-card {min-width:0;display:flex;flex-direction:column;gap:13px;padding:17px 18px 14px;border:1px solid #324048;border-top:3px solid var(--fixture-accent);background:linear-gradient(150deg,color-mix(in srgb,var(--fixture-accent) 6%,#1C242A),#1A2228 52%);border-radius:10px;box-shadow:0 5px 20px #00000020;transition:border-color .16s ease,transform .16s ease,box-shadow .16s ease}
 .shell.stitch-live .fixture-match-card:hover {border-color:var(--fixture-accent);transform:translateY(-2px);box-shadow:0 10px 22px #00000040}
 .shell.stitch-live .fixture-card-top {display:flex;align-items:center;justify-content:space-between;gap:9px;min-width:0}
 .shell.stitch-live .fixture-league-tag {display:inline-flex;align-items:center;gap:8px;min-width:0;padding:6px 9px;border:1px solid color-mix(in srgb,var(--fixture-accent) 35%,#324048);border-radius:6px;color:var(--fixture-accent);background:color-mix(in srgb,var(--fixture-accent) 10%,#202931);font-size:11px;line-height:16px;font-weight:750}
@@ -111,4 +111,25 @@
 }
 @media (prefers-reduced-motion:reduce) {
  .shell.stitch-live .fixture-match-card,.shell.stitch-live .fixture-league-choice {transition:none;transform:none}
+}
+
+/* Team-analysis filter alignment, matching the screenshot callout; no API changes. */
+.shell.stitch-live .stitch-team-filter {
+ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr) auto;
+ grid-template-rows:auto auto auto; align-items:end; gap:9px 12px; padding:18px;
+}
+.shell.stitch-live .stitch-team-filter label[for="analysis-league"] {grid-column:1;grid-row:1}
+.shell.stitch-live .stitch-team-filter #analysis-league {grid-column:1;grid-row:2}
+.shell.stitch-live .stitch-team-filter label[for="analysis-season"] {grid-column:2;grid-row:1}
+.shell.stitch-live .stitch-team-filter #analysis-season {grid-column:2;grid-row:2}
+.shell.stitch-live .stitch-team-filter label[for="bundesliga-team"] {grid-column:3;grid-row:1}
+.shell.stitch-live .stitch-team-filter #bundesliga-team {grid-column:3;grid-row:2}
+.shell.stitch-live .stitch-team-filter button[type="submit"] {grid-column:4;grid-row:2;white-space:nowrap}
+.shell.stitch-live .stitch-team-filter .stitch-team-filter-hint {grid-column:1/-1;grid-row:3}
+@media(max-width:950px) {
+ .shell.stitch-live .stitch-team-filter {grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto auto auto auto}
+ .shell.stitch-live .stitch-team-filter label[for="bundesliga-team"] {grid-column:1;grid-row:3}
+ .shell.stitch-live .stitch-team-filter #bundesliga-team {grid-column:1/-1;grid-row:4}
+ .shell.stitch-live .stitch-team-filter button[type="submit"] {grid-column:1/-1;grid-row:5}
+ .shell.stitch-live .stitch-team-filter .stitch-team-filter-hint {grid-column:1/-1;grid-row:6}
 }
