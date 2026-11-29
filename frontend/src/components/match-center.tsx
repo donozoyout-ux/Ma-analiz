@@ -24,12 +24,12 @@ export function MatchCenter({initialSource="all", lockHistory=false}:{initialSou
     <SourceBulletin />
     <p className="scope-note">Kaynakta bugün, canlı ve yaklaşan karşılaşmalar üstte gösterilir. Önceki sonuçlar ve doğrulanmış SQL/R2 kayıtları için <Link href="/archive">geçmiş maç arşivine git</Link>. Oranlar ve istatistikler yalnız doğrulanmış kaynaklardan gösterilir.</p>
   </> : <p className="scope-note">Bu bölüm yalnız PostgreSQL ve doğrulanmış R2 arşivini gösterir. Güncel maçlar için <Link href="/matches">Maç Merkezi</Link> sayfasını kullan.</p>}
-  {initialSource === "history" && <>
+  <>
   <form className="card filter-panel" onSubmit={event=>{event.preventDefault();apply(draft);}}>
    <div className="filter-heading"><span><Search size={17}/> Maçları bul</span><button className="quiet-button" type="button" onClick={()=>apply(defaults)}>Sıfırla</button></div>
    <div className="filter-grid center-filter-grid">
     <label><span>Tarih · Türkiye saati</span><input type="date" min="2000-01-01" max="2100-12-31" value={draft.day} onChange={e=>setDraft({...draft,day:e.target.value})}/></label>
-    <label><span>Lig</span><select value={draft.league} onChange={e=>setDraft({...draft,league:e.target.value})}><option value="">Tüm ligler</option><option value="de.bl1">Bundesliga</option><option value="en.pl">Premier League</option><option value="tr.sl">Süper Lig</option></select></label>
+    <label><span>Lig</span><select value={draft.league} onChange={e=>setDraft({...draft,league:e.target.value})}><option value="">Tüm ligler</option><option value="de.bl1">Bundesliga</option><option value="en.pl">Premier League</option><option value="tr.sl">Süper Lig</option><option value="es.ll">La Liga (SQL)</option></select></label>
     <label><span>Takım adı</span><input maxLength={80} placeholder="Takım ara…" value={draft.team} onChange={e=>setDraft({...draft,team:e.target.value})}/></label>
     <label><span>Maç durumu</span><select value={draft.status} onChange={e=>setDraft({...draft,status:e.target.value})}><option value="">Tüm durumlar</option><option value="scheduled">Planlanan</option><option value="in_progress">Devam eden</option><option value="finished">Tamamlanan</option></select></label>
     {!lockHistory && <label><span>Kayıt kapsamı</span><select value={draft.source} onChange={e=>setDraft({...draft,source:e.target.value as MatchFilters["source"]})}><option value="all">Aktif ve tarihsel · tek liste</option><option value="active">Aktif · PostgreSQL</option><option value="history">Tarihsel · doğrulanmış arşiv</option></select></label>}
@@ -49,7 +49,7 @@ export function MatchCenter({initialSource="all", lockHistory=false}:{initialSou
   {data?.warnings.length ? <div className="center-notice" role="alert">Bazı arşiv kayıtları doğrulanamadığı için gösterilmedi. <button className="quiet-button" onClick={reload}>Yeniden dene</button></div>:null}
   <nav className="match-pagination" aria-label="Maç sayfaları"><button className="quiet-button" disabled={page===0||!rows} onClick={()=>setPage(page-1)}>Önceki</button><span aria-live="polite">Sayfa {page+1}</span><button className="quiet-button" disabled={!rows||!data?.next_cursor} onClick={()=>{setCursors([...cursors.slice(0,page+1),data!.next_cursor!]);setPage(page+1);}}>Sonraki</button></nav>
   <p className="scope-note">{data ? `Okuma zamanı: ${formatMatchTime(data.as_of)} · ` : ""}Saatler Türkiye saatidir. Aktif havuz sınırlıdır; tarih seçilmezse arşivde son 120 gün, diğer kapsamda son 31 gün taranır. Arşivde yalnız bu sayfa için doğrulanan parçalar okunur. Kayıtlar UUID ile tekilleştirilir; arşiv kopyası SQL kaydı henüz temizlenmeden de bulunabilir. Canlı skor garantisi veya otomatik yenileme yoktur.</p>
-  <p className="scope-note">Bundesliga kayıtları mevcut kaynak politikalarıyla gösterilir. Premier League karantinada, Süper Lig için uygun kaynak mevcut değil; başka lig verileriyle doldurulmaz.</p>
-  </>}
+  <p className="scope-note">Bundesliga kayıtları mevcut kaynak politikalarıyla gösterilir. Premier League ve Süper Lig dahil her ligde yalnız doğrulanmış ve API tarafından sağlanan kayıtlar gösterilir; eksik sezonlar başka liglerle doldurulmaz.</p>
+  </>
  </div>;
 }

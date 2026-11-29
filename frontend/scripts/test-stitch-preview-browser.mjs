@@ -148,6 +148,36 @@ try {
  await check('empty_prediction_cards_not_invented',`document.querySelectorAll('.stitch-prediction-card').length===0`);
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
  await check('reduced_motion',`matchMedia('(prefers-reduced-motion: reduce)').matches`);
+
+ // The actual routes, not merely the preview, must match the Stitch palette.
+ mode='fixture';
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
+ const actualPages = [
+  ['/', '.premium-dashboard'],
+  ['/matches', '.match-center'],
+  ['/predictions', '.stitch-view-predictions'],
+  ['/analysis', '.stitch-view-data-analysis'],
+  ['/archive', '.match-center'],
+  [`/matches/${uid}?source=history`, '.match-detail-stack'],
+ ];
+ for (const width of [390,1440]) {
+  await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<700});
+  await call('Emulation.setTouchEmulationEnabled',{enabled:width<700});
+  for(let i=0;i<actualPages.length;i++) {
+   const [path,selector]=actualPages[i];
+   await call('Page.navigate',{url:new URL(path,base).href});
+   await wait(`document.readyState==='complete' && !!document.querySelector('.shell.stitch-live')`);
+   await wait(`!!document.querySelector('${selector}')`);
+   await sleep(300);
+   await check(`live_palette_${width}_${i}`, `getComputedStyle(document.querySelector('.shell.stitch-live')).backgroundColor==='rgb(10, 14, 19)' && getComputedStyle(document.querySelector('.shell.stitch-live')).getPropertyValue('--premium-red').trim().toLowerCase()==='#4edea3'`);
+   await check(`live_actual_route_${width}_${i}`, `location.pathname!=='/stitch-preview' && document.querySelectorAll('main').length===1`);
+   await check(`live_no_overflow_${width}_${i}`, `document.documentElement.scrollWidth<=innerWidth`);
+   if(width===390) await check(`live_mobile_nav_${i}`, `document.querySelectorAll('.stitch-live-bottom-nav a').length===4 && getComputedStyle(document.querySelector('.stitch-live-bottom-nav')).display==='grid'`);
+   if(width===1440) await check(`live_desktop_sidebar_${i}`, `!!document.querySelector('.sidebar .nav-links') && getComputedStyle(document.querySelector('.stitch-live-bottom-nav')).display==='none'`);
+   await shot(`stitch-live-${width}-${i}.png`,true);
+  }
+ }
+
  assert.equal(errors.length,0,errors.join(','));
- console.log(`STITCH_BROWSER_PASS ${checks.length} checks; 12 screenshots`);
+ console.log(`STITCH_BROWSER_PASS ${checks.length} checks; 24 screenshots (12 preview + 12 live)`);
 } finally { if(socket) socket.close(); child.kill(); await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{}); }
