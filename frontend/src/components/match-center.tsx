@@ -32,7 +32,7 @@ export function MatchCenter({initialSource="all", lockHistory=false}:{initialSou
      <SourceBulletin statusMode={bulletinMode}/>
      <p className="navy-match-source-caution">Bu bölüm canlı yayın veya doğrulanmış oran akışı değildir. Durum ve saatler kaynak verisidir; geçmişte doğrulanmış sonuçları aşağıdaki SQL/R2 kayıtlarında ya da <Link href="/archive">Veri Arşivi'nde</Link> inceleyebilirsin.</p>
     </section>
-  </> : <p className="scope-note">Bu bölüm yalnız PostgreSQL ve doğrulanmış R2 arşivini gösterir. Güncel maçlar için <Link href="/matches">Maç Merkezi</Link> sayfasını kullan.</p>
+  </> : <p className="scope-note">Bu bölüm yalnız PostgreSQL ve doğrulanmış R2 arşivini gösterir. Güncel maçlar için <Link href="/matches">Maç Merkezi</Link> sayfasını kullan.</p>}
   <>
   {initialSource!=="history"&&<div className="navy-match-record-intro"><div><span className="navy-match-eyebrow">KAYITLI MAÇLAR</span><h2>PostgreSQL ve doğrulanmış arşiv</h2><p>Kaynak bülteninden farklı olarak yalnız sistemde kayıtlı maçları ve doğrulanmış sonuçları incelersin.</p></div><Link href="/archive">Tüm arşiv <span aria-hidden="true">↗</span></Link></div>}
   <form className="card filter-panel" onSubmit={event=>{event.preventDefault();apply(draft);}}>
