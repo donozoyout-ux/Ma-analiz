@@ -41,3 +41,6 @@ app.include_router(bundesliga_r2_archive_router, prefix="/api/v1")
 
 from app.api.es_en_r2_archive import router as es_en_r2_archive_router
 app.include_router(es_en_r2_archive_router, prefix="/api/v1")
+
+from app.api.tr_r2_archive import router as turkish_r2_archive_router
+app.include_router(turkish_r2_archive_router, prefix="/api/v1")
