@@ -1,5 +1,5 @@
 name: Render live Stitch design acceptance
-run-name: Stitch desktop/mobile QA ${{ github.sha }}
+run-name: Navy Match Center 27-screen QA ${{ github.sha }}
 
 on:
   push:
@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: stitch-preview-qa-${{ github.ref }}
+  group: navy-match-center-qa-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
