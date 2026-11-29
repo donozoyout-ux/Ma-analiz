@@ -1,3 +1,4 @@
+# Recheck index after fail-closed metadata regression assertion fix.
 name: TR R2 verified UI index 2025-26
 on:
   push:
