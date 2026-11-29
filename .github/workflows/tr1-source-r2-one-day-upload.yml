@@ -20,7 +20,7 @@ concurrency:
 jobs:
   first-day:
     name: Verify one Turkish source match and immutable R2 readback
-    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.event_name == 'push' && github.ref == 'refs/heads/codex/render-single-service'
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/codex/render-single-service'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
