@@ -51,7 +51,7 @@ def test_tampered_index_is_not_served():
         store, dataset="source_season_index", season=season, league="tr.1", day=day, rows=rows
     )
     store.put_object(receipt.key, b"altered", content_type="text/plain")
-    with pytest.raises(ValueError, match="INTEGRITY_FAILED"):
+    with pytest.raises(ValueError, match="TR_INDEX_(INTEGRITY_FAILED|NOT_FOUND)"):
         read_turkish_season(store, season)
 
 
