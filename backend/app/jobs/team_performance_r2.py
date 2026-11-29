@@ -13,13 +13,21 @@ from app.storage.r2 import ObjectStore, R2ObjectStore
 
 SUPPORTED_SEASONS = ["2024-2025", "2025-2026", "2026-2027", "2027-2028"]
 
+# League -> R2 archive reader callable with signature read_season(store, league, season).
+LEAGUE_READERS: dict[str, Callable] = {
+    "de.bl1": None,  # resolved lazily via _get_reader
+    "es.1": None,
+    "en.pl": None,
+    "tr.1": None,
+}
+
 
 class TeamPerformanceBlocked(ValueError):
     pass
 
 
 def validate_league(league: str) -> str:
-    if league not in ("de.bl1", "es.1", "en.pl"):
+    if league not in LEAGUE_READERS:
         raise TeamPerformanceBlocked(f"UNSUPPORTED_LEAGUE:{league}")
     return league
 
@@ -33,14 +41,20 @@ def validate_season(season: str) -> str:
 def _get_reader(league: str) -> Callable:
     """Look up the R2 archive reader for a league at call time.
 
+    All readers share the signature read_season(store, league, season).
     Using module attribute access (not import-time binding) so that
     monkeypatching in tests takes effect.
     """
     if league == "de.bl1":
         import app.api.bundesliga_r2_archive as api
-        return api.read_bundesliga_season
+        def _reader(store, league, season):
+            return api.read_bundesliga_season(store, season)
+        return _reader
     if league in ("es.1", "en.pl"):
         import app.api.es_en_r2_archive as api
+        return api.read_season
+    if league == "tr.1":
+        import app.api.tr_r2_archive as api
         return api.read_season
     raise TeamPerformanceBlocked(f"UNSUPPORTED_LEAGUE:{league}")
 
@@ -82,8 +96,8 @@ def compute_team_stats(team: str, *, league: str, season: str,
                        store: Optional[ObjectStore] = None) -> dict[str, Any]:
     """Read-only team performance from verified R2 archives.
 
-    Supports Bundesliga (de.bl1), Premier League (en.pl), La Liga (es.1).
-    Süper Lig (tr.1) returns empty stats as no R2 archive exists yet.
+    Supports Bundesliga (de.bl1), Premier League (en.pl), La Liga (es.1)
+    and Turkish Süper Lig (tr.1).
     Seasons: 2024-2025, 2025-2026, 2026-2027, 2027-2028.
 
     Never creates an SQL engine or writes. Only matches with source FT
@@ -91,18 +105,15 @@ def compute_team_stats(team: str, *, league: str, season: str,
     counted as completed.
 
     `store` is optional for testing; when omitted a live R2ObjectStore is used.
+
+    Returns empty stats (with a warning) when no source scores exist for the
+    team, rather than raising. Raises TeamPerformanceBlocked for invalid
+    input and lets R2 read errors propagate as ValueError so callers can
+    distinguish read errors from genuinely empty data.
     """
     if not isinstance(team, str) or not team.strip() or len(team) > 150:
         raise TeamPerformanceBlocked("INVALID_TEAM")
     team = team.strip()
-
-    # Süper Lig has no R2 archive yet — return empty stats with explanation.
-    if league == "tr.1":
-        return _empty_stats(
-            team, league, season,
-            "TR1_R2_ARCHIVE_NOT_AVAILABLE",
-        )
-
     validate_league(league)
     validate_season(season)
 
@@ -113,11 +124,13 @@ def compute_team_stats(team: str, *, league: str, season: str,
         if store.bucket != "sdfgdsgdg":
             raise ValueError("UNEXPECTED_R2_BUCKET")
         reader = _get_reader(league)
-        rows = reader(store, season)
-    except ValueError as exc:
-        return _empty_stats(team, league, season, f"R2_ARCHIVE_UNAVAILABLE:{exc}")
-    except Exception:
-        return _empty_stats(team, league, season, "R2_READ_ERROR")
+        rows = reader(store, league, season)
+    except ValueError:
+        # R2 read error (missing objects, checksum mismatch, etc.) — let it
+        # propagate so callers can distinguish from empty data.
+        raise
+    except Exception as exc:
+        raise ValueError(f"R2_READ_ERROR:{exc}") from exc
 
     team_lower = team.casefold()
     eligible = []
