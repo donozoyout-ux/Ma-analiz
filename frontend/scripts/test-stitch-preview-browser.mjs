@@ -169,7 +169,7 @@ try {
    await wait(`document.readyState==='complete' && !!document.querySelector('.shell.stitch-live')`);
    await wait(`!!document.querySelector('${selector}')`);
    await sleep(300);
-   await check(`live_palette_${width}_${i}`, `getComputedStyle(document.querySelector('.shell.stitch-live')).backgroundColor==='rgb(10, 14, 19)' && getComputedStyle(document.querySelector('.shell.stitch-live')).getPropertyValue('--premium-red').trim()==='#4EDEA3'`);
+   await check(`live_palette_${width}_${i}`, `getComputedStyle(document.querySelector('.shell.stitch-live')).backgroundColor==='rgb(10, 14, 19)' && getComputedStyle(document.querySelector('.shell.stitch-live')).getPropertyValue('--premium-red').trim().toLowerCase()==='#4edea3'`);
    await check(`live_actual_route_${width}_${i}`, `location.pathname!=='/stitch-preview' && document.querySelectorAll('main').length===1`);
    await check(`live_no_overflow_${width}_${i}`, `document.documentElement.scrollWidth<=innerWidth`);
    if(width===390) await check(`live_mobile_nav_${i}`, `document.querySelectorAll('.stitch-live-bottom-nav a').length===4 && getComputedStyle(document.querySelector('.stitch-live-bottom-nav')).display==='grid'`);
