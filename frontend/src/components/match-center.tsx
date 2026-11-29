@@ -1,30 +1,40 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarDays, Goal, LayoutGrid, List, RefreshCw, Search } from "lucide-react";
+import { CalendarDays, CalendarClock, CheckCircle2, Goal, LayoutGrid, List, Radio, RefreshCw, Search, ShieldCheck } from "lucide-react";
 import { type Match, type MatchFilters, formatMatchTime, matchHref, matchQuery, statusLabel, verifiedScoreText } from "@/lib/matches";
 import { useMatchRead } from "@/lib/use-match-read";
 import { MatchCard } from "./match-card";
-import { SourceBulletin } from "./source-bulletin";
+import { SourceBulletin, type SourceBulletinMode } from "./source-bulletin";
 
 type Page = {items:Match[]; next_cursor:string|null; as_of:string; history_status:string; warnings:string[];
  scope:{scanned:number; limit:number; start_utc:string; end_utc:string}};
+const bulletinModes=[{id:"live",label:"Canlı",Icon:Radio},{id:"scheduled",label:"Yaklaşan",Icon:CalendarClock},{id:"finished",label:"Tamamlanan",Icon:CheckCircle2}] as const;
 export function MatchCenter({initialSource="all", lockHistory=false}:{initialSource?:MatchFilters["source"]; lockHistory?:boolean}) {
  const defaults:MatchFilters = {day:"",league:"",team:"",status:"",source:initialSource};
  const [filters,setFilters] = useState(defaults), [draft,setDraft] = useState(defaults);
  const [cursors,setCursors] = useState<(string|undefined)[]>([undefined]);
  const [page,setPage] = useState(0), [cards,setCards] = useState(true);
+ const [bulletinMode,setBulletinMode] = useState<SourceBulletinMode>("scheduled");
  const {data,error,refresh} = useMatchRead<Page>(matchQuery(filters,cursors[page]));
  const rows = data && Array.isArray(data.items) ? data.items : null;
  const swapKey = `${cards ? "cards" : "table"}-${page}-${filters.day}-${filters.league}-${filters.team}-${filters.status}-${filters.source}-${error ? "error" : rows ? rows.length : "loading"}`;
  const apply = (next:MatchFilters) => {setFilters(next);setDraft(next);setCursors([undefined]);setPage(0);};
  const reload = () => {setCursors([undefined]);setPage(0);refresh();};
- return <div className="explorer-stack match-center">
+ return <div className={"explorer-stack match-center"+(initialSource!=="history"?" navy-match-center":"")}>
   {initialSource !== "history" ? <>
-    <SourceBulletin />
-    <p className="scope-note">Kaynakta bugün, canlı ve yaklaşan karşılaşmalar üstte gösterilir. Önceki sonuçlar ve doğrulanmış SQL/R2 kayıtları için <Link href="/archive">geçmiş maç arşivine git</Link>. Oranlar ve istatistikler yalnız doğrulanmış kaynaklardan gösterilir.</p>
-  </> : <p className="scope-note">Bu bölüm yalnız PostgreSQL ve doğrulanmış R2 arşivini gösterir. Güncel maçlar için <Link href="/matches">Maç Merkezi</Link> sayfasını kullan.</p>}
+    <section className="navy-match-source-area" aria-label="Kaynak bülteni">
+     <div className="navy-match-section-intro"><div><span className="navy-match-eyebrow">MAÇLARI KEŞFET</span><h2>Maç akışı</h2><p>Turnuvayı, takımı ve tarihi seç; API tarafından bildirilen kaynak durumunu incele.</p></div><span className="navy-match-source-pill"><ShieldCheck size={15} aria-hidden="true"/> Kaynak bülteni · gecikmeli olabilir</span></div>
+     <div className="navy-match-tabs" role="group" aria-label="Maç durumu sekmeleri">
+      {bulletinModes.map(({id,label,Icon})=><button key={id} type="button" aria-pressed={bulletinMode===id}
+       className={"navy-match-tab"+(bulletinMode===id?" is-active":"")} onClick={()=>setBulletinMode(id)}><Icon size={17} aria-hidden="true"/>{label}</button>)}
+     </div>
+     <SourceBulletin statusMode={bulletinMode}/>
+     <p className="navy-match-source-caution">Bu bölüm canlı yayın veya doğrulanmış oran akışı değildir. Durum ve saatler kaynak verisidir; geçmişte doğrulanmış sonuçları aşağıdaki SQL/R2 kayıtlarında ya da <Link href="/archive">Veri Arşivi'nde</Link> inceleyebilirsin.</p>
+    </section>
+  </> : <p className="scope-note">Bu bölüm yalnız PostgreSQL ve doğrulanmış R2 arşivini gösterir. Güncel maçlar için <Link href="/matches">Maç Merkezi</Link> sayfasını kullan.</p>
   <>
+  {initialSource!=="history"&&<div className="navy-match-record-intro"><div><span className="navy-match-eyebrow">KAYITLI MAÇLAR</span><h2>PostgreSQL ve doğrulanmış arşiv</h2><p>Kaynak bülteninden farklı olarak yalnız sistemde kayıtlı maçları ve doğrulanmış sonuçları incelersin.</p></div><Link href="/archive">Tüm arşiv <span aria-hidden="true">↗</span></Link></div>}
   <form className="card filter-panel" onSubmit={event=>{event.preventDefault();apply(draft);}}>
    <div className="filter-heading"><span><Search size={17}/> Maçları bul</span><button className="quiet-button" type="button" onClick={()=>apply(defaults)}>Sıfırla</button></div>
    <div className="filter-grid center-filter-grid">
