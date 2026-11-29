@@ -41,7 +41,7 @@ try {
    message.error ? entry.reject(Error(`BROWSER_COMMAND_FAILED:${message.error.message}`)) : entry.resolve(message.result);
   }
   if(message.method==='Runtime.exceptionThrown') errors.push('UNHANDLED_BROWSER_EXCEPTION');
-  if(message.method==='Fetch.requestPaused') void intercept(message.params).catch(()=>errors.push('INTERCEPTION_FAILED'));
+  if(message.method==='Fetch.requestPaused') void intercept(message.params).catch(err=>{ const detail=String(err); if (/Invalid InterceptionId|No resource with given identifier|Invalid requestId|Request with given id does not exist/i.test(detail)) return; errors.push('INTERCEPTION_FAILED:'+detail); });
  });
  async function intercept({requestId,request}) {
   const url=new URL(request.url);
