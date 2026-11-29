@@ -1,0 +1,118 @@
+name: TR 2024-25 immutable source season R2
+run-name: TR CC0 2024-25 139-day guarded source archive ${{ github.sha }}
+on:
+  push:
+    branches: [codex/render-single-service]
+    paths:
+      - '.github/workflows/tr1-source-r2-season-complete.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tr1-source-r2-2024-25-season-full
+  cancel-in-progress: false
+
+jobs:
+  backfill:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/codex/render-single-service'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      HISTORICAL_COLLECT_ODDS: 'false'
+      AUTO_RETENTION_DELETE_ENABLED: 'false'
+      OPERATIONAL_DELETE_ENABLED: 'false'
+    steps:
+      - name: Checkout pinned code revision
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run Turkish source immutable archive regressions
+        run: python -m pytest -q tests/test_openfootball_tr_season_r2_backfill.py tests/test_openfootball_tr_r2_backfill.py
+      - name: Dry-run and verify the fixed 342-match source season
+        run: |
+          set -euo pipefail
+          python -m app.jobs.openfootball_tr_season_r2_backfill --dry-run --start-index 0 --batch-size 7 --league tr.1 --season 2024-2025 | tee ../tr1-full-season-plan.json
+      - name: Check GitHub R2 credentials
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          if [ -z "$R2_ENDPOINT" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$R2_BUCKET" ]; then
+            echo '{"status":"BLOCKED","error_code":"GITHUB_R2_CREDENTIALS_NOT_CONFIGURED"}' | tee ../tr1-full-season-summary.json
+            exit 1
+          fi
+          echo 'R2_CREDENTIALS_PRESENT'
+      - name: Archive all days sequentially in guarded batches of at most seven
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_REGION: auto
+        run: |
+          set -euo pipefail
+          mkdir -p ../tr1-full-season-receipts
+          for start in $(seq 0 7 138); do
+            echo "TR1_SOURCE_BATCH_START_INDEX=$start"
+            python -m app.jobs.openfootball_tr_season_r2_backfill --live --approval TR1_2024_25_SOURCE_ONLY_BATCH_V1 --start-index "$start" --batch-size 7 --league tr.1 --season 2024-2025 > "../tr1-full-season-receipts/batch-$start.json"
+            python -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="SOURCE_ARCHIVE_VERIFIED" and r["sha256_status"]=="VERIFIED_READBACK" and r["live_upload"]=="SOURCE_ONLY_VERIFIED"; print("VERIFIED_BATCH",r["start_index"],r["matches_found"],r["source_scores_found"],len(r["verified_r2_keys"]))' "../tr1-full-season-receipts/batch-$start.json"
+          done
+      - name: Validate complete season receipt totals, fingerprints and keys
+        run: |
+          python - <<'PY'
+          import glob, json
+          files = sorted(glob.glob("../tr1-full-season-receipts/batch-*.json"))
+          assert len(files) == 20, "TR_EXPECTED_TWENTY_BATCH_RECEIPTS"
+          reports = [json.load(open(p)) for p in files]
+          days = [day for r in reports for day in r["selected_days"]]
+          keys = [k for r in reports for k in r["verified_r2_keys"]]
+          matches = sum(r["matches_found"] for r in reports)
+          scores = sum(r["source_scores_found"] for r in reports)
+          assert len(days) == len(set(days)) == 139, "TR_SEASON_DAY_COVERAGE"
+          assert (matches, scores) == (342, 338), "TR_SEASON_ROW_TOTALS"
+          assert sum(k["rows"] for k in keys if k["key"].startswith("source_matches/")) == 342
+          assert sum(k["rows"] for k in keys if k["key"].startswith("source_results/")) == 338
+          assert all(r["status"] == "SOURCE_ARCHIVE_VERIFIED" and r["sha256_status"] == "VERIFIED_READBACK" for r in reports)
+          assert all(r["canonical_matches_written"] == r["canonical_results_written"] == 0 for r in reports)
+          assert all(r["utc_kickoff_verified"] == r["independent_finals_verified"] == 0 for r in reports)
+          assert len({k["key"] for k in keys}) == len(keys), "TR_DUPLICATE_PARTITIONS"
+          assert all(k["sha256"] and len(k["sha256"]) == 64 and k["rows"] > 0 for k in keys)
+          assert all("/season=2024-2025/league=tr.1/" in k["key"] for k in keys)
+          summary = {
+              "status": "SOURCE_SEASON_ARCHIVE_VERIFIED", "sha256_status": "VERIFIED_READBACK",
+              "league": "tr.1", "season": "2024-2025",
+              "source_match_days": len(days), "source_matches_archived": matches,
+              "source_score_rows_archived": scores, "verified_r2_objects": len(keys),
+              "r2_files_written": sum(r["r2_files_written"] for r in reports),
+              "r2_files_reused": sum(r["r2_files_reused"] for r in reports),
+              "canonical_matches_written": 0, "canonical_results_written": 0,
+              "independent_finals_verified": 0, "utc_kickoff_verified": 0
+          }
+          with open("../tr1-full-season-summary.json", "w") as f:
+              json.dump(summary, f, sort_keys=True, indent=2)
+          print(json.dumps(summary, sort_keys=True))
+          PY
+      - name: Preserve actual per-batch R2 receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tr1-full-season-receipts-${{ github.sha }}
+          path: |
+            tr1-full-season-plan.json
+            tr1-full-season-receipts/
+            tr1-full-season-summary.json
+          if-no-files-found: warn
+          retention-days: 14
