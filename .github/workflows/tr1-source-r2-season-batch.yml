@@ -1,3 +1,4 @@
+# Reverify the seven-day batch after verified-receipt native runtime exit fix.
 name: TR 2024-25 source-only R2 season batch 0
 run-name: TR seven-day immutable archive verification ${{ github.sha }}
 on:
