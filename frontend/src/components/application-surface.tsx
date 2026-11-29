@@ -10,5 +10,5 @@ export function ApplicationSurface({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (root.current) return attachDashboardTilt(root.current, window);
   }, [pathname]);
-  return <div ref={root} className="shell">{children}</div>;
+  return <div ref={root} className={pathname.startsWith("/stitch-preview") ? "shell" : "shell stitch-live"}>{children}</div>;
 }
