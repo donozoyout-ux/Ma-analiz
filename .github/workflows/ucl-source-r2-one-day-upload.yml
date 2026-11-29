@@ -3,7 +3,7 @@ run-name: UCL 2024-09-17 source-only archive ${{ github.sha }}
 
 on:
   push:
-    branches: [feature/r2-historical-backfill-2024]
+    branches: [codex/render-single-service]
     paths:
       - '.github/workflows/ucl-source-r2-one-day-upload.yml'
   workflow_dispatch:
@@ -19,7 +19,7 @@ concurrency:
 jobs:
   single-day:
     name: Test then write only six source-evidence matches to R2
-    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.event_name == 'push'
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.event_name == 'push' && github.ref == 'refs/heads/codex/render-single-service'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
