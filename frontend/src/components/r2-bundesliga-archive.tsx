@@ -32,6 +32,7 @@ const LEAGUES = [
   { id: "de.bl1", name: "Bundesliga" },
   { id: "es.1", name: "La Liga" },
   { id: "en.pl", name: "Premier League" },
+  { id: "tr.1", name: "Türkiye Süper Lig" },
 ];
 
 export function R2BundesligaArchive() {
@@ -49,8 +50,8 @@ export function R2BundesligaArchive() {
     setError(false);
     setReport(null);
     const params = new URLSearchParams({ season, team, page: String(page), page_size: "25" });
-    if (league !== "de.bl1") params.set("league", league);
-    const path = league === "de.bl1" ? "/api/v1/archive/r2/bundesliga" : "/api/v1/archive/r2/es-en";
+    if (league === "es.1" || league === "en.pl") params.set("league", league);
+    const path = league === "tr.1" ? "/api/v1/archive/r2/turkey" : league === "de.bl1" ? "/api/v1/archive/r2/bundesliga" : "/api/v1/archive/r2/es-en";
     fetch(`${path}?${params}`, {
       cache: "no-store", signal: controller.signal,
     })
@@ -71,7 +72,7 @@ export function R2BundesligaArchive() {
   }, [league, season, team, page]);
 
   const total = report?.total ?? 0;
-  return <section className="card match-list-panel" aria-label="Üç büyük lig R2 maç arşivi">
+  return <section className="card match-list-panel" aria-label="Dört lig R2 maç arşivi">
     <div className="list-toolbar">
       <div>
         <strong>{LEAGUES.find(item => item.id === league)?.name} · Doğrulanmış R2 arşivi</strong>
@@ -81,14 +82,14 @@ export function R2BundesligaArchive() {
     </div>
     <div className="filter-grid center-filter-grid">
       <label><span>Lig</span><select aria-label="Arşiv ligi" value={league}
-        onChange={event => { setLeague(event.target.value); setPage(1); }}>
+        onChange={event => { const next = event.target.value; setLeague(next); if (next === "tr.1" && season === "2026-2027") setSeason("2024-2025"); setPage(1); }}>
         {LEAGUES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
       <label>
         <span>Sezon</span>
         <select aria-label="Arşiv sezonu" value={season}
           onChange={event => { setSeason(event.target.value); setPage(1); }}>
-          {SEASONS.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+          {SEASONS.filter(item => league !== "tr.1" || item.id !== "2026-2027").map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
         </select>
       </label>
       <label>
@@ -119,6 +120,6 @@ export function R2BundesligaArchive() {
       <button type="button" className="quiet-button" disabled={page * 25 >= total}
         onClick={() => setPage(current => current + 1)}>Sonraki</button>
     </div>}
-    <p className="scope-note">Kaynak: OpenFootball · CC0. Skorlar kaynak tarafından bildirildi; bağımsız doğrulama yapılmadı. Oran verisi yoktur. R2 salt okunur; PostgreSQL kullanılmaz.</p>
+    <p className="scope-note">Kaynak: OpenFootball · CC0. Skorlar kaynak tarafından bildirildi; bağımsız doğrulama yapılmadı. Süper Lig 2025–26 kaynağında 306 fikstürden yalnızca 90 kaynak skoru vardır. Oran verisi yoktur. R2 salt okunur; PostgreSQL kullanılmaz.</p>
   </section>;
 }
