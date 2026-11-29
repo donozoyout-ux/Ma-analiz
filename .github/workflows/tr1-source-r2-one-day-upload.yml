@@ -1,5 +1,5 @@
 name: TR Super Lig one-day source-only R2 upload
-run-name: TR 2024-08-09 source-only archive ${{ github.sha }}
+run-name: TR source-only first-day verified upload ${{ github.sha }}
 
 on:
   push:
