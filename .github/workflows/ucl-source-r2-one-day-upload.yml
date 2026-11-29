@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: ucl-source-2024-09-17-r2-one-day
@@ -70,6 +71,28 @@ jobs:
         run: |
           set -o pipefail
           python -m app.jobs.openfootball_uefa_r2_backfill --live --date 2024-09-17 --league uefa.cl --season 2024-2025 --approval ARCHIVE_ONE_DAY_UCL_SOURCE_EVIDENCE_ONLY | tee ../ucl-one-day-live-report.json
+      - name: Publish safe upload result to PR 84
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f ../ucl-one-day-live-report.json ]; then
+            report="$(cat ../ucl-one-day-live-report.json)"
+          else
+            report='{"status":"INCOMPLETE","live_upload":"NOT_VERIFIED"}'
+          fi
+          run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          gh api -X POST "repos/${{ github.repository }}/issues/84/comments" -f body="UCL 2024-09-17 R2 source-only attempt — automated execution report
+
+          Run: $run_url
+
+          Results (no credentials):
+
+          \`\`\`json
+          $report
+          \`\`\`
+
+          Source-only integrity verification is not independent sporting finality."
       - name: Save read-back report
         if: always()
         uses: actions/upload-artifact@v4
