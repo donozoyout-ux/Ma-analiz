@@ -12,7 +12,7 @@ const output = resolve(process.argv[3] || 'reports/premium-white-3d');
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const profile = await mkdtemp(join(tmpdir(),'ma-premium-'));
 await mkdir(output,{recursive:true});
-const child = spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,stdio:'ignore'});
+const child = spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check','--no-sandbox','--disable-dev-shm-usage','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,stdio:'ignore'});
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
 let socket, mode='empty', apiReads=0;
 const checks=[], errors=[];
@@ -24,7 +24,7 @@ const matches = [
 ];
 try {
  let port;
- for(let n=0;n<100;n++){try{port=Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break;}catch{await sleep(100);}}
+ for(let n=0;n<300;n++){try{port=Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break;}catch{await sleep(100);}}
  assert.ok(port,'HEADLESS_BROWSER_NOT_READY');
  const tabs=await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
  socket=new WebSocket(tabs.find(tab=>tab.type==='page').webSocketDebuggerUrl);
@@ -138,9 +138,11 @@ try {
  await wait(`!!document.querySelector('.stitch-preview-nav')`); await evaluate(`document.querySelector('.stitch-preview-nav button:nth-child(4)').click()`);
  await wait(`document.body.innerText.includes('Takım istatistikleri okunamadı')`); checks.push('invalid_stats_rejected');
  mode='error'; await call('Page.navigate',{url:new URL('/stitch-preview',base).href});
+ await wait(`!!document.querySelector('.stitch-preview-nav button:nth-child(2)')`); await evaluate(`document.querySelector('.stitch-preview-nav button:nth-child(2)').click()`);
  await wait(`document.body.innerText.includes('Veri kaynağına bağlanılamadı')`);
  await check('error_no_fabricated_data',`!document.querySelector('.football-match-card')`);
  mode='empty';await call('Page.navigate',{url:new URL('/stitch-preview',base).href});
+ await wait(`!!document.querySelector('.stitch-preview-nav button:nth-child(2)')`); await evaluate(`document.querySelector('.stitch-preview-nav button:nth-child(2)').click()`);
  await wait(`document.body.innerText.includes('Seçilen filtrelerde maç bulunamadı')`);
  await check('empty_no_fabricated_data',`!document.querySelector('.football-match-card')`);
  await evaluate(`document.querySelector('.stitch-preview-nav button:nth-child(3)').click()`);
@@ -174,6 +176,23 @@ try {
    await check(`live_no_overflow_${width}_${i}`, `document.documentElement.scrollWidth<=innerWidth`);
    if(width===390) await check(`live_mobile_nav_${i}`, `document.querySelectorAll('.stitch-live-bottom-nav a').length===4 && getComputedStyle(document.querySelector('.stitch-live-bottom-nav')).display==='grid'`);
    if(width===1440) await check(`live_desktop_sidebar_${i}`, `!!document.querySelector('.sidebar .nav-links') && getComputedStyle(document.querySelector('.stitch-live-bottom-nav')).display==='none'`);
+   if(i===0) {
+    await wait("document.querySelectorAll('.stitch-home-kpi').length===4");
+    await check('reference_four_kpis_'+width,"document.querySelectorAll('.stitch-home-kpi').length===4 && document.querySelector('.stitch-home-kpis').getBoundingClientRect().top<document.querySelector('.stitch-home-feed').getBoundingClientRect().top");
+    await check('reference_three_tabs_'+width,"document.querySelectorAll('.stitch-home-tabs [role=tab]').length===3 && document.querySelector('#stitch-home-tab-predictions').getAttribute('aria-selected')==='true' && document.querySelector('#stitch-home-panel-fixtures').hidden");
+    await check('reference_three_summary_metrics_'+width,"document.querySelectorAll('.stitch-home-summary > div').length===3");
+    await check('reference_kpi_columns_'+width,"getComputedStyle(document.querySelector('.stitch-home-kpis')).gridTemplateColumns.split(' ').length==="+(width===390?2:4));
+    if(width===1440) await check('reference_desktop_full_width',"document.querySelector('.stitch-home').getBoundingClientRect().width>=900");
+    await wait("!!document.querySelector('.stitch-home-prediction-card')");
+    await check('reference_real_api_prediction_'+width,"document.querySelector('.stitch-home-prediction-card').textContent.includes('SENTETİK Ev Takımı') && document.querySelector('.stitch-home-prediction-card').textContent.includes('DOĞRULANMAMIŞ') && document.querySelector('.stitch-home-prediction-card').textContent.includes('—')");
+    await evaluate("document.querySelector('#stitch-home-tab-fixtures').click()");
+    await wait("!!document.querySelector('#stitch-home-panel-fixtures .source-fixtures-table tbody tr')");
+    await check('reference_fixture_tab_'+width,"document.querySelector('#stitch-home-tab-fixtures').getAttribute('aria-selected')==='true'");
+    await evaluate("document.querySelector('#stitch-home-tab-results').click()");
+    await check('reference_results_no_fabrication_'+width,"document.querySelector('#stitch-home-panel-results').textContent.toLocaleLowerCase('tr-TR').includes('doğrulanmış') && document.querySelector('#stitch-home-panel-predictions').hidden");
+    await evaluate("document.querySelector('#stitch-home-tab-predictions').click()");
+    await check('reference_prediction_tab_restored_'+width,"!document.querySelector('#stitch-home-panel-predictions').hidden");
+   }
    await shot(`stitch-live-${width}-${i}.png`,true);
   }
  }
