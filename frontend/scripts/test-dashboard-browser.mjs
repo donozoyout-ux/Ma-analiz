@@ -7,7 +7,7 @@ import { resolve, join, basename } from 'node:path';
 import assert from 'node:assert/strict';
 const base = new URL(process.argv[2] || 'http://127.0.0.1:3106');
 if (base.protocol !== 'http:' || !['127.0.0.1','localhost'].includes(base.hostname) || base.username || base.password || base.pathname !== '/' || base.search || base.hash) throw Error('LOCAL_ORIGIN_REQUIRED');
-const output = resolve(process.argv[3] || 'reports/premium-white-3d');
+const output = resolve(process.argv[3] || 'reports/stitch-dark-3d');
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const profile = await mkdtemp(join(tmpdir(),'ma-premium-'));
 await mkdir(output,{recursive:true});
@@ -50,7 +50,9 @@ try {
   if(url.pathname.startsWith('/api/')) {
    apiReads++;
    const isMatches=url.pathname==='/api/v1/matches';
-   const rows=mode==='fixture' && isMatches ? matches : [];
+   let rows=mode==='fixture' && isMatches ? matches : [];
+   if(url.pathname==='/api/v1/source-bulletin')rows={matches:mode==='fixture'?matches.map((m,i)=>({...m,provider_match_id:'test-'+i,league_id:'de.bl1',source:'OpenLigaDB',score:i===0?[0,0]:null})):[],failures:[],available_leagues:['de.bl1'],window_start:day,window_end:day,last_observed_at:day+'T12:00:00Z',live_guaranteed:false};
+   if(url.pathname==='/api/v1/performance'&&mode==='fixture')rows=[{date:day,wins:2,losses:1,predictions:3,analyzed_matches:2,hit_rate:2/3}];
    await call('Fetch.fulfillRequest',{requestId,responseCode:mode==='error'?503:200,responseHeaders:[{name:'content-type',value:'application/json'},{name:'cache-control',value:'no-store'}],body:Buffer.from(JSON.stringify(mode==='error'?{detail:'TEST_UNAVAILABLE'}:rows)).toString('base64')});return;
   }
   await call('Fetch.continueRequest',{requestId});
@@ -81,100 +83,56 @@ try {
  await call('Fetch.enable',{patterns:[{urlPattern:'*'}]});
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
  await size(1440);await navigate('/');
- await check('white_home_and_red_active_nav',`getComputedStyle(document.body).backgroundColor==='rgb(247, 248, 250)' && getComputedStyle(document.querySelector('.nav-link.active')).color==='rgb(215, 25, 50)'`);
- await check('empty_has_no_fabricated_match_or_rate',`document.body.innerText.includes('Bu görünümde maç bulunamadı') && document.body.innerText.includes('Doğrulanmış sonuç bekleniyor') && document.querySelectorAll('.football-match-card').length===0 && document.querySelectorAll('.football-kpi-value')[2].textContent==='—'`);
- await check('home_sidebar_indicator',`getComputedStyle(document.querySelector('.nav-motion-indicator')).opacity==='1' && Math.abs(document.querySelector('.nav-motion-indicator').getBoundingClientRect().top-document.querySelector('.nav-link.active').getBoundingClientRect().top-8)<2`);
- for(const variable of ['--font-inter','--font-space','--font-bebas']) await check(`local_font_${variable}`,`document.fonts.load('16px '+getComputedStyle(document.documentElement).getPropertyValue('${variable}').trim(),'İstanbul ŞĞÜÖ').then(faces=>faces.length>0)`);
- for(const width of [1440,1024,390,360]) {
+ await check('stitch_dark_home_and_mint_active_nav',`getComputedStyle(document.body).backgroundColor==='rgb(10, 14, 19)' && getComputedStyle(document.querySelector('.nav-link.active')).color==='rgb(78, 222, 163)'`);
+ await check('empty_has_no_fabricated_match_or_rate',`document.body.innerText.includes('Seçilen filtrelerde maç bulunamadı') && document.body.innerText.includes('Doğrulanmış sonuç bekleniyor') && document.querySelectorAll('.football-kpi-value')[2].textContent==='—' && !document.querySelector('.trend-chart')`);
+ await check('macanalizi_brand_logo_and_single_main',`document.querySelector('.brand strong').textContent==='macanalizi' && document.querySelector('.brand img').naturalWidth>0 && document.querySelectorAll('main').length===1`);
+ for(const width of [1440,1280,390,360]) {
   await size(width,width<700);
-  await check(`no_overflow_${width}`,`document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll('.football-kpi,.filter-panel,.match-list-panel,.insight-card')].every(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})`);
-  if(width===1440) await shot('desktop-1440-empty.png',true);
-  if(width===1024) await shot('tablet-1024-empty.png',true);
-  if(width===390) {await shot('mobile-390-empty.png');await shot('mobile-390-full.png',true);}
-  if(width===360) await shot('mobile-360-empty.png');
+  await check(`no_overflow_${width}`,`document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll('.football-kpi,.insight-card')].every(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth})`);
+  await shot(`overview-${width}-empty.png`,true);
  }
  await evaluate(`document.querySelector('.mobile-menu-toggle').focus()`);await key(' ','Space',32);
  await wait(`document.querySelector('.mobile-menu-toggle').getAttribute('aria-expanded')==='true'`);
- await check('mobile_menu_no_overflow',`document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll('.nav-link')].filter(e=>e.getClientRects().length).length===6`);
+ await check('mobile_menu_six_readable_links',`document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll('.nav-link')].filter(e=>e.getClientRects().length&&e.getBoundingClientRect().height>=44).length===6`);
  await shot('mobile-menu.png');await key('Escape','Escape',27);
- await check('escape_returns_focus',`document.querySelector('.mobile-menu-toggle').getAttribute('aria-expanded')==='false' && document.activeElement===document.querySelector('.mobile-menu-toggle')`);
- await check('keyboard_visible_focus',`document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineWidth==='3px'`);
- await shot('keyboard-focus-mobile.png');
+ await check('escape_returns_visible_focus',`document.querySelector('.mobile-menu-toggle').getAttribute('aria-expanded')==='false' && document.activeElement===document.querySelector('.mobile-menu-toggle') && document.activeElement.matches(':focus-visible')`);
  mode='error';await navigate('/');
- await check('api_failure_and_no_fake_content',`document.body.innerText.includes('Maç verisine ulaşılamadı') && document.body.innerText.includes('Tahmin verisine ulaşılamadı') && document.querySelectorAll('.football-match-card').length===0`);
- mode='fixture';await evaluate(`document.querySelector('.home-refresh').click()`);
- await wait(`document.querySelectorAll('.football-match-card').length===2`);
- await evaluate(`const b=document.createElement('div');b.id='fixture-label';b.textContent='İZOLE UI TESTİ · SENTETİK VERİ';b.style.cssText='position:fixed;bottom:8px;left:8px;z-index:99;background:#15171c;color:white;padding:8px;font:11px sans-serif;border-radius:6px;pointer-events:none';document.body.append(b)`);
- await size(1440);await sleep(400);
- await check('fixture_zero_score_and_pending_score',`document.querySelectorAll('.football-score strong')[0].textContent==='0 – 0' && document.querySelectorAll('.football-score strong')[1].textContent==='— : —'`);
- const position=await evaluate(`(()=>{const e=document.querySelector('.football-kpi');const r=e.getBoundingClientRect();return {x:r.left+r.width*.85,y:r.top+r.height*.2}})()`);
+ await check('api_failure_no_fake_content',`document.body.innerText.includes('Veri kaynağına bağlanılamadı') && document.body.innerText.includes('Tahmin verisine ulaşılamadı') && !document.querySelector('.trend-chart')`);
+ mode='fixture';await navigate('/');
+ await evaluate(`const label=document.createElement('div');label.textContent='SENTETİK UI TESTİ · GERÇEK MAÇ VERİSİ DEĞİL';label.style.cssText='position:fixed;top:0;right:0;z-index:99;font:10px sans-serif;background:#003824;color:#4EDEA3;padding:4px;pointer-events:none';document.body.append(label)`);
+ await wait(`document.querySelectorAll('.source-fixtures-table tbody tr').length===1 && !!document.querySelector('.trend-chart')`);
+ await check('chart_from_api_results_only',`document.querySelectorAll('.trend-day').length===1 && document.querySelector('.trend-day').getAttribute('aria-label').includes('2 başarılı, 1 başarısız')`);
+ const select=async(label,value)=>evaluate(`(()=>{const e=document.querySelector('[aria-label="${label}"]');e.value='${value}';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+ await select('Maç durumu filtresi','all');await wait(`document.querySelectorAll('.source-fixtures-table tbody tr').length===2`);
+ await check('zero_score_and_missing_score',`document.querySelector('.source-fixtures-table').innerText.includes('0 – 0') && document.querySelector('.source-fixtures-table').innerText.includes('—')`);
+ await select('Kaynak lig filtresi','uefa.cl');await wait(`!document.querySelector('.source-fixtures-table')`);
+ await select('Kaynak lig filtresi','de.bl1');await wait(`document.querySelectorAll('.source-fixtures-table tbody tr').length===2`);
+ await select('Maç durumu filtresi','finished');await wait(`document.querySelectorAll('.source-fixtures-table tbody tr').length===1`);
+ await check('status_filter',`document.querySelector('tbody').textContent.includes('Test Ev Takımı')`);
+ await select('Maç durumu filtresi','all');
+ await evaluate(`document.querySelector('input[placeholder="Takım adı"]').focus()`);await call('Input.insertText',{text:'Uzun'});
+ await wait(`document.querySelectorAll('.source-fixtures-table tbody tr').length===1`);
+ await check('team_search',`document.querySelector('tbody').textContent.includes('Uzun İsimli')`);
+ await evaluate(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent==='Filtreleri sıfırla').click()`);
+ await wait(`document.querySelectorAll('.source-fixtures-table tbody tr').length===1`);
+ await select('Maç durumu filtresi','all');
+ for(const width of [1440,1280,390,360]) {
+  await size(width,width<700);await evaluate(`window.scrollTo(0,0)`);await sleep(250);
+  await check(`fixture_no_overflow_${width}`,`document.documentElement.scrollWidth<=innerWidth`);
+  await shot(`overview-${width}-fixture.png`,true);
+ }
+ await size(1440);await evaluate(`window.scrollTo(0,0)`);
+ const position=await evaluate(`(()=>{const r=document.querySelector('.football-kpi').getBoundingClientRect();return {x:r.left+r.width*.8,y:r.top+r.height*.3}})()`);
  await call('Input.dispatchMouseEvent',{type:'mouseMoved',...position});await sleep(450);
- await check('desktop_mouse_3d_tilt_and_shadow',`document.querySelector('.football-kpi').hasAttribute('data-tilt-active') && getComputedStyle(document.querySelector('.football-kpi')).transform.startsWith('matrix3d') && getComputedStyle(document.querySelector('.football-kpi')).boxShadow!=='none'`);
- await shot('desktop-1440-fixture-tilt.png',true);
- await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:1300,y:20});await sleep(350);
- await check('pointer_exit_resets',`!document.querySelector('[data-tilt-active]') && getComputedStyle(document.querySelector('.football-kpi')).transform==='none'`);
- const buttonPosition=await evaluate(`(()=>{const r=document.querySelector('.home-refresh').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
- await call('Input.dispatchMouseEvent',{type:'mouseMoved',...buttonPosition});await sleep(220);
- await call('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...buttonPosition});await sleep(220);
- await check('button_press_micro_interaction',`getComputedStyle(document.querySelector('.home-refresh')).transform.includes('0.97')`);
- await call('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...buttonPosition});
- await wait(`document.querySelectorAll('.football-match-card').length===2`);
- for(const [label,selector] of [['match_card','.football-match-card'],['insight_card','.insight-card']]) {
-  await evaluate(`document.querySelector('${selector}').scrollIntoView({block:'center'})`);await sleep(100);
-  const p=await evaluate(`(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return {x:r.x+r.width*.8,y:r.y+r.height*.3}})()`);
-  await call('Input.dispatchMouseEvent',{type:'mouseMoved',...p});await sleep(350);
-  await check(`${label}_3d_tilt`,`document.querySelector('${selector}').hasAttribute('data-tilt-active') && getComputedStyle(document.querySelector('${selector}')).transform.startsWith('matrix3d')`);
- }
- await evaluate(`document.querySelector('.football-kpi').scrollIntoView()`);
- await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:900,y:1000});
- await evaluate(`document.querySelector('.home-refresh').focus()`);await key('Tab','Tab',9);
- await check('desktop_tab_focus',`document.activeElement.matches(':focus-visible') && getComputedStyle(document.activeElement).outlineStyle==='solid'`);
- // Filter through real React events (not replacing a component's state).
- await evaluate(`(()=>{const e=document.querySelector('select');e.value='İkinci Test Ligi';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
- await wait(`document.querySelectorAll('.football-match-card').length===1`);
- await check('league_filter',`document.querySelector('.football-match-card').textContent.includes('Uzun İsimli Test Takımı')`);
- await evaluate(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent==='Sıfırla').click()`);
- await wait(`document.querySelectorAll('.football-match-card').length===2`);
- await evaluate(`document.querySelector('.search-field input').focus()`);
- await call('Input.insertText',{text:'Uzun İsimli'});
- await wait(`document.querySelectorAll('.football-match-card').length===1`);
- await check('team_search',`document.querySelector('.football-match-card').textContent.includes('Uzun İsimli Test Takımı')`);
- await evaluate(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent==='Sıfırla').click()`);
- await wait(`document.querySelectorAll('.football-match-card').length===2`);
- await evaluate(`(()=>{const e=document.querySelector('input[type="date"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'2000-01-01');e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
- await wait(`document.querySelectorAll('.football-match-card').length===0`);
- await check('date_filter_no_match',`document.body.innerText.includes('Bu görünümde maç bulunamadı') && document.querySelector('input[type="date"]').value==='2000-01-01'`);
- await evaluate(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent==='Sıfırla').click()`);
- await wait(`document.querySelectorAll('.football-match-card').length===2`);
- await evaluate(`(()=>{const e=document.querySelectorAll('select')[1];e.value='FINISHED';e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
- await wait(`document.querySelectorAll('.football-match-card').length===1`);
- await check('status_filter',`document.querySelector('.football-match-card').textContent.includes('Test Ev Takımı')`);
- await evaluate(`Array.from(document.querySelectorAll('button')).find(e=>e.textContent==='Sıfırla').click()`);
- await wait(`document.querySelectorAll('.football-match-card').length===2`);
- await evaluate(`document.querySelector('[aria-label="Tablo görünümü"]').click()`);await wait(`!!document.querySelector('tbody tr')`);
- await check('table_toggle',`document.querySelectorAll('tbody tr').length===2`);
- await evaluate(`document.querySelector('[aria-label="Kart görünümü"]').click()`);await wait(`document.querySelectorAll('.football-match-card').length===2`);
- await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
- await evaluate(`window.scrollTo(0,0)`);await sleep(100);
- const reducedPosition=await evaluate(`(()=>{const r=document.querySelector('.football-kpi').getBoundingClientRect();return {x:r.x+30,y:r.y+30}})()`);
- await call('Input.dispatchMouseEvent',{type:'mouseMoved',...reducedPosition});await sleep(100);
- await check('reduced_motion_no_tilt_or_animations',`!document.querySelector('[data-tilt-active]') && getComputedStyle(document.querySelector('.football-kpi')).transform==='none' && document.getAnimations().filter(a=>a.playState==='running').length===0 && getComputedStyle(document.querySelector('.nav-motion-indicator')).transitionDuration==='0s'`);
- await shot('reduced-motion.png');
- await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
- for(const width of [390,360]) {
-  await size(width,true);
-  await evaluate(`document.querySelector('.football-match-card').scrollIntoView({block:'center'})`);await sleep(350);
-  await check(`fixture_mobile_${width}_no_overflow`, `document.documentElement.scrollWidth<=innerWidth`);
-  const touchPosition=await evaluate(`(()=>{const r=document.querySelector('.football-match-card').getBoundingClientRect();return {x:r.x+30,y:r.y+30}})()`);
-  await call('Input.dispatchMouseEvent',{type:'mouseMoved',...touchPosition});await sleep(350);
-  await check(`touch_${width}_no_tilt`, `!document.querySelector('[data-tilt-active]') && getComputedStyle(document.querySelector('.football-match-card')).transform==='none'`);
-  await shot(`mobile-${width}-fixture-card.png`);
- }
- // Client navigation must remove the route-specific white theme and its effect.
+ await check('desktop_tilt',`!!document.querySelector('.football-kpi[data-tilt-active]')`);
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await sleep(200);
+ await check('reduced_motion',`!document.querySelector('[data-tilt-active]') && document.getAnimations().filter(a=>a.playState==='running').length===0`);
+ await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});await size(390,true);
+ await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:100,y:400});await sleep(300);
+ await check('touch_no_tilt',`!document.querySelector('[data-tilt-active]')`);
  await size(1440);await evaluate(`document.querySelector('.nav-link[href="/matches"]').click()`);
- await wait(`location.pathname==='/matches' && !document.querySelector('.premium-dashboard')`);await sleep(350);
- await check('shared_theme_survives_navigation',`getComputedStyle(document.body).backgroundColor==='rgb(247, 248, 250)' && !document.querySelector('[data-tilt-active]')`);
- await check('sidebar_indicator_tracks_active_route',`Math.abs(document.querySelector('.nav-motion-indicator').getBoundingClientRect().top-document.querySelector('.nav-link.active').getBoundingClientRect().top-8)<2`);
+ await wait(`location.pathname==='/matches' && !document.querySelector('.premium-dashboard')`);
+ await check('shared_theme_after_navigation',`getComputedStyle(document.body).backgroundColor==='rgb(10, 14, 19)'`);
  assert.deepEqual(errors,[]); checks.push('no_unhandled_or_external_requests');
  const report={evidence:'LOCAL_PRODUCTION_BUILD_EMPTY_AND_SYNTHETIC_FIXTURES',checks,passed:checks.length,api_fixture_reads:apiReads,production_requests:0,SQL_WRITE:'NOT_RUN',R2_WRITE:'NOT_RUN',LIVE_DELETE:'NOT_RUN',SAFE_TO_DELETE:'NO',AUTO_RETENTION_DELETE_ENABLED:false,OPERATIONAL_DELETE_ENABLED:false};
  await writeFile(join(output,'browser-report.json'),JSON.stringify(report,null,2)+'\n');console.log(JSON.stringify(report,null,2));

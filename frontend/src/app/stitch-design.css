@@ -1,0 +1,93 @@
+/* Stitch reference: compact rectangular surfaces and mint/amber/rose data accents. */
+:root { --premium-shadow:none; }
+.shell { grid-template-columns:240px minmax(0,1fr); }
+.sidebar { width:240px; padding:24px 16px; background:#101419; }
+.main { padding:28px 24px 32px; }
+.brand { margin:0 8px 32px; }
+.brand-mark { border-radius:8px; background:none; box-shadow:none; color:#003824; }
+.brand-copy strong { font-size:20px; letter-spacing:-.06em; font-weight:750; }
+.brand-copy small { font-size:8px; letter-spacing:.07em; }
+.nav-link { border-radius:4px; min-height:44px; color:var(--muted); }
+.nav-link.active { background:#262A30; color:var(--mint); }
+.nav-label { font-size:9px; }
+.card,.football-match-card { background:var(--panel); border-radius:6px; padding:20px; box-shadow:none; }
+.football-kpi,.insight-card { border-top:1px solid var(--line); }
+.section-tabs,.section-tab,.quiet-button,.primary-button,.today-chip,.icon-link,
+.filter-grid input,.filter-grid select,.status-strip,.center-notice,.insight-empty,
+.form-team,.evidence-tile,.analysis-meta span,.center-score,.empty svg,.mobile-menu-toggle { border-radius:4px; }
+.primary-button,.home-refresh,.center-submit,.skip-link { color:#003824; box-shadow:none; }
+.section-tab.active { border-color:#315945; }
+.title,.football-heading .title { font-size:28px; letter-spacing:-.035em; }
+.section-heading { font-size:21px; }
+.dashboard-context { padding-bottom:14px; }
+.football-heading { padding:24px 0; }
+.football-heading .heading-actions { display:flex; }
+.football-heading .eyebrow { display:none; }
+.football-heading .title { margin:0; }
+.football-heading .page-intro { margin-top:8px; }
+.home-scope { padding:12px 16px; border:1px solid var(--line); background:var(--panel-soft); border-radius:4px; font-size:11px; }
+.football-kpi-top { color:var(--muted); font-size:11px; }
+.football-kpi-top svg { padding:0; background:none; border-radius:0; }
+.football-kpi-value,.kpi-value,.football-score strong,.center-score>strong { font-family:var(--font-space),sans-serif; font-weight:650; letter-spacing:-.035em; }
+.football-kpi-value { font-size:32px; margin:10px 0 6px; }
+.football-kpi:nth-child(2) .football-kpi-value { color:var(--mint); }
+.football-kpi:nth-child(3) .football-kpi-value { color:var(--amber); }
+.home-match-section { margin:24px 0; }
+.insight-heading h2 { font-size:18px; }
+.insight-icon { width:36px; height:36px; border-radius:4px; }
+.insight-description { margin:16px 0; }
+.insight-stat-grid strong { font-family:var(--font-space),sans-serif; }
+.insight-stat-grid>div:nth-child(2) strong { color:var(--mint); }
+.insight-stat-grid>div:nth-child(3) strong { color:var(--amber); }
+.trend-chart { margin:0 0 16px; }
+.trend-chart figcaption { display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; font-size:11px; color:var(--muted); }
+.trend-legend { display:flex; gap:12px; }
+.trend-legend span::before { content:""; display:inline-block; width:7px; height:7px; margin-right:6px; background:var(--mint); }
+.trend-legend span:last-child::before { background:var(--blue); }
+.trend-columns { display:flex; align-items:end; gap:8px; overflow-x:auto; padding-top:16px; margin-bottom:10px; background:repeating-linear-gradient(to top,transparent 0,transparent 39px,var(--line) 40px,transparent 41px); }
+.trend-day { display:grid; flex:1; min-width:28px; gap:8px; text-align:center; color:var(--muted); font-size:9px; font-variant-numeric:tabular-nums; }
+.trend-bar-space { height:120px; display:flex; align-items:end; justify-content:center; }
+.trend-bar { width:min(100%,32px); display:flex; flex-direction:column; overflow:hidden; border-radius:2px 2px 0 0; }
+.trend-win { background:var(--mint); }.trend-loss { background:var(--blue); }
+.records-table th { background:var(--panel-soft); color:var(--muted); }
+.records-table tr:hover { background:#20282A; }
+.football-kpis { gap:16px; }
+@media(max-width:900px) {
+ .shell { grid-template-columns:minmax(0,1fr); }
+ .sidebar { width:100%; padding:12px 20px; }
+ .brand { margin:0; }.brand-mark,.brand-mark img { width:34px; height:34px; }
+ .main { padding:20px; }.brand-copy strong { font-size:19px; }
+}
+@media(max-width:700px) {
+ .main { padding:20px 16px; }
+ .football-heading { padding:20px 0; }
+ .title,.football-heading .title { font-size:26px; }
+ .football-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+ .football-kpi { display:flex; flex-direction:column; align-items:stretch; padding:14px; }
+ .football-kpi:last-child { grid-column:1 / -1; }
+ .football-kpi-top { font-size:10px; justify-content:space-between; align-items:flex-start; }
+ .football-kpi-top svg { order:0; width:16px; height:16px; }
+ .football-kpi-value { align-self:start; margin:4px 0; font-size:28px; }
+ .football-kpi small { padding:0; font-size:10px; }
+ .card,.football-match-card { border-radius:6px; padding:16px; }
+ .match-list-panel { padding:0; }
+ .source-fixtures-table tbody tr { background:var(--panel); border-radius:4px; box-shadow:none; }
+ .insight-footer { gap:12px; }
+ .dashboard-context { padding-bottom:12px; }
+ .heading-actions { gap:8px; }
+}
+
+.mobile-bottom-nav { display:none; }
+@media(max-width:700px) {
+ .main { padding-bottom:100px; }
+ .mobile-bottom-nav { position:fixed; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); bottom:0; inset-inline:0; z-index:6; padding:6px 8px max(6px,env(safe-area-inset-bottom)); border-top:1px solid var(--line); background:#101419; }
+ .mobile-bottom-link { min-height:52px; min-width:0; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:5px; color:var(--muted); font-size:10px; border-radius:4px; }
+ .mobile-bottom-link.active { background:var(--accent-soft); color:var(--mint); }
+}
+[aria-label="Bundesliga takım performansı"] form { display:flex; align-items:center; flex-wrap:wrap; gap:10px; min-width:0; }
+[aria-label="Bundesliga takım performansı"] input { max-width:100%; min-width:0; padding:10px; border:1px solid var(--line); border-radius:4px; background:var(--panel-soft); color:var(--text); }
+
+/* A single observed day remains one column, never a full-width block. */
+.performance-day { flex:0 0 34px; }
+.performance-day small { writing-mode:horizontal-tb; font-size:9px; text-align:center; }
+.performance-bars { gap:14px; background:repeating-linear-gradient(to top,transparent 0,transparent 39px,var(--line) 40px,transparent 41px); }

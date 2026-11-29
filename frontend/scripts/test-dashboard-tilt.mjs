@@ -119,3 +119,11 @@ test('new route/tab removal cancels an active frame without an idle loop',()=>{
   assert.equal(f.frames.size,0);assert.equal(f.card.values.size,0);
   assert.deepEqual(f.observer.options,{childList:true,subtree:true});f.dispose();
 });
+
+test('query tab reusing the same DOM card clears previous tilt',()=>{
+ const f=fixture(); f.move(); f.flush();
+ assert.equal(f.root.contains(f.card),true);
+ f.observer.callback([{type:'childList',target:f.card}]);
+ assert.equal(f.card.attributes.size,0); assert.equal(f.card.values.size,0);
+ assert.equal(f.frames.size,0); f.dispose();
+});
