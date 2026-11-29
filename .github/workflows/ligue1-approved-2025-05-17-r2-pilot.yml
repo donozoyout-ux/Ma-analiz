@@ -1,0 +1,103 @@
+name: Ligue 1 2025-05-17 approved R2 one-day pilot
+run-name: Ligue 1 approved 9-match R2 pilot ${{ github.sha }}
+on:
+  push:
+    branches: [codex/new-league-archives]
+    paths:
+      - '.github/workflows/ligue1-approved-2025-05-17-r2-pilot.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ligue1-fr1-2024-25-2025-05-17
+  cancel-in-progress: false
+
+jobs:
+  approved-one-day:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/codex/new-league-archives' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      HISTORICAL_COLLECT_ODDS: 'false'
+      AUTO_RETENTION_DELETE_ENABLED: 'false'
+      OPERATIONAL_DELETE_ENABLED: 'false'
+      R2_REGION: auto
+    steps:
+      - name: Checkout reviewed PR branch (no deploy)
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install backend dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run focused offline archive tests
+        run: python -m pytest -q tests/test_european_league_r2.py
+      - name: Validate configured R2 credentials without printing secrets
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -eu
+          if [ -z "$R2_ENDPOINT" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$R2_BUCKET" ]; then
+            echo 'BLOCKED: R2 credentials unavailable; no write attempted'
+            exit 1
+          fi
+          if [ "$R2_BUCKET" != 'sdfgdsgdg' ]; then
+            echo 'BLOCKED: unexpected R2 bucket; no write attempted'
+            exit 1
+          fi
+          echo 'R2 credential presence and approved bucket verified'
+      - name: Dry-run exact scope, live upload 1 date, then verify R2 and API reader
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          python - <<'PY'
+          import json
+          from datetime import date
+          from app.jobs.european_league_r2 import execute, source_for, prefix_for, BUCKET, digest
+          from app.api.european_league_r2 import read_season
+          from app.storage.r2 import R2ObjectStore
+
+          scope = ("fr.1", "2024-2025", date(2025, 5, 17))
+          dry = execute(scope=scope)
+          pilot = dry["pilot"]
+          assert dry["status"] == "DRY_RUN_VALIDATED" and dry["r2"] == "NOT_ACCESSED"
+          assert pilot["league"] == "fr.1" and pilot["season"] == "2024-2025"
+          assert pilot["date"] == "2025-05-17" and pilot["row_count"] == 9 and pilot["scores"] == 9
+          assert pilot["revision"] == "e6744429ee395bc86f247348c6184bb08d4eb361"
+          assert pilot["parquet_key"].startswith("season-bulk/openfootball/season=2024-2025/league=fr.1/daily/date=2025-05-17/")
+          print(json.dumps({"status":"PILOT_DRY_RUN_VERIFIED","scope":list(map(str,scope)),"rows":9,"source_scores":9,"parquet_sha256":pilot["sha256"]},sort_keys=True))
+          live = execute(scope=scope, approval=dry["approval_token"])
+          assert live["status"] == "R2_PILOT_VERIFIED"
+          assert live["pilot"] == pilot
+          store = R2ObjectStore()
+          try:
+            assert store.bucket == BUCKET
+            rows = read_season(store, source_for(*scope[:2]))
+            selected = [r for r in rows if r["date"] == "2025-05-17"]
+            assert len(selected) == 9 and sum(r["regulation"] is not None for r in selected) == 9
+            assert len({r["id"] for r in selected}) == 9
+            manifest_prefix = prefix_for(source_for(*scope[:2])) + "/manifests/2025-05-17/"
+            receipts = store.list_objects(manifest_prefix)
+            assert len(receipts) == 1, "unexpected additional version for pilot day"
+            meta = store.head_object(pilot["parquet_key"])
+            assert meta is not None and meta.metadata.get("sha256") == pilot["sha256"]
+            payload = store.get_object(pilot["parquet_key"])
+            assert len(payload) == pilot["size"] and digest(payload) == pilot["sha256"]
+            print(json.dumps({"status":"R2_PILOT_VERIFIED_AND_READER_VERIFIED","league":"fr.1","season":"2024-2025","date":"2025-05-17","rows":9,"source_scores":9,"r2_parquet_sha256":pilot["sha256"],"manifests":len(receipts),"postgresql":"NOT_USED","render_deploy":"NOT_RUN"},sort_keys=True))
+          finally:
+            close = getattr(store.client,"close",None)
+            if callable(close): close()
+          PY
