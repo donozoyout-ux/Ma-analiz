@@ -11,7 +11,6 @@ on:
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: tr1-source-r2-2024-08-09
@@ -73,26 +72,14 @@ jobs:
         run: |
           set -o pipefail
           python -m app.jobs.openfootball_tr_r2_backfill --live --date 2024-08-09 --league tr.1 --season 2024-2025 --approval TR1_CC0_SOURCE_ONLY_2024_08_09 | tee ../tr1-2024-08-09-live-report.json
-      - name: Publish secret-safe result to PR 85
+      - name: Print secret-safe R2 report (no PR comment permission required)
         if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           if [ -f ../tr1-2024-08-09-live-report.json ]; then
-            report="$(cat ../tr1-2024-08-09-live-report.json)"
+            cat ../tr1-2024-08-09-live-report.json
           else
-            report='{"status":"INCOMPLETE","live_upload":"NOT_VERIFIED"}'
+            echo '{"status":"INCOMPLETE","live_upload":"NOT_VERIFIED"}'
           fi
-          run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-          gh api -X POST "repos/${{ github.repository }}/issues/85/comments" -f body="Turkish Süper Lig 2024-08-09 R2 source-only execution report
-
-          Run: $run_url
-
-          \`\`\`json
-          $report
-          \`\`\`
-
-          Object integrity VERIFIED does not imply independently confirmed sporting FINAL."
       - name: Attach dry-run and verified upload reports
         if: always()
         uses: actions/upload-artifact@v4
