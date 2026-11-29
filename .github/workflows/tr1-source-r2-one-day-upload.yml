@@ -1,0 +1,104 @@
+name: TR Super Lig one-day source-only R2 upload
+run-name: TR 2024-08-09 source-only archive ${{ github.sha }}
+
+on:
+  push:
+    branches: [codex/render-single-service]
+    paths:
+      - '.github/workflows/tr1-source-r2-one-day-upload.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: tr1-source-r2-2024-08-09
+  cancel-in-progress: false
+
+jobs:
+  first-day:
+    name: Verify one Turkish source match and immutable R2 readback
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.event_name == 'push' && github.ref == 'refs/heads/codex/render-single-service'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      HISTORICAL_COLLECT_ODDS: 'false'
+      AUTO_RETENTION_DELETE_ENABLED: 'false'
+      OPERATIONAL_DELETE_ENABLED: 'false'
+    steps:
+      - name: Checkout exact release ref
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run offline zero-fabrication tests
+        run: python -m pytest -q tests/test_openfootball_tr_r2_backfill.py
+      - name: Fetch pinned source and verify real dry-run
+        run: |
+          set -o pipefail
+          python -m app.jobs.openfootball_tr_r2_backfill --dry-run --date 2024-08-09 --league tr.1 --season 2024-2025 | tee ../tr1-2024-08-09-dry-run.json
+      - name: Check GitHub R2 secrets are configured without disclosing values
+        id: credentials
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          if [ -z "$R2_ENDPOINT" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ -z "$R2_BUCKET" ]; then
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+            echo '{"status":"BLOCKED","error_code":"GITHUB_R2_CREDENTIALS_NOT_CONFIGURED","r2_files_written":0,"live_upload":"NOT_RUN"}' | tee ../tr1-2024-08-09-live-report.json
+          else
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+            echo 'R2_CREDENTIALS_PRESENT'
+          fi
+      - name: Write first Turkish day, verify Parquet checksum and readback
+        if: steps.credentials.outputs.ready == 'true'
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_REGION: auto
+        run: |
+          set -o pipefail
+          python -m app.jobs.openfootball_tr_r2_backfill --live --date 2024-08-09 --league tr.1 --season 2024-2025 --approval TR1_CC0_SOURCE_ONLY_2024_08_09 | tee ../tr1-2024-08-09-live-report.json
+      - name: Publish secret-safe result to PR 85
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f ../tr1-2024-08-09-live-report.json ]; then
+            report="$(cat ../tr1-2024-08-09-live-report.json)"
+          else
+            report='{"status":"INCOMPLETE","live_upload":"NOT_VERIFIED"}'
+          fi
+          run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          gh api -X POST "repos/${{ github.repository }}/issues/85/comments" -f body="Turkish Süper Lig 2024-08-09 R2 source-only execution report
+
+          Run: $run_url
+
+          \`\`\`json
+          $report
+          \`\`\`
+
+          Object integrity VERIFIED does not imply independently confirmed sporting FINAL."
+      - name: Attach dry-run and verified upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tr1-2024-08-09-r2-source-only-${{ github.sha }}
+          path: |
+            tr1-2024-08-09-dry-run.json
+            tr1-2024-08-09-live-report.json
+          if-no-files-found: warn
+          retention-days: 14
