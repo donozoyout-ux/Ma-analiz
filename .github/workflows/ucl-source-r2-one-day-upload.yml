@@ -1,5 +1,5 @@
 name: UCL one-day source-only R2 upload
-run-name: UCL 2024-09-17 source-only archive ${{ github.sha }}
+run-name: UCL source-only one-day upload retry ${{ github.sha }}
 
 on:
   push:
