@@ -12,7 +12,7 @@ const output = resolve(process.argv[3] || 'reports/premium-white-3d');
 const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const profile = await mkdtemp(join(tmpdir(),'ma-premium-'));
 await mkdir(output,{recursive:true});
-const child = spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,stdio:'ignore'});
+const child = spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check','--no-sandbox','--disable-dev-shm-usage','--remote-debugging-port=0',`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,stdio:'ignore'});
 const sleep = ms => new Promise(resolve=>setTimeout(resolve,ms));
 let socket, mode='empty', apiReads=0;
 const checks=[], errors=[];
@@ -24,7 +24,7 @@ const matches = [
 ];
 try {
  let port;
- for(let n=0;n<100;n++){try{port=Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break;}catch{await sleep(100);}}
+ for(let n=0;n<300;n++){try{port=Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break;}catch{await sleep(100);}}
  assert.ok(port,'HEADLESS_BROWSER_NOT_READY');
  const tabs=await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
  socket=new WebSocket(tabs.find(tab=>tab.type==='page').webSocketDebuggerUrl);
