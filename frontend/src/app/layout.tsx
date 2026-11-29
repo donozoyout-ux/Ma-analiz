@@ -8,6 +8,7 @@ import "./stitch-live.css";
 import "./stitch-home.css";
 import "./stitch-bulletin.css";
 import "./navy-premium.css";
+import "./navy-match-center.css";
 import { TopNavigation } from "@/components/top-navigation";
 import { ApplicationSurface } from "@/components/application-surface";
 import { AppFooter } from "@/components/app-footer";
