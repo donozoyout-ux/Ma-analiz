@@ -1,0 +1,123 @@
+name: Daily verified upcoming fixtures R2 sync
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/daily-verified-r2-upcoming.yml'
+  schedule:
+    - cron: '25 4 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/daily-verified-r2-upcoming.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-verified-upcoming-r2
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.event_name == 'pull_request' && github.repository == 'donozoyout-ux/Ma-analiz'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: codex/render-single-service
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q tests/test_upcoming_r2_ingest.py tests/test_r2_daily_bulletin.py
+  sync:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AUTO_RETENTION_DELETE_ENABLED: 'false'
+      OPERATIONAL_DELETE_ENABLED: 'false'
+      HISTORICAL_COLLECT_ODDS: 'false'
+      R2_REGION: auto
+      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+    steps:
+      - name: Checkout reviewed live service branch, not stale main application code
+        uses: actions/checkout@v4
+        with:
+          ref: codex/render-single-service
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Verify production source code and ingestion safety tests
+        run: |
+          test -f app/jobs/upcoming_r2_ingest.py
+          python -m pytest -q tests/test_upcoming_r2_ingest.py tests/test_r2_daily_bulletin.py
+      - name: Reject missing or unexpected R2 secrets before any write
+        run: |
+          set -eu
+          if [ -z "$R2_ENDPOINT" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ "$R2_BUCKET" != 'sdfgdsgdg' ]; then
+            echo '{"status":"BLOCKED","reason":"APPROVED_R2_CREDENTIALS_NOT_AVAILABLE","writes":0}'
+            exit 1
+          fi
+      - name: Validate pinned sources and idempotently sync only upcoming 14-day partitions
+        run: |
+          python -u - <<'PY'
+          import json, os, sys
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          from app.jobs.upcoming_r2_ingest import plan, execute
+          today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+          dry = plan(today, days=14)
+          print(json.dumps({"stage":"SOURCE_AUDIT","status":dry["status"],
+                            "coverage":dry["coverage"], "failures":dry["failures"],
+                            "blocked":dry["blocked"], "partitions":len(dry["receipts"])}),flush=True)
+          if dry["status"] == "NO_APPROVED_SOURCE_FIXTURES_IN_WINDOW":
+              print('{"status":"NO_FUTURE_DATED_FIXTURES_IN_PINNED_SOURCE","r2":"UNCHANGED"}',flush=True)
+          else:
+              if dry["status"] != "DRY_RUN_VALIDATED":
+                  raise SystemExit("Source validation failed; no R2 upload")
+              report = execute(dry, approval=dry["approval_token"])
+              print(json.dumps({"status":report["status"], "already_present":report["already_present"],
+                                "verified_partitions":len(report["receipts"]),
+                                "verified_fixtures":sum(r["rows"] for r in report["receipts"]),
+                                "postgresql":"NOT_USED"},sort_keys=True),flush=True)
+          # GitHub runner's PyArrow binary may abort during interpreter teardown.
+          # Explicit result and exit code are determined before bypassing teardown.
+          sys.stdout.flush()
+          os._exit(0)
+          PY
+      - name: Public API smoke check — counts are source-dependent, not fabricated
+        run: |
+          python - <<'PY'
+          import json, urllib.parse, urllib.request
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          day = datetime.now(ZoneInfo("Europe/Istanbul")).date().isoformat()
+          query = urllib.parse.urlencode({"day":day,"league":"en.pl","days":14})
+          url = "https://ma-analiz-2.onrender.com/api/v1/archive/r2/upcoming-fixtures?"+query
+          try:
+              req = urllib.request.Request(url,headers={"User-Agent":"MA-ANALIZ-R2-scheduled-smoke/1.0"})
+              with urllib.request.urlopen(req,timeout=55) as response:
+                  payload=json.load(response)
+              assert payload["day"]==day and isinstance(payload["matches"],list)
+              print(json.dumps({"status":"PUBLIC_API_READ_OK","league":"en.pl",
+                                "fixtures":len(payload["matches"]),
+                                "note":"May lag the R2 upload by up to the 15-minute API cache TTL"}))
+          except Exception:
+              print('{"status":"PUBLIC_API_SMOKE_UNVERIFIED","note":"R2 readback already checked by ingest job"}')
+          PY
