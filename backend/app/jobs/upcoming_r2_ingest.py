@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from datetime import date, timedelta, datetime
+from zoneinfo import ZoneInfo
 from functools import partial
 import json
 
@@ -31,7 +32,7 @@ def plan(start: date, *, days: int = MAX_DAYS, fetcher=None) -> dict:
         raise ValueError("INVALID_WINDOW")
     # No historical sweeping. Operators may choose an exact date for a
     # replay, but it must be within today's bounded 14-day horizon.
-    today = datetime.now().astimezone().date()
+    today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
     if start < today or (start - today).days + days > MAX_DAYS:
         raise ValueError("OUTSIDE_UPCOMING_WINDOW")
     end = start + timedelta(days=days - 1)
@@ -132,7 +133,6 @@ def main() -> int:
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--approval", default="")
     args = parser.parse_args()
-    from zoneinfo import ZoneInfo
     start = args.start or datetime.now(ZoneInfo("Europe/Istanbul")).date()
     try:
         dry = plan(start, days=args.days)
