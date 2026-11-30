@@ -1,0 +1,89 @@
+name: Upcoming domestic fixtures to verified R2
+on:
+  pull_request:
+    branches: [codex/render-single-service]
+    paths:
+      - 'backend/app/jobs/upcoming_r2_ingest.py'
+      - 'backend/tests/test_upcoming_r2_ingest.py'
+      - '.github/workflows/upcoming-r2-fixtures.yml'
+  push:
+    branches: [codex/render-single-service]
+    paths:
+      - '.github/workflows/upcoming-r2-fixtures.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: upcoming-r2-domestic-2026-27
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Test idempotency safety, league licensing and scope restrictions
+        run: python -m pytest -q tests/test_upcoming_r2_ingest.py tests/test_european_league_r2.py tests/test_r2_daily_bulletin.py
+      - name: Audit pinned approved league sources — no R2 credentials
+        run: python -m app.jobs.upcoming_r2_ingest --days 14
+  ingest:
+    needs: validate
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/codex/render-single-service' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AUTO_RETENTION_DELETE_ENABLED: 'false'
+      OPERATIONAL_DELETE_ENABLED: 'false'
+      HISTORICAL_COLLECT_ODDS: 'false'
+      R2_REGION: auto
+      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Require approved R2 bucket and GitHub secrets
+        run: |
+          set -eu
+          if [ -z "$R2_ENDPOINT" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ] || [ "$R2_BUCKET" != 'sdfgdsgdg' ]; then
+            echo '{"status":"BLOCKED","reason":"R2_SECRETS_OR_BUCKET_UNAVAILABLE","objects_written":0}'
+            exit 1
+          fi
+      - name: Verify approved pinned source and upload only matching 14-day partitions
+        run: |
+          python - <<'PY'
+          import json
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          from app.jobs.upcoming_r2_ingest import plan, execute
+          today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+          dry = plan(today, days=14)
+          print(json.dumps({"stage":"DRY_RUN","status":dry["status"],
+                            "coverage":dry["coverage"],"blocked":dry["blocked"],
+                            "failures":dry["failures"],"days":len(dry["receipts"])}))
+          if dry["status"] == "NO_APPROVED_SOURCE_FIXTURES_IN_WINDOW":
+              print('{"status":"SOURCE_HAS_NO_UPCOMING_DATED_FIXTURES","r2":"UNCHANGED"}')
+          else:
+              if dry["status"] != "DRY_RUN_VALIDATED":
+                  raise SystemExit("Pinned source validation failed; no R2 changes")
+              result = execute(dry, approval=dry["approval_token"])
+              print(json.dumps(result, sort_keys=True))
+          PY
