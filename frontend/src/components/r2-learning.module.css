@@ -1,0 +1,76 @@
+.root {
+  background: #fff;
+  color: #191d25;
+  border: 1px solid #e3e5e8;
+  border-radius: 16px;
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  padding: clamp(14px, 3vw, 28px);
+}
+
+.hero {
+  border-bottom: 1px solid #e3e5e8;
+  padding-bottom: 14px;
+}
+
+.root h1, .root h2, .root h3 { color: #191d25; margin: 0 0 8px; line-height: 1.2; }
+.root h1 { font-size: clamp(28px, 5vw, 44px); letter-spacing: -.04em; }
+.root h2 { font-size: 20px; }
+.root h3 { font-size: 17px; }
+.root p { margin: 8px 0; line-height: 1.5; }
+.muted, .hero p { color: #505960; }
+
+.stack, .comparison, .controls, .lessonFacts {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.comparison { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.controls { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+.lessonFacts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+.lessonFacts dt { color: #505960; font-size: .875rem; }
+.lessonFacts dd { margin: 4px 0 0; font-weight: 650; }
+
+.card { min-width: 0; padding: 16px; border: 1px solid #e3e5e8; border-radius: 12px; background: #fff; }
+.card h2 { border-left: 3px solid #b8122b; padding-left: 9px; }
+.controls label { display: grid; gap: 6px; min-width: 0; font-weight: 650; }
+.controls select, .controls input {
+  min-width: 0;
+  width: 100%;
+  min-height: 42px;
+  padding: 7px 9px;
+  border: 1px solid #a7afb8;
+  border-radius: 7px;
+  color: #191d25;
+  background: #fff;
+  font: inherit;
+}
+
+.root button {
+  margin-top: 12px;
+  padding: 9px 14px;
+  min-height: 42px;
+  border: 1px solid #b8122b;
+  border-radius: 8px;
+  color: #fff;
+  background: #b8122b;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.root button:disabled { background: #f1f2f3; color: #505960; border-color: #c8cbd0; cursor: default; }
+.root :focus-visible { outline: 2px solid #a30e23; outline-offset: 3px; }
+.tableScroll { overflow-x: auto; max-width: 100%; }
+.tableScroll table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.tableScroll :is(th,td) { padding: 8px 5px; text-align: left; border-bottom: 1px solid #e3e5e8; }
+.tableScroll td { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.coverage { padding-left: 20px; margin: 10px 0; }
+.coverage li { margin-bottom: 4px; }
+.form { color: #a30e23; }
+.form small { color: #505960; margin-left: 6px; }
+@media (max-width: 960px) {
+  .comparison { grid-template-columns: minmax(0, 1fr); }
+}

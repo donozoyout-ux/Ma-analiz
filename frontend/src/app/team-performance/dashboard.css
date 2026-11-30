@@ -1,0 +1,80 @@
+/* Team performance dashboard */
+.team-performance-dashboard .filter-strip { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; align-items:end; margin:20px 0 26px; }
+.team-performance-dashboard .filter-strip label { display:grid; gap:9px; min-width:0; color:#525865; font-size:12px; font-weight:550; }
+.team-performance-dashboard .filter-strip input,.team-performance-dashboard .filter-strip select { width:100%; min-width:0; min-height:46px; padding:11px 12px; border:1px solid var(--line); border-radius:10px; background:var(--panel-soft); color:var(--text); font-size:13px; }
+
+.team-performance-dashboard .team-bar { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:24px; background:var(--panel-soft); border-radius:15px; margin-bottom:26px; }
+.team-performance-dashboard .team-bar div { min-width:0; }
+.team-performance-dashboard .team-bar .kicker { color:var(--premium-red); font-size:10px; font-weight:700; letter-spacing:.13em; line-height:1.8; }
+.team-performance-dashboard .team-bar h2 { color:var(--text); font-size:20px; font-weight:700; letter-spacing:-.025em; margin:6px 0 4px; }
+.team-performance-dashboard .team-bar p { color:var(--muted); font-size:13px; margin:0; }
+.team-performance-dashboard .sample-badge { display:inline-flex; align-items:center; gap:6px; min-height:34px; padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:white; color:var(--text); font-size:13px; font-weight:650; flex-shrink:0; }
+
+.team-performance-dashboard .kpi-grid { display:grid; gap:14px; margin-bottom:26px; }
+.team-performance-dashboard .kpi-card { display:flex; flex-direction:column; gap:6px; padding:20px; border:1px solid var(--line); border-radius:13px; background:white; }
+.team-performance-dashboard .kpi-label { color:var(--muted); font-size:11px; font-weight:650; letter-spacing:.08em; text-transform:uppercase; }
+.team-performance-dashboard .kpi-value { color:var(--text); font-size:32px; line-height:1.1; font-family:var(--font-bebas),var(--font-space),sans-serif; font-weight:400; }
+
+.team-performance-dashboard .analysis-panels { display:grid; gap:18px; margin-bottom:26px; }
+.team-performance-dashboard .panel { position:relative; min-width:0; border:1px solid var(--line); border-radius:15px; padding:22px; background:white; box-shadow:var(--premium-shadow); overflow:hidden; }
+.team-performance-dashboard .panel-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:18px; }
+.team-performance-dashboard .panel-head h3 { color:var(--text); font-size:15px; font-weight:650; margin:0; letter-spacing:-.01em; }
+.team-performance-dashboard .panel-head span { color:var(--muted); font-size:11px; }
+.team-performance-dashboard .outcome-track { height:8px; overflow:hidden; border-radius:10px; background:var(--line); margin-bottom:16px; }
+.team-performance-dashboard .outcome-track>span { display:block; height:100%; background:var(--premium-red); }
+.team-performance-dashboard .outcome-legend { display:flex; gap:14px; color:var(--muted); font-size:12px; }
+.team-performance-dashboard .outcome-legend>span { display:inline-flex; align-items:center; gap:6px; }
+.team-performance-dashboard .result-win,.team-performance-dashboard .result-draw,.team-performance-dashboard .result-loss { display:inline-block; width:7px; height:7px; border-radius:50%; }
+.team-performance-dashboard .result-win { background:#176547; }
+.team-performance-dashboard .result-draw { background:#92600F; }
+.team-performance-dashboard .result-loss { background:#D71932; }
+
+.team-performance-dashboard .split-rows { display:flex; flex-direction:column; gap:12px; margin-bottom:16px; }
+.team-performance-dashboard .split-row { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+.team-performance-dashboard .split-row>div { min-width:0; }
+.team-performance-dashboard .split-row strong { color:var(--text); font-size:13px; font-weight:600; }
+.team-performance-dashboard .split-row>div>span { color:var(--muted); font-size:12px; }
+.team-performance-dashboard .mini-track { height:6px; overflow:hidden; border-radius:8px; background:var(--line); min-width:120px; }
+.team-performance-dashboard .mini-track>span { display:block; height:100%; background:var(--premium-red); }
+
+.team-performance-dashboard .form-rows { display:flex; gap:18px; }
+.team-performance-dashboard .form-column { min-width:0; }
+.team-performance-dashboard .form-column strong { color:var(--text); font-size:13px; font-weight:600; display:block; margin-bottom:10px; }
+.team-performance-dashboard .form-list { display:flex; gap:8px; list-style:none; margin:0; padding:0; }
+.team-performance-dashboard .form-result { display:flex; align-items:center; justify-content:center; min-width:34px; height:34px; border:1px solid var(--line); border-radius:8px; color:#525865; font-size:13px; font-weight:700; }
+.team-performance-dashboard .form-result.form-w { background:#EDF8F1; border-color:#D3EBDC; color:#176547; }
+.team-performance-dashboard .form-result.form-d { background:#FFF3E0; border-color:#F3CD9E; color:#92600F; }
+.team-performance-dashboard .form-result.form-l { background:#FFF1F3; border-color:#F6CBD2; color:#D71932; }
+.team-performance-dashboard .form-result.form-unknown { background:var(--panel-soft); border-color:var(--line-strong); color:var(--dim); }
+.team-performance-dashboard .form-empty { color:var(--muted); font-size:12px; }
+
+.team-performance-dashboard .warnings { margin-top:18px; padding:16px; border:1px solid #F0D6AD; border-radius:13px; background:#FFFAF2; color:#7A5019; font-size:13px; line-height:1.8; }
+.team-performance-dashboard .warnings strong { display:block; margin-bottom:8px; color:var(--text); }
+.team-performance-dashboard .warnings ul { margin:0; padding-left:18px; }
+
+@media(max-width:900px) {
+  .team-performance-dashboard .filter-strip { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .team-performance-dashboard .kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .team-performance-dashboard .analysis-panels { grid-template-columns:1fr; }
+  .team-performance-dashboard .form-rows { flex-direction:column; gap:14px; }
+}
+@media(max-width:700px) {
+  .team-performance-dashboard .filter-strip { grid-template-columns:1fr; }
+  .team-performance-dashboard .kpi-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .team-performance-dashboard .team-bar { flex-direction:column; align-items:flex-start; gap:14px; }
+  .team-performance-dashboard .sample-badge { align-self:flex-start; }
+  .team-performance-dashboard .outcome-track { margin-bottom:12px; }
+  .team-performance-dashboard .split-row { flex-direction:column; align-items:flex-start; gap:8px; }
+  .team-performance-dashboard .mini-track { width:100%; }
+  .team-performance-dashboard .form-rows { gap:12px; }
+}
+.team-performance-dashboard .team-analysis-links { display:flex; flex-wrap:wrap; gap:16px; margin-block:12px; }
+.team-performance-dashboard .team-analysis-links a { color:var(--premium-red); text-decoration:underline; }
+.team-performance-dashboard .form-list { flex-wrap:wrap; }
+.team-performance-dashboard .filter-strip { grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); }
+.team-performance-dashboard .kpi-grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr)); }
+.team-performance-dashboard .analysis-panels { grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr)); }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .team-performance-dashboard .kpi-card { transition:transform 160ms ease,box-shadow 160ms ease; }
+  .team-performance-dashboard .kpi-card:hover { transform:translateY(-2px); box-shadow:var(--premium-shadow); }
+}
