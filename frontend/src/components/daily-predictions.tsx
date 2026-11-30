@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { archiveLeagues, archiveSeasons } from "@/lib/archive-scope";
 import { dailyAnalysisHref, dailyQuery, type DailyMatch } from "@/lib/daily-analysis-link";
 import { R2DailyBulletin } from "./r2-daily-bulletin";
 import styles from "./r2-learning.module.css";
@@ -15,7 +14,6 @@ const reasons: Record<string, string> = {
   WAITING_FOR_SOURCE: "Bu sezon için doğrulanmış kaynak bekleniyor.",
   VERIFIED_FIXTURE_NOT_FOUND: "Maç doğrulanmış arşivde bulunamadı.",
 };
-const leagueNames = ["Bundesliga", "Premier League", "La Liga", "Ligue 1", "Serie A", "Belçika Pro League", "Süper Lig"];
 const markets: Record<string, string> = { "1X2": "Maç sonucu", OVER_UNDER_2_5: "2,5 gol", BTTS: "Karşılıklı gol" };
 const selections: Record<string, string> = { OVER: "Üst", UNDER: "Alt", YES: "Var", NO: "Yok" };
 const number = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 });
@@ -26,8 +24,6 @@ type Preview = {
   probabilities?: Record<string, Record<string, number>>;
   source_evidence: { latest_input_observation: string | null };
 };
-type Evaluation = { status: string; sample_size: number; evaluated: number; model_version: string;
-  excluded: Record<string, number> };
 
 function useReport<T>(endpoint: string, query: string) {
   const [result, setResult] = useState<{ query: string; data?: T; error?: string }>();
@@ -47,14 +43,10 @@ function useReport<T>(endpoint: string, query: string) {
 }
 
 export function DailyPredictions({ match }: { match?: DailyMatch }) {
-  const [league, setLeague] = useState(match?.league ?? "de.bl1");
-  const [season, setSeason] = useState(match?.season ?? "2026-2027");
-  const [evaluationQuery, setEvaluationQuery] = useState("");
   const preview = useReport<Preview>("probabilities", match ? dailyQuery(match).toString() : "");
-  const evaluation = useReport<Evaluation>("model-evaluation", evaluationQuery);
   const report = preview?.data;
   return <section className={styles.root} aria-labelledby="prediction-v3-title">
-    <header className={styles.hero}><h2 id="prediction-v3-title">Günlük maç modeli</h2></header>
+    <header className={styles.hero}><h2 id="prediction-v3-title">Günlük deneysel tahminler</h2></header>
     <R2DailyBulletin />
     <div className={styles.comparison}>
       <article className={styles.card}>
@@ -77,28 +69,6 @@ export function DailyPredictions({ match }: { match?: DailyMatch }) {
                   `${selections[key] ?? key} %${number.format(value)}`).join(" · ")}</dd></div>)}</dl>
             </> : <p role="status">{reasons[report.status] ?? "Model çıktısı bulunamadı."}</p>}
           </>}
-      </article>
-      <article className={styles.card}>
-        <h2>Tahmin geçmişi</h2><p>Doğrulanmış V3 maç öncesi yayın kaydı bulunmuyor.</p>
-      </article>
-      <article className={styles.card}>
-        <h2>Model performansı</h2>
-        <form onSubmit={event => { event.preventDefault(); setEvaluationQuery(new URLSearchParams({ league, season }).toString()); }}>
-          <div className={styles.controls}>
-            <label>Performans ligi<select value={league} onChange={event => { setLeague(event.target.value); setEvaluationQuery(""); }}>
-              {archiveLeagues.map((value, index) => <option key={value} value={value}>{leagueNames[index]}</option>)}
-            </select></label>
-            <label>Performans sezonu<select value={season} onChange={event => { setSeason(event.target.value); setEvaluationQuery(""); }}>
-              {archiveSeasons.map(value => <option key={value}>{value}</option>)}
-            </select></label>
-          </div>
-          <button type="submit">Değerlendirme durumunu göster</button>
-        </form>
-        {evaluationQuery && (!evaluation ? <p role="status">Doğrulanmış kayıtlar okunuyor…</p> : evaluation.error
-          ? <p role="alert">{evaluation.error}</p> : evaluation.data && <p role="status">
-            {evaluation.data.model_version} · Değerlendirilen {evaluation.data.evaluated}/{evaluation.data.sample_size}.
-            Maç öncesi yayın kanıtı bulunmadığı için Brier, Log Loss, kalibrasyon ve isabet oranı hesaplanamadı.
-          </p>)}
       </article>
     </div>
   </section>;

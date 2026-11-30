@@ -3,10 +3,11 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app.analysis import prediction_ledger_v4 as gate
 from app.analysis.daily_prediction import VERSION, MARKETS
-from app.api.prediction_ledger_v4 import readiness
+from app.main import app
 
 
 def example():
@@ -111,9 +112,13 @@ def test_target_not_training_and_model_version():
 
 
 def test_readiness_does_not_invent_predictions_or_accuracy():
-    value = readiness()
+    client = TestClient(app)
+    value = client.get("/api/v1/analysis/v4/ledger-readiness").json()
     assert value["can_publish"] is False
     assert value["can_settle"] is False
     assert value["status"] == "NOT_CONFIGURED"
     assert value["model_evaluation"] == "NOT_EVALUABLE"
     assert value["verified_publications"] == 0
+    assert client.get("/api/v1/analysis/v4/ledger").json()["items"] == []
+    assert client.get("/api/v1/analysis/v4/performance").json()["status"] == "NOT_EVALUABLE"
+    assert client.post("/api/v1/analysis/v4/ledger").status_code == 405

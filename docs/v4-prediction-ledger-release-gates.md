@@ -1,50 +1,55 @@
-# V4 publication ledger: deployment gates
+# V4 prediction ledger release gates
 
-## Current status
+V4 extends PR #71's publication and evidence tables. The active Alembic chain is
+0010 → 0011 → 0012 → 0013. The old V3 migration sketch remains outside the active
+chain for reference. An upgrade installs no credentials and copies no V3 records.
 
-This PR adds an **offline consistency validator** for candidate Poisson predictions
-and a read-only `GET /api/v1/analysis/v4/ledger-readiness` endpoint. It does
-**not** record, publish, sign, deliver, or evaluate any predictions. It does not
-connect to PostgreSQL or R2. Until an independently verifiable pre-match
-publication and final result evidence chain exists, V3 prediction model
-evaluation remains `NOT_EVALUABLE`.
+## Independent evidence
 
-The existing draft PR #71 contains a separate Prediction Ledger foundation,
-including database migrations 0011/0012, role separation and signed evidence
-validation. Its base is `main`, not the Render service branch
-`codex/render-single-service`. **Do not merge PR #71 directly into production**
-without reviewing schema compatibility, migration head and privilege policy.
+The writer service must authenticate using a dedicated PostgreSQL login with
+`ma_ledger_writer`. The call to `prediction_bundle_v4.record` defaults off. It
+requires an independently signed exact kickoff and loads verified R2 itself. It
+uses the database clock and one transaction to store the model output, the R2
+match identities, source observations and time cutoff. An idempotency retry can
+replay an exact intent. A correction appends a new version before kickoff.
 
-## Release phases
+Use distinct transport and verifier identities. A `ma_ledger_verifier` login
+accepts the signed receipt of an independent audience observer only while the
+match is still in the future. A separate `ma_ledger_result_verifier` login accepts
+a subsequent independently signed normal-time result from at least two approved
+organizations. Absent or conflicting evidence leaves the record pending or
+unverified. To withdraw a previously verified result, append a signed disputed,
+retracted, cancelled or postponed result. Do not overwrite an event.
 
-1. Merge and validate the offline gate (this PR). It cannot publish anything.
-2. Integrate or adapt PR #71 on a new branch from the latest Render service branch.
-   Review 0011/0012 against current 0010 head and V3's staged
-   `backend/migrations/controlled/daily_prediction_v3.py`, preventing duplicate
-   ledgers or competing migration chains. Test in isolated PostgreSQL with
-   migration upgrade/rollback and concurrent idempotency checks.
-3. Establish **trusted kickoff times** (a date-only R2 fixture is insufficient).
-   Verify the underlying fixture identity and observation timestamps.
-4. Install **separate least-privilege writer and verifier roles**, with an
-   independent published delivery receipt bound to the immutable prediction
-   digest. A request-provided timestamp or self-signed receipt is not proof.
-5. Configure separately approved prediction publication transport and trusted
-   independent result evidence with revision/conflict protection. Explicit
-   enable flags should default OFF. Never auto-publish historical V3 previews.
-6. Only after successful audited pre-match publications and settled results,
-   expose evaluation metrics on a distinct verified evidence subset.
-   Preserve `NOT_EVALUABLE` when that subset is empty.
+The internal `published_at` column retained from PR #71 is the intent clock.
+The V4 public view uses the independent delivery observation as publication
+time. The public API rechecks the kickoff and delivery signatures, content
+digest and time ordering, plus the latest result signature and source policy.
+It only computes performance for verified deliveries with a verified final
+score. A new unpublished revision does not remove a prior verified delivery.
 
-## Invariants
+## Controlled Render rollout
 
-- `observation_cutoff <= created_at < kickoff_at`, with trusted UTC-aware times.
-- All input observation times must be no later than the cutoff.
-- Training IDs must be unique and exclude the target match.
-- Each model market distribution must contain exactly the expected labels,
-  with finite [0, 1] probabilities summing to 1.
-- Snapshot SHA-256 is an integrity digest, **not** publication proof.
-- Neither V3's experimental prediction cards nor existing odds/P&L have verified
-  success metrics until independent evidence exists.
+1. Validate migration upgrade and empty rollback on isolated PostgreSQL. Rehearse
+   backup and recovery before production migration approval. The normal rollback
+   refuses to drop a nonempty ledger or assigned roles.
+2. Have the DBA approve cluster role creation and audit public schema privileges.
+   Keep migration owner, reader, recorder, delivery verifier and result verifier
+   identities separate. Provision no permissions through the web application.
+3. With separate approval, migrate production before deploying the new build,
+   since operational readiness checks the Alembic head. Verify old V3 routes and
+   public health before enabling any V4 integration.
+4. Enable the optional read side with `PREDICTION_LEDGER_READER_URL` and
+   `PREDICTION_LEDGER_TRUST`. The first must be a least-privilege PostgreSQL
+   login. The latter is a JSON array of trust entries with `kind`, `authority`,
+   `key_id` and base64 raw Ed25519 `public_key`. Delivery entries require
+   `audience`. Result entries require `sources` triples of source name,
+   organization and permission reference. Use distinct authorities and keys for
+   KICKOFF, DELIVERY and RESULT. No private keys belong in the web workload.
+5. Keep recording and both verification operations off until exact kickoff,
+   independently observed delivery and licensed result adapters are reviewed.
+   Conduct an approved one-match rehearsal and verify publicly visible proof
+   plus the final metrics. Date-only fixtures remain ineligible for publication.
 
-No production SQL migration, R2 write, Render deploy or worker activation is
-authorized by this PR.
+This branch does not migrate production, publish predictions, write to R2 or
+trigger a deploy. With the read side unconfigured, performance is NOT_EVALUABLE.

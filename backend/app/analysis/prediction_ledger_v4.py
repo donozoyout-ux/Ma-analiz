@@ -71,7 +71,7 @@ def snapshot_digest(snapshot: dict) -> str:
         raise TypeError("UNSUPPORTED_SNAPSHOT_TYPE")
     raw = json.dumps(snapshot, default=encode, sort_keys=True,
                      separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode()
-    if len(raw) > 32768:
+    if len(raw) > 131072:
         raise ValueError("SNAPSHOT_TOO_LARGE")
     return sha256(raw).hexdigest()
 

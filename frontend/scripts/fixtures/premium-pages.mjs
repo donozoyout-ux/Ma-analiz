@@ -57,6 +57,16 @@ export function fixture(url, mode) {
    away_team:match.away_team,date:url.searchParams.get('day')},sample_size:null,source_evidence:{}}};
  if(path==='/api/v1/analysis/v3/model-evaluation')return {body:{status:'NOT_EVALUABLE',sample_size:100,
   evaluated:0,model_version:'venue-poisson-v3.1',excluded:{MISSING_PREMATCH_PUBLICATION:100}}};
+ if(path==='/api/v1/analysis/v4/ledger')return {body:mode==='ledger-verified'
+  ?{status:'AVAILABLE',next_offset:null,items:[{id:uid,home_team:match.home_team,away_team:match.away_team,
+   season:'2026-2027',league:'de.bl1',model_version:'TEST',publication_version:1,status:'FINAL',
+   probabilities:{'1X2':{'1':.65,'X':.2,'2':.15}},actual_score:[2,1],kickoff_at:match.start_time,published_at:'2026-11-24T10:00:00Z'}]}
+  :{status:'NOT_CONFIGURED',items:[],next_offset:null}};
+ if(path==='/api/v1/analysis/v4/performance')return {body:mode==='ledger-verified'
+  ?{status:'AVAILABLE',groups:[{dimension:'overall',scope:'all',evaluated:1,verified_publications:1,
+   markets:{'1X2':{accuracy:1,brier:.24,log_loss:.4,won:1,lost:0,
+    calibration:[{selection:'1',range:[.6,.7],n:1,mean_probability:.65,observed_rate:1}]}}}]}
+  :{status:'NOT_EVALUABLE',groups:[]}};
  if(path.startsWith('/api/v1/analysis/'))return {body:null};
  if(mode==='empty')return {body:[]};
  if(path==='/api/v1/predictions')return {body:[{id:'synthetic-prediction',match_id:uid,created_at:clock,analysis_timestamp:clock,published_at:null,market:'MATCH_RESULT',selection:'HOME',probability:.5,confidence:.5,model_version:'SENTETİK-TEST',evidence_status:'NOT_VERIFIED',status:'PENDING',settled_at:null}]};

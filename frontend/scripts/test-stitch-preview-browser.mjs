@@ -337,7 +337,18 @@ try {
   await evaluate(`${section}.querySelector('a[href^="/predictions?"]').click()`);
   await wait("!!document.querySelector('#prediction-v3-title') && document.querySelector('main').textContent.includes('Maç öncesi zaman kanıtı yetersiz')");
   await check('v3_prediction_no_overflow_'+width,"document.documentElement.scrollWidth<=innerWidth");
-  await check('v3_no_false_history_'+width,"document.querySelector('main').textContent.includes('Doğrulanmış V3 maç öncesi yayın kaydı bulunmuyor')");
+  const ledger="document.querySelector('#ledger-v4-title')?.closest('section')";
+  await wait(`!!${ledger} && ${ledger}.textContent.includes('performans hesaplanamıyor')`);
+  await check('v4_no_false_history_'+width,`${ledger}.textContent.includes('V4 salt okunur defteri henüz yapılandırılmadı.') && !${ledger}.querySelector('meter')`);
+  await evaluate(`${ledger}.querySelectorAll('nav button')[1].click()`);
+  await check('v4_pending_tab_'+width,`${ledger}.querySelectorAll('nav button')[1].getAttribute('aria-pressed')==='true'`);
+  await check('v4_ledger_no_overflow_'+width,"document.documentElement.scrollWidth<=innerWidth");
+  mode='ledger-verified';
+  await call('Page.navigate',{url:new URL('/predictions',base).href});
+  await wait(`!!${ledger}?.querySelector('meter') && ${ledger}.textContent.includes('Doğrulanmış sonuç · 2–1')`);
+  await evaluate(`${ledger}.querySelectorAll('nav button')[2].click()`);
+  await check('v4_verified_result_and_calibration_'+width,`${ledger}.textContent.includes('Doğrulanmış sonuç · 2–1') && ${ledger}.querySelectorAll('meter').length===2 && document.documentElement.scrollWidth<=innerWidth`);
+  mode='fixture';
  }
  assert.equal(errors.length,0,errors.join(','));
  console.log(`STITCH_BROWSER_PASS ${checks.length} checks; 36 screenshots (12 preview + 12 live + 3 match center + 9 Phase 3 responsive)`);
