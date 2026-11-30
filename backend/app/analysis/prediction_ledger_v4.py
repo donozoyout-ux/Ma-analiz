@@ -33,8 +33,9 @@ def validate_snapshot(snapshot: dict, *, trusted_now: datetime) -> dict:
     kickoff = snapshot.get("kickoff_at")
     if kickoff is None:
         return {"status": "KICKOFF_UNKNOWN", "publication_eligible": False}
-    cutoff, created, kickoff, now = (utc(snapshot.get(k)) for k in
-                                     ("observation_cutoff", "created_at", "kickoff_at")) + (utc(trusted_now),)
+    cutoff, created, kickoff = [utc(snapshot.get(k)) for k in
+                                    ("observation_cutoff", "created_at", "kickoff_at")]
+    now = utc(trusted_now)
     if not cutoff <= created <= now or not created < kickoff:
         raise ValueError("INVALID_TEMPORAL_ORDER")
     observations = snapshot.get("input_observed_at")
