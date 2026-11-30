@@ -38,6 +38,12 @@ def catalog(conn):
 def identity_status(info, observed, *, resource_id, expected_database, service_id):
     if service_id != SERVICE_ID or not re.fullmatch(r"dpg-[a-z0-9]+-a", resource_id or "") or not expected_database:
         return "DATABASE_IDENTITY_UNVERIFIED"
+    # The existing production readiness gate rejects legacy named databases.
+    # Never allow this V4 tool to attest or export a target that gate rejects.
+    from app.jobs.production_readiness import LEGACY_DATABASE_NAMES
+    normalized = expected_database.casefold()
+    if normalized in LEGACY_DATABASE_NAMES or normalized.startswith("cb"):
+        return "LEGACY_DATABASE_REJECTED"
     host = info.get("host", "")
     # Render internal resource name, never a prefix match or an external pooler alias.
     if (host != resource_id or info.get("port", "5432") != "5432"
