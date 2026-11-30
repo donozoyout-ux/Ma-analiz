@@ -101,7 +101,9 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
  },[data,day,activeLeague,query,status,today]);
  const failedLeagues=data?.failures.map(row=>LEAGUES.find(item=>item.id===row.league_id)?.short??row.league_id).join(", ");
  const clear=()=>{setLeague("all");setStatusFilter("upcoming");setDay("");setQuery("");};
- return <section className="card match-list-panel fixture-bulletin" aria-label="Günlük ve yaklaşan futbol maçları">
+ return <>
+  {(!statusMode || statusMode==="scheduled") && <R2DailyBulletin />}
+  <section className="card match-list-panel fixture-bulletin" aria-label="Günlük ve yaklaşan futbol maçları">
   <header className="fixture-bulletin-header">
    <div className="fixture-bulletin-title"><span className="fixture-bulletin-eyebrow"><Trophy size={14} aria-hidden="true"/> MA-ANALİZ / MAÇ BÜLTENİ</span>
     <h2>{variant==="home"?"Bugün ve yaklaşan maçlar":statusMode==="live"?"Canlı karşılaşmalar":statusMode==="finished"?"Tamamlanan karşılaşmalar":statusMode==="scheduled"?"Yaklaşan karşılaşmalar":"Canlı ve yaklaşan maçlar"}</h2>
@@ -176,10 +178,9 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
       </table>
      </div>}
    </div>}
-  <R2DailyBulletin />
   <footer className="fixture-bulletin-footer">
    <span>Son kaynak gözlemi: {data?formatMatchTime(data.last_observed_at):"—"} · Kaynak penceresi: {data?.matches.length??"—"} karşılaşma.</span>
    <span>15 dakika kaynak önbelleği · anlık yayın garantisi yok · SQL/R2 arşivi veya doğrulanmış oran değildir.</span>
   </footer>
- </section>;
+ </section></>;
 }

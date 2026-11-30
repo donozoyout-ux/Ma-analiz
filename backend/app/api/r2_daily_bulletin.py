@@ -14,7 +14,8 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Query
 
 from app.api.european_league_r2 import verify_metadata
-from app.jobs.european_league_r2 import BUCKET, digest, prefix_for, source_for, source_versions
+from app.jobs.european_league_r2 import BUCKET, digest, prefix_for, source_block, source_for, source_versions
+from app.jobs.archive_inventory import merge_archives, read_legacy
 from app.storage.r2 import R2ObjectStore, parquet_rows
 
 router = APIRouter(tags=["R2 daily fixtures"])
@@ -40,15 +41,18 @@ def read_day(store, league: str, season: str, day: date) -> list[dict]:
     """Only open manifests for the requested day; verify each receipt and row."""
     source = source_for(league, season)
     prefix = prefix_for(source)
-    manifests = store.list_objects(f"{prefix}/manifests/{day.isoformat()}/")
+    manifest_prefix = f"{prefix}/manifests/{day.isoformat()}"
+    manifests = store.list_objects(manifest_prefix)
     approved = {pin.revision: (rank, pin)
                 for rank, pin in enumerate(source_versions(league, season))}
     candidates: dict[int, list[dict]] = {}
+    raw_hashes: dict[int, str] = {}
     score_evidence: dict[str, tuple[int, int]] = {}
     for obj in manifests:
         manifest_raw = store.get_object(obj.key)
         manifest_sha = digest(manifest_raw)
-        if obj.key != f"{prefix}/manifests/{day}/{manifest_sha}.json":
+        legacy = obj.key == f"{manifest_prefix}.json"
+        if not legacy and obj.key != f"{manifest_prefix}/{manifest_sha}.json":
             raise ValueError("DAILY_MANIFEST_KEY_MISMATCH")
         verify_metadata(store, obj.key, len(manifest_raw), manifest_sha)
         m = json.loads(manifest_raw)
@@ -61,8 +65,10 @@ def read_day(store, league: str, season: str, day: date) -> list[dict]:
             raise ValueError("DAILY_INVALID_SHA")
         if not isinstance(raw_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", raw_sha):
             raise ValueError("DAILY_INVALID_RAW_SHA")
-        key = f"{prefix}/date={day}/slice={sha}.parquet"
-        if (m.get("parquet_key") != key or m.get("snapshot_id") != sha
+        if raw_hashes.setdefault(rank, raw_sha) != raw_sha:
+            raise ValueError("DAILY_SAME_REVISION_CONFLICT")
+        key = f"{prefix}/date={day}/" + ("matches.parquet" if legacy else f"slice={sha}.parquet")
+        if (m.get("parquet_key") != key or (not legacy and m.get("snapshot_id") != sha)
                 or m.get("date") != day.isoformat() or m.get("league") != league
                 or m.get("season") != season or m.get("source") != pin.url
                 or m.get("licence") != pin.licence or m.get("licence_url") != pin.licence_url):
@@ -98,20 +104,29 @@ def read_day(store, league: str, season: str, day: date) -> list[dict]:
 
 def build_daily(day: date, *, store_factory=R2ObjectStore) -> dict:
     today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
-    if abs((day - today).days) > 14:
+    if day < date(2024, 7, 1) or (day - today).days > 14:
         raise ValueError("DAY_OUT_OF_WINDOW")
     season = _season(day)
-    if season != "2026-2027":
+    if season not in {"2024-2025", "2025-2026", "2026-2027"}:
         raise ValueError("SEASON_NOT_AVAILABLE")
     output = []
     failures = []
+    blocked = []
+    available = []
     store = store_factory()
     try:
         if store.bucket != BUCKET:
             raise ValueError("R2_BUCKET_MISMATCH")
-        for league, name in LEAGUES.items():
+        for league, name in {**LEAGUES, "tr.1": "Süper Lig"}.items():
+            if reason := source_block(league, season):
+                blocked.append({"league_id": league, "reason": reason})
+                continue
             try:
                 rows = read_day(store, league, season, day)
+                if season < "2026-2027":
+                    legacy = [row for row in read_legacy(store, league, season) if row["date"] == day.isoformat()]
+                    rows = merge_archives(legacy, rows)
+                available.append(league)
                 for r in rows:
                     output.append({
                         "id": r["id"], "league_id": league, "league_name": name,
@@ -130,7 +145,7 @@ def build_daily(day: date, *, store_factory=R2ObjectStore) -> dict:
     output.sort(key=lambda r: (r["league_id"], r["home_team"], r["away_team"]))
     return {"day": day.isoformat(), "season": season, "matches": output,
             "failures": failures,
-            "blocked_leagues": [{"league_id": "tr.1", "reason": "BLOCKED_SOURCE_LICENSE"}],
+            "blocked_leagues": blocked, "available_leagues": available,
             "live_guaranteed": False, "kickoff_time_available": False}
 
 
@@ -150,8 +165,10 @@ def daily_fixtures(day: date = Query(...)):
         raise HTTPException(status_code=503, detail="R2_DAILY_UNAVAILABLE") from exc
     except Exception as exc:
         raise HTTPException(status_code=503, detail="R2_DAILY_UNAVAILABLE") from exc
-    if len(result["failures"]) == len(LEAGUES):
+    if result["failures"] and not result["available_leagues"]:
         raise HTTPException(status_code=503, detail="ALL_R2_DAILY_SOURCES_UNAVAILABLE")
     with _LOCK:
+        if len(_CACHE) >= 64 and key not in _CACHE:
+            _CACHE.pop(next(iter(_CACHE)))
         _CACHE[key] = (time.monotonic(), result)
     return result

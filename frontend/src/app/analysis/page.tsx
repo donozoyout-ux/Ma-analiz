@@ -7,6 +7,7 @@ import { R2Learning } from "@/components/r2-learning";
 import { AdvancedMatchAnalysis } from "@/components/advanced-match-analysis";
 import { archiveScope } from "@/lib/archive-scope";
 import { dailyMatch } from "@/lib/daily-analysis-link";
+import { R2DailyBulletin } from "@/components/r2-daily-bulletin";
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
   const active = selectedTab("analysis", params.tab);
@@ -32,6 +33,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     </> : <>
       <Link className="quiet-button" href="/team-performance">Takım performansı</Link>
       <Link className="quiet-button" href={`/analysis?${advancedQuery}`}>Gelişmiş analiz</Link>
+      <R2DailyBulletin initialLeague={typeof params.league === "string" ? scope.league : undefined} initialDay={day} />
       <R2Learning key={JSON.stringify(initial)} initial={initial} />
       <details className="stitch-analysis-technical">
         <summary>Önceki performans ve model kayıtları</summary>

@@ -50,14 +50,27 @@ def test_daily_partial_source_failures_are_visible(monkeypatch):
 def test_daily_rejects_unsupported_date_before_r2_access():
     today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
     with pytest.raises(ValueError, match="DAY_OUT_OF_WINDOW"):
-        bulletin.build_daily(today.replace(year=today.year - 2), store_factory=lambda: (_ for _ in ()).throw(AssertionError("read R2")))
+        bulletin.build_daily(today.replace(year=2023), store_factory=lambda: (_ for _ in ()).throw(AssertionError("read R2")))
 
 
 def test_endpoint_fail_closed_when_every_r2_source_unavailable(monkeypatch):
     bulletin._CACHE.clear()
     today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
     monkeypatch.setattr(bulletin, "build_daily", lambda day: {
-        "failures": [{"league_id": code} for code in bulletin.LEAGUES], "matches": []})
+        "failures": [{"league_id": code} for code in bulletin.LEAGUES], "matches": [], "available_leagues": []})
     with pytest.raises(HTTPException) as exc:
         bulletin.daily_fixtures(today)
     assert exc.value.status_code == 503
+
+
+def test_turkish_historical_daily_matches_are_available(monkeypatch):
+    day = datetime(2025, 5, 25).date()
+    monkeypatch.setattr(bulletin, "read_day", lambda *_: [])
+    monkeypatch.setattr(bulletin, "read_legacy", lambda store, league, season: [{
+        "id": "synthetic", "home_team": "A", "away_team": "B", "date": day.isoformat(),
+        "regulation": [1, 0], "verification": "SOURCE_REPORTED",
+    }] if league == "tr.1" else [])
+    result = bulletin.build_daily(day, store_factory=FakeStore)
+    assert not result["blocked_leagues"]
+    assert result["matches"][0]["league_id"] == "tr.1"
+    assert result["matches"][0]["score"] == [1, 0]

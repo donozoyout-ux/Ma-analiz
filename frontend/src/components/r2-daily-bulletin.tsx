@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, RefreshCw, ShieldCheck } from "lucide-react";
 import { archiveHref } from "@/lib/archive-scope";
@@ -17,15 +17,18 @@ const LEAGUES = [
  {id:"it.1",label:"Serie A"}, {id:"fr.1",label:"Ligue 1"},
  {id:"be.1",label:"Belçika Pro League"}, {id:"tr.1",label:"Süper Lig"},
 ] as const;
-export function R2DailyBulletin() {
+const MIN_DAY="2024-07-01";
+const shiftDay=(day:string,offset:number)=>new Date(Date.parse(day)+offset*86400000).toISOString().slice(0,10);
+export function R2DailyBulletin({initialLeague, initialDay}: {initialLeague?: string; initialDay?: string} = {}) {
+ const dateId=useId();
  const [today,setToday]=useState("");
  const [day,setDay]=useState("");
- const [league,setLeague]=useState("all");
+ const [league,setLeague]=useState(LEAGUES.find(item=>item.id===initialLeague)?.id??"all");
  const [version,setVersion]=useState(0);
  const [data,setData]=useState<Report|null>(null);
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState("");
- useEffect(()=>{const t=istanbulDay(new Date());setToday(t);setDay(t);},[]);
+ useEffect(()=>{const t=istanbulDay(new Date());setToday(t);setDay(initialDay && validDay(initialDay)?initialDay:t);},[initialDay]);
  useEffect(()=>{
   if(!today||!validDay(day))return;
   const controller=new AbortController();
@@ -45,16 +48,18 @@ export function R2DailyBulletin() {
   return ()=>controller.abort();
  },[day,today,version]);
  const selected=useMemo(()=>data?.matches.filter(x=>league==="all"||x.league_id===league)??[],[data,league]);
- const blocked=league==="tr.1"||league==="all";
+ const blocked=(data?.blocked_leagues??[]).some(item=>item.reason==="BLOCKED_SOURCE_LICENSE" && (league==="all"||item.league_id===league));
  const failures=(data?.failures??[]).filter(x=>league==="all"||x.league_id===league);
- const min=today?new Date(new Date(today+"T12:00:00+03:00").getTime()-14*86400000).toISOString().slice(0,10):undefined;
- const max=today?new Date(new Date(today+"T12:00:00+03:00").getTime()+14*86400000).toISOString().slice(0,10):undefined;
+ const max=today?shiftDay(today,14):undefined;
  return <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-6" aria-label="Yedi lig günlük R2 fikstürü">
   <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
    <div><h3 className="text-lg font-bold text-slate-900">7 Lig · Günlük maçlar</h3>
     <p className="mt-1 text-xs text-slate-600">Doğrulanmış R2 kaynak fikstürleri · tarih bazlı · canlı skor veya kesin başlama saati değildir.</p></div>
-   <div className="flex items-center gap-2"><label htmlFor="r2-daily-date" className="text-xs text-slate-600">Tarih (TSİ)</label>
-    <input id="r2-daily-date" type="date" aria-label="R2 günlük maç tarihi" value={day} min={min} max={max} onChange={e=>setDay(e.target.value)} className="rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900"/>
+   <div className="flex flex-wrap items-center gap-2"><label htmlFor={dateId} className="text-xs text-slate-600">Tarih (TSİ)</label>
+    <input id={dateId} type="date" aria-label="R2 günlük maç tarihi" value={day} min={MIN_DAY} max={max} onChange={e=>setDay(e.target.value)} className="rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900"/>
+    <button type="button" disabled={!validDay(day)||day<=MIN_DAY} onClick={()=>setDay(shiftDay(day,-1))} className="rounded-lg border border-slate-300 px-2 py-2 text-xs">Önceki gün</button>
+    <button type="button" onClick={()=>setDay(today)} className="rounded-lg border border-slate-300 px-2 py-2 text-xs">Bugün</button>
+    <button type="button" disabled={!validDay(day)||!max||day>=max} onClick={()=>setDay(shiftDay(day,1))} className="rounded-lg border border-slate-300 px-2 py-2 text-xs">Sonraki gün</button>
     <button type="button" aria-label="R2 günlük maçlarını yenile" onClick={()=>setVersion(n=>n+1)} className="rounded-lg border border-slate-300 p-2"><RefreshCw size={16}/></button>
    </div>
   </div>
@@ -62,11 +67,12 @@ export function R2DailyBulletin() {
    {LEAGUES.map(l=><button key={l.id} type="button" onClick={()=>setLeague(l.id)} aria-pressed={league===l.id}
     className={"rounded-full border px-3 py-2 text-xs font-semibold transition-colors "+(league===l.id?"border-red-700 bg-red-50 text-red-800":"border-slate-200 bg-white text-slate-700 hover:border-red-300")}>{l.label}</button>)}
   </div>
-  {loading?<p role="status" className="py-5 text-sm text-slate-600">R2 günlük maçları okunuyor…</p>:
+  {!validDay(day) && today?<p role="status" className="py-5 text-sm text-slate-600">Bir maç tarihi seçin.</p>:
+   loading?<p role="status" className="py-5 text-sm text-slate-600">R2 günlük maçları okunuyor…</p>:
    error?<div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{error}. Bu, maç olmadığı anlamına gelmez.</div>:
    <>
     {failures.length>0&&<p role="alert" className="mb-3 text-sm text-amber-800">Bazı liglerin R2 verisi okunamadı: {failures.map(x=>LEAGUES.find(l=>l.id===x.league_id)?.label??x.league_id).join(", ")}.</p>}
-    {blocked&&<p className="mb-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">Süper Lig 2026–27 için kaynak/lisans engeli devam ediyor. <Link href={archiveHref("tr.1")} className="font-semibold text-red-700 underline">Mevcut Süper Lig arşivine git</Link>.</p>}
+    {blocked&&<p className="mb-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">Süper Lig {data?.season} için kaynak/lisans engeli var. Daha eski bir tarih seçebilir veya <Link href={archiveHref("tr.1")} className="font-semibold text-red-700 underline">Süper Lig arşivine gidebilirsiniz</Link>.</p>}
     <p className="mb-3 text-xs text-slate-600">{selected.length} karşılaşma · {day} · saat bilgisi R2 arşivinde bulunmuyor</p>
     {selected.length===0?<div className="rounded-lg border border-dashed border-slate-200 p-5 text-sm text-slate-600">
       Bu tarih ve lig için okunabilen maç bulunamadı. Bu, maç oynanmadığının veya programlanmadığının kesin kanıtı değildir.
@@ -82,6 +88,6 @@ export function R2DailyBulletin() {
       </article>)}
      </div>}
    </>}
-  <p className="mt-4 text-xs text-slate-500">Bu bölüm OpenFootball/R2 tarihli arşiv kayıtlarını gösterir. Üstteki OpenLigaDB bülteni ayrı kaynaktır; maç saati ve canlı durum bilgisi yalnız sağlanmışsa gösterilir.</p>
+  <p className="mt-4 text-xs text-slate-500">R2 tarihli arşiv kayıtları. OpenLigaDB ayrı bir kaynaktır.</p>
  </section>;
 }

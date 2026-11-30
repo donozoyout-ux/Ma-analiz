@@ -330,6 +330,7 @@ try {
   await call('Page.navigate',{url:new URL('/matches',base).href});
   const dailyLink="document.querySelector('[aria-label=\"Yedi lig günlük R2 fikstürü\"] a[href*=\"match_id=synthetic-daily-v3\"]')";
   await wait(`!!${dailyLink}`);
+  await check('daily_seven_league_filters_'+width,"document.querySelectorAll('[aria-label=\"R2 günlük lig seçimi\"] button').length===8");
   await check('v3_daily_fixture_link_'+width,`${dailyLink}.textContent==='Analiz Et' && new URL(${dailyLink}.href).searchParams.get('season')==='2026-2027'`);
   await evaluate(`${dailyLink}.click()`);
   await wait(`!!${section} && ${section}.textContent.includes('Net avantaj yok')`);
