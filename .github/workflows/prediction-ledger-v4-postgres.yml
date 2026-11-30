@@ -42,21 +42,21 @@ jobs:
         env:
           V4_ISOLATED_MIGRATION_URL: postgresql+psycopg://ledger_test@127.0.0.1:55471/ledger71
           V4_ISOLATED_RESTORE_URL: postgresql+psycopg://ledger_test@127.0.0.1:55471/ma_v4_restore
-          PG_SERVICE_CONTAINER: ${{ job.services.postgres.id }}
+          V4_TEST_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           test "$(python -m alembic heads)" = "0013_prediction_bundle (head)"
-          docker exec "$PG_SERVICE_CONTAINER" createdb -U ledger_test ma_v4_restore
+          docker exec "$V4_TEST_CONTAINER" createdb -U ledger_test ma_v4_restore
           for db in ledger71 ma_v4_restore; do
-            docker exec "$PG_SERVICE_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U ledger_test -d "$db" -c "ALTER DATABASE $db SET ma_v4.rehearsal = 'ma-analiz-v4-disposable'"
+            docker exec "$V4_TEST_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U ledger_test -d "$db" -c "ALTER DATABASE $db SET ma_v4.rehearsal = 'ma-analiz-v4-disposable'"
           done
           client_dir="$(mktemp -d)"
           cat > "$client_dir/pg_dump" <<'EOF'
           #!/bin/sh
-          exec docker exec -i "$PG_SERVICE_CONTAINER" env PGTZ=UTC pg_dump -U ledger_test -d ledger71 "$@"
+          exec docker exec -i "$V4_TEST_CONTAINER" env PGTZ=UTC pg_dump -U ledger_test -d ledger71 "$@"
           EOF
           cat > "$client_dir/pg_restore" <<'EOF'
           #!/bin/sh
-          exec docker exec -i "$PG_SERVICE_CONTAINER" env PGTZ=UTC pg_restore -U ledger_test "$@"
+          exec docker exec -i "$V4_TEST_CONTAINER" env PGTZ=UTC pg_restore -U ledger_test "$@"
           EOF
           chmod 700 "$client_dir/pg_dump" "$client_dir/pg_restore"
           PATH="$client_dir:$PATH" python -m pytest -q tests/test_v4_release_tools.py

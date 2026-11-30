@@ -53,3 +53,37 @@ pg_restore --dbname="service=isolated_restore" --exit-on-error --single-transact
 Only after Gates A and B, plus explicit DBA review and privilege separation, should production migration `0010→0011→0012→0013` be proposed for a separate authorization. Disable writers for a controlled window; prove isolated PG 18 compatibility and rollback; take a fresh backup. The V4 reader can be configured **only after** migration and distinct least-privilege roles. Recording/publication/result verification and live automation remain OFF until independent kickoff, public delivery and result evidence are approved and rehearsed on one match.
 
 **Review status:** PR #98 remains draft. The production service continues to run V3; no migration or deployment was authorized by this report.
+
+## Rehearsal tools
+
+Run the modules from `backend`. The preflight must be run within the actual
+Render web service by an authorized operator. Supply the expected resource ID and
+logical database name from separate Render resource metadata. The check binds
+the service ID, exact Render internal hostname and port, and connected database;
+it never prints a DSN. The existing legacy-target guard remains in place.
+
+```bash
+python -m scripts.v4_database_preflight --resource-id "$RESOURCE_ID" --expected-database "$EXPECTED_DATABASE"
+```
+
+For an authorized production export, use direct service connectivity and
+matching PostgreSQL client tools. Provision a **separate durable, access-restricted
+backup mount** and a dedicated 32-byte AES key file under a separate restricted
+location. The host operator must verify the mount and set
+`V4_APPROVED_BACKUP_RESOURCE_ID`. The tool validates file permissions, refuses an
+existing nonempty directory, stores only encrypted dump bytes and authenticates
+the manifest. Keep the key in a separate secret store. The storage approval
+variable is an operator acknowledgment, and does not prove the mount is durable.
+
+```bash
+python -m scripts.v4_backup_verify --resource-id "$RESOURCE_ID" --expected-database "$EXPECTED_DATABASE" \
+  --directory "$RESTRICTED_BACKUP_DIR" --key-file "$KEY_FILE" --execute
+```
+
+`v4_restore_rehearsal` and `v4_migration_rehearsal` require explicit
+`--execute`, a separate loopback database, PostgreSQL 18 and an isolated server
+marker. Restore authenticates the archive before writing and compares an actual
+restore against the backup's single-snapshot inventory. The GitHub workflow uses
+only synthetic match, result, analysis and prediction rows. Its success does not
+establish a recoverable production backup. Run the same restore check against
+the actual encrypted production archive only in an approved isolated environment.
