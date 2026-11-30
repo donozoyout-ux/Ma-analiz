@@ -122,8 +122,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
   for(const match of r2?.matches??[]){
    if(!LEAGUES.some(league=>league.id===match.league_id))continue;
    const identity=[match.date,match.home_team,match.away_team].join("|").toLocaleLowerCase("tr-TR");
-   if(match.league_id==="de.bl1" && (observedBundesliga.has(identity)||
-      data?.available_leagues.includes("de.bl1")))continue;
+   if(match.league_id==="de.bl1" && observedBundesliga.has(identity))continue;
    matches.push({id:"r2:"+match.id,provider_match_id:match.id,league_id:match.league_id,
     league_name:match.league_name,home_team:match.home_team,away_team:match.away_team,
     start_time:null,date:match.date,status:match.score?"FINISHED":"FIXTURE_ONLY",
