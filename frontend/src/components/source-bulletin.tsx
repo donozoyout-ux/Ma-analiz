@@ -87,7 +87,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
   if(!today)return;
   const controller=new AbortController();
   const requestedDay=day||today;
-  const daily=Boolean(day) || status==="finished" || status==="all";
+  const daily=Boolean(day) || status==="finished";
   const domestic=["de.bl1","en.pl","es.1","it.1","fr.1","be.1","tr.1"];
   const selectedLeague=domestic.includes(league)?league:"all";
   const days=selectedLeague==="all"?7:14;
