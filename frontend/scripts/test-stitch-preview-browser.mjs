@@ -302,6 +302,32 @@ try {
   }
  }
 
+ for (const width of [390,1440]) {
+  await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<700});
+  await call('Emulation.setTouchEmulationEnabled',{enabled:width<700});
+  const path=new URL('/analysis?view=advanced',base);
+  path.searchParams.set('home','SENTETİK Ev Takımı');
+  path.searchParams.set('away','SENTETİK Konuk Takımı');
+  await call('Page.navigate',{url:path.href});
+  const section="document.querySelector('#analysis-v2-heading')?.closest('section')";
+  const submit=`${section}?.querySelector('button[type=submit]')`;
+  await wait(`!!${submit} && !${submit}.disabled`);
+  await evaluate(`${submit}.click()`);
+  await wait(`${section}.textContent.includes('Net avantaj yok')`);
+  await check('v2_no_overflow_'+width,"document.documentElement.scrollWidth <= innerWidth");
+  const contents=['Net avantaj yok','Son 20 maç','2.5 Üst','Toplam gol / maç','İstatistiksel değerlendirme puanı'];
+  for (const [index, content] of contents.entries()) {
+   await evaluate(`${section}.querySelectorAll('nav button')[${index}].click()`);
+   await wait(`${section}.textContent.includes(${JSON.stringify(content)})`);
+   await check('v2_section_'+index+'_'+width,`${section}.querySelectorAll('nav button')[${index}].getAttribute('aria-pressed')==='true'`);
+  }
+  path.searchParams.set('day','2025-05-01');
+  await call('Page.navigate',{url:path.href});
+  await wait(`!!${submit} && !${submit}.disabled && !!${section}.querySelector('input[type=date]')`);
+  await evaluate(`${submit}.click()`);
+  await wait(`${section}.textContent.includes('erişilebilir olduğu kanıtlanamadı')`);
+  await check('v2_historical_abstains_'+width,`!${section}.textContent.includes('İstatistiksel değerlendirme puanı')`);
+ }
  assert.equal(errors.length,0,errors.join(','));
  console.log(`STITCH_BROWSER_PASS ${checks.length} checks; 36 screenshots (12 preview + 12 live + 3 match center + 9 Phase 3 responsive)`);
 } finally { if(socket) socket.close(); child.kill(); await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{}); }

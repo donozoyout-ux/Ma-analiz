@@ -4,6 +4,7 @@ import { SectionTabs } from "@/components/section-tabs";
 import View0 from "@/components/section-views/performance";
 import View1 from "@/components/section-views/lessons";
 import { R2Learning } from "@/components/r2-learning";
+import { AdvancedMatchAnalysis } from "@/components/advanced-match-analysis";
 import { archiveScope } from "@/lib/archive-scope";
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
@@ -14,10 +15,19 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const team = (value: string | string[] | undefined) => typeof value === "string" ? value.slice(0, 150) : "";
   const day = typeof params.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(params.day) ? params.day : undefined;
   const initial = {league: scope.league, season, day, home: team(params.home), away: team(params.away)};
+  const advanced = params.view === "advanced";
+  const advancedQuery = new URLSearchParams({ view: "advanced", league: scope.league, season: scope.season });
+  if (initial.home) advancedQuery.set("home", initial.home);
+  if (initial.away) advancedQuery.set("away", initial.away);
+  if (initial.day) advancedQuery.set("day", initial.day);
   return <div className="navy-phase3-page navy-p3-analysis">
     <SectionTabs section="analysis" active={active} />
-    {active === "lessons" ? <View1 /> : <>
+    {active === "lessons" ? <View1 /> : advanced ? <>
+      <Link className="quiet-button" href="/analysis">Maç analizi V1</Link>
+      <AdvancedMatchAnalysis key={advancedQuery.toString()} initial={{...initial, season: scope.season}} />
+    </> : <>
       <Link className="quiet-button" href="/team-performance">Takım performansı</Link>
+      <Link className="quiet-button" href={`/analysis?${advancedQuery}`}>Gelişmiş analiz</Link>
       <R2Learning key={JSON.stringify(initial)} initial={initial} />
       <details className="stitch-analysis-technical">
         <summary>Önceki performans ve model kayıtları</summary>
