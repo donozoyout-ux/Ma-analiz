@@ -105,7 +105,8 @@ def build_daily(day: date, *, store_factory=R2ObjectStore) -> dict:
         raise ValueError("SEASON_NOT_AVAILABLE")
     output = []
     failures = []
-    with store_factory() as store:
+    store = store_factory()
+    try:
         if store.bucket != BUCKET:
             raise ValueError("R2_BUCKET_MISMATCH")
         for league, name in LEAGUES.items():
@@ -122,6 +123,10 @@ def build_daily(day: date, *, store_factory=R2ObjectStore) -> dict:
                     })
             except Exception:
                 failures.append({"league_id": league, "reason": "R2_ARCHIVE_UNAVAILABLE"})
+    finally:
+        close = getattr(getattr(store, "client", None), "close", None)
+        if callable(close):
+            close()
     output.sort(key=lambda r: (r["league_id"], r["home_team"], r["away_team"]))
     return {"day": day.isoformat(), "season": season, "matches": output,
             "failures": failures,
