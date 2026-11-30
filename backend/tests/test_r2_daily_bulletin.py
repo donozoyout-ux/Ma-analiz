@@ -74,3 +74,53 @@ def test_turkish_historical_daily_matches_are_available(monkeypatch):
     assert not result["blocked_leagues"]
     assert result["matches"][0]["league_id"] == "tr.1"
     assert result["matches"][0]["score"] == [1, 0]
+
+
+def test_upcoming_window_finds_later_premier_league_fixture_without_kickoff(monkeypatch):
+    from datetime import timedelta
+    today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+    calls = []
+    def fake_day(store, league, season, day):
+        calls.append((league, day))
+        if league == "en.pl" and day == today + timedelta(days=4):
+            return [{"id": "premier-future", "home_team": "A", "away_team": "B",
+                     "date": day.isoformat(), "regulation": None, "verification": "SOURCE_REPORTED"}]
+        return []
+    monkeypatch.setattr(bulletin, "read_day", fake_day)
+    result = bulletin.build_upcoming(today, league="en.pl", days=7, store_factory=FakeStore)
+    assert len(calls) == 7
+    assert {league for league, _ in calls} == {"en.pl"}
+    assert len(result["matches"]) == 1
+    assert result["matches"][0]["date"] == (today + timedelta(days=4)).isoformat()
+    assert result["matches"][0]["kickoff_time"] is None
+    assert result["matches"][0]["status"] == "FIXTURE_ONLY"
+    assert result["matches"][0]["score"] is None
+
+
+def test_upcoming_window_bounded_and_source_failures_visible(monkeypatch):
+    from datetime import timedelta
+    today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+    with pytest.raises(ValueError, match="BROAD_WINDOW_TOO_LARGE"):
+        bulletin.build_upcoming(today, days=8, store_factory=FakeStore)
+    with pytest.raises(ValueError, match="DAY_OUT_OF_WINDOW"):
+        bulletin.build_upcoming(today - timedelta(days=1), store_factory=FakeStore)
+    with pytest.raises(ValueError, match="DAY_OUT_OF_WINDOW"):
+        bulletin.build_upcoming(today + timedelta(days=5), days=14, store_factory=FakeStore)
+    with pytest.raises(ValueError, match="LEAGUE_NOT_SUPPORTED"):
+        bulletin.build_upcoming(today, league="not-a-league", store_factory=FakeStore)
+    def partial(store, league, season, day):
+        if league == "it.1":
+            raise ValueError("invalid archive")
+        return []
+    monkeypatch.setattr(bulletin, "read_day", partial)
+    result = bulletin.build_upcoming(today, league="it.1", days=2, store_factory=FakeStore)
+    assert len(result["failures"]) == 2
+    assert result["matches"] == []
+
+
+def test_upcoming_turkish_license_block_does_not_call_r2(monkeypatch):
+    today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+    monkeypatch.setattr(bulletin, "read_day", lambda *_: (_ for _ in ()).throw(AssertionError("must not read blocked data")))
+    result = bulletin.build_upcoming(today, league="tr.1", days=7, store_factory=FakeStore)
+    assert result["matches"] == []
+    assert result["blocked_leagues"][0]["league_id"] == "tr.1"

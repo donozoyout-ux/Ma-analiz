@@ -252,6 +252,9 @@ try {
     await evaluate("document.querySelector('#stitch-home-panel-fixtures .fixture-league-choice.fixture-tone-laliga').click()");
     await wait("!!document.querySelector('#stitch-home-panel-fixtures .fixture-match-card') && document.querySelector('#stitch-home-panel-fixtures .fixture-match-card').textContent.includes('SENTETİK Madrid')");
     await check('fixture_r2_laliga_date_only_'+width,"document.querySelector('#stitch-home-panel-fixtures .fixture-match-card').textContent.includes('Kesin saat yok') && document.querySelector('#stitch-home-panel-fixtures .fixture-match-card').textContent.includes('R2 kaynak arşivi')");
+    await evaluate("document.querySelector('#stitch-home-panel-fixtures .fixture-league-choice.fixture-tone-premier').click()");
+    await wait("!!document.querySelector('#stitch-home-panel-fixtures .fixture-match-card') && document.querySelector('#stitch-home-panel-fixtures .fixture-match-card').textContent.includes('SENTETİK London')");
+    await check('fixture_future_premier_window_'+width,"document.querySelector('#stitch-home-panel-fixtures .fixture-match-card').textContent.includes('Kesin saat yok') && document.querySelector('#stitch-home-panel-fixtures .fixture-match-card').textContent.includes('SENTETİK London')");
     await evaluate("document.querySelector('#stitch-home-panel-fixtures .fixture-league-choice.fixture-tone-all').click()");
     await evaluate("document.querySelector('#stitch-home-panel-fixtures button[aria-label=\"Liste görünümü\"]').click()");
     await wait("!!document.querySelector('#stitch-home-panel-fixtures .source-fixtures-table tbody tr')");

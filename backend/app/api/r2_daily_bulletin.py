@@ -172,3 +172,90 @@ def daily_fixtures(day: date = Query(...)):
             _CACHE.pop(next(iter(_CACHE)))
         _CACHE[key] = (time.monotonic(), result)
     return result
+
+
+# Bounded forward-looking browse for the lower bulletin. This does not change
+# single-day archive semantics. League-specific browsing is cheap; all-league
+# browsing is limited to one week to avoid sweeping the entire R2 archive.
+UPCOMING_TTL_SECONDS = 900
+_UPCOMING_CACHE: dict[tuple[str, int, str], tuple[float, dict]] = {}
+DOMESTIC_LEAGUES = {**LEAGUES, "tr.1": "Süper Lig"}
+
+
+def build_upcoming(day: date, *, league: str = "all", days: int = 7,
+                   store_factory=R2ObjectStore) -> dict:
+    today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+    if (day < today or (day - today).days > 14 or days < 1 or days > 14
+            or (day - today).days + days - 1 > 14):
+        raise ValueError("DAY_OUT_OF_WINDOW")
+    if league != "all" and league not in DOMESTIC_LEAGUES:
+        raise ValueError("LEAGUE_NOT_SUPPORTED")
+    if league == "all" and days > 7:
+        raise ValueError("BROAD_WINDOW_TOO_LARGE")
+    selected = DOMESTIC_LEAGUES if league == "all" else {league: DOMESTIC_LEAGUES[league]}
+    rows: list[dict] = []
+    failures: list[dict] = []
+    blocked: list[dict] = []
+    store = store_factory()
+    try:
+        if store.bucket != BUCKET:
+            raise ValueError("R2_BUCKET_MISMATCH")
+        for league_id, name in selected.items():
+            for offset in range(days):
+                scoped_day = day + timedelta(days=offset)
+                season = _season(scoped_day)
+                if season != "2026-2027":
+                    raise ValueError("SEASON_NOT_AVAILABLE")
+                if reason := source_block(league_id, season):
+                    if not any(item["league_id"] == league_id for item in blocked):
+                        blocked.append({"league_id": league_id, "reason": reason})
+                    break
+                try:
+                    for item in read_day(store, league_id, season, scoped_day):
+                        # Historical results remain source claims, not live results.
+                        rows.append({
+                            "id": item["id"], "league_id": league_id, "league_name": name,
+                            "home_team": item["home_team"], "away_team": item["away_team"],
+                            "date": item["date"], "kickoff_time": None,
+                            "status": "SOURCE_SCORE_REPORTED" if item["regulation"] is not None else "FIXTURE_ONLY",
+                            "score": item["regulation"], "source": "R2 / OpenFootball",
+                            "verification": item["verification"],
+                        })
+                except Exception:
+                    failures.append({"league_id": league_id, "day": scoped_day.isoformat(),
+                                     "reason": "R2_ARCHIVE_UNAVAILABLE"})
+    finally:
+        close = getattr(getattr(store, "client", None), "close", None)
+        if callable(close):
+            close()
+    rows.sort(key=lambda item: (item["date"], item["league_id"], item["home_team"], item["away_team"]))
+    return {"day": day.isoformat(), "days": days, "matches": rows[:500],
+            "failures": failures, "blocked_leagues": blocked,
+            "live_guaranteed": False, "kickoff_time_available": False}
+
+
+@router.get("/archive/r2/upcoming-fixtures")
+def upcoming_fixtures(day: date = Query(...), league: str = Query("all"),
+                      days: int = Query(7, ge=1, le=14)):
+    key = (day.isoformat(), days, league)
+    now = time.monotonic()
+    with _LOCK:
+        cached = _UPCOMING_CACHE.get(key)
+        if cached and now - cached[0] < UPCOMING_TTL_SECONDS:
+            return cached[1]
+    try:
+        result = build_upcoming(day, league=league, days=days)
+    except ValueError as exc:
+        if str(exc) in {"DAY_OUT_OF_WINDOW", "SEASON_NOT_AVAILABLE",
+                        "LEAGUE_NOT_SUPPORTED", "BROAD_WINDOW_TOO_LARGE"}:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail="R2_UPCOMING_UNAVAILABLE") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="R2_UPCOMING_UNAVAILABLE") from exc
+    if result["failures"] and not result["matches"] and not result["blocked_leagues"]:
+        raise HTTPException(status_code=503, detail="ALL_R2_UPCOMING_SOURCES_UNAVAILABLE")
+    with _LOCK:
+        if len(_UPCOMING_CACHE) >= 40 and key not in _UPCOMING_CACHE:
+            _UPCOMING_CACHE.pop(next(iter(_UPCOMING_CACHE)))
+        _UPCOMING_CACHE[key] = (time.monotonic(), result)
+    return result
