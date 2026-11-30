@@ -6,6 +6,7 @@ from app.api.connections import router as connections_router
 from app.api.match_center import router as match_center_router
 from app.api.european_cups import router as european_cups_router
 from app.api.source_bulletin import router as source_bulletin_router
+from app.api.r2_daily_bulletin import router as r2_daily_bulletin_router
 from app.api.r2_match_analysis import router as r2_match_analysis_router
 from app.api.team_performance_r2 import router as r2_team_performance_router
 from app.api.bundesliga_analysis import router as bundesliga_analysis_router
@@ -34,6 +35,7 @@ app.include_router(match_center_router, prefix="/api/v1")
 app.include_router(european_cups_router, prefix="/api/v1")
 
 app.include_router(source_bulletin_router, prefix="/api/v1")
+app.include_router(r2_daily_bulletin_router, prefix="/api/v1")
 app.include_router(r2_match_analysis_router, prefix="/api/v1")
 app.include_router(r2_team_performance_router, prefix="/api/v1")
 
