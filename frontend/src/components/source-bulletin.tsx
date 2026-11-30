@@ -128,7 +128,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
   const all=allMatches;
   return {
    live:all.filter(row=>isLive(row.status)&&matchDate(row)===today).length,
-   todayUpcoming:all.filter(row=>isScheduled(row.status)&&istanbulDay(row.start_time)===today).length,
+   todayUpcoming:all.filter(row=>isScheduled(row.status)&&matchDate(row)===today).length,
    future:all.filter(row=>isScheduled(row.status)&&matchDate(row)>today).length,
   };
  },[allMatches,today]);
@@ -216,7 +216,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
        return <article className={"fixture-match-card fixture-tone-"+tone} key={match.id}>
         <div className="fixture-card-top">
          <span className="fixture-league-tag"><span className="fixture-league-dot" aria-hidden="true"/>{match.league_name}</span>
-         <span className={"fixture-match-status"+(live?" is-live":finished?" is-finished":"")}>{live?<span className="fixture-status-pulse" aria-hidden="true"/>:null}{fixtureOnly(match)?"Tarihli fikstür":statusLabel(match.status)}</span>
+         <span className={"fixture-match-status"+(live?" is-live":finished?" is-finished":"")}>{live?<span className="fixture-status-pulse" aria-hidden="true"/>:null}{match.status==="FIXTURE_ONLY"?"Tarihli fikstür":statusLabel(match.status)}</span>
         </div>
         <div className="fixture-card-date"><Clock3 size={14} aria-hidden="true"/>{kickoff}</div>
         <div className="fixture-match-body">
@@ -232,7 +232,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
        <tbody>{shown.map(match=><tr key={match.id}>
         <td data-label="Tarih · TSİ">{match.start_time?formatMatchTime(match.start_time):match.date+" · Saat yok"}</td><td data-label="Turnuva">{match.league_name}</td>
         <td data-label="Karşılaşma">{match.home_team} – {match.away_team}</td>
-        <td data-label="Durum">{fixtureOnly(match)?"Tarihli fikstür":statusLabel(match.status)}</td><td data-label="Skor">{scoreText(match.score)}</td>
+        <td data-label="Durum">{match.status==="FIXTURE_ONLY"?"Tarihli fikstür":statusLabel(match.status)}</td><td data-label="Skor">{scoreText(match.score)}</td>
        </tr>)}</tbody>
       </table>
      </div>}
