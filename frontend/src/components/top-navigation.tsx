@@ -42,5 +42,10 @@ export function TopNavigation() {
       aria-current={active===href?"page":undefined} className={active===href?"is-active":undefined}><Icon size={18} aria-hidden="true"/>{label}</Link>)}
      <Link href="/management" onClick={()=>setOpen(false)}><Settings2 size={18} aria-hidden="true"/>Sistem ve Ayarlar</Link>
    </nav>}
+   <nav className="stitch-bottom-links" aria-label="Hızlı mobil menü">
+    {links.slice(0,4).map(({href,label,Icon},index)=><Link key={href} href={href} aria-label={label}
+      aria-current={active===href?"page":undefined}><Icon size={20} aria-hidden="true"/>
+      <span>{["Genel Bakış","Maçlar","Tahminler","Analiz"][index]}</span></Link>)}
+   </nav>
  </header>;
 }

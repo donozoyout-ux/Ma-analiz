@@ -171,13 +171,13 @@ try {
    await wait(`document.readyState==='complete' && !!document.querySelector('.shell.stitch-live')`);
    await wait(`!!document.querySelector('${selector}')`);
    await sleep(300);
-   await check(`live_palette_${width}_${i}`, `getComputedStyle(document.querySelector('.shell.stitch-live')).backgroundColor==='rgb(11, 20, 38)' && getComputedStyle(document.querySelector('.shell.stitch-live')).getPropertyValue('--premium-red').trim().toLowerCase()==='#60a5fa'`);
+   await check(`live_palette_${width}_${i}`, `getComputedStyle(document.querySelector('.shell.stitch-live')).backgroundColor==='rgb(10, 14, 19)' && getComputedStyle(document.querySelector('.shell.stitch-live')).getPropertyValue('--premium-red').trim().toLowerCase()==='#4edea3'`);
     await check(`footer_about_${width}_${i}`, "document.querySelectorAll('.navy-site-footer').length===1 && document.querySelector('#navy-footer-about-title').textContent.includes('Hakkında') && document.querySelector('.navy-site-footer').textContent.includes('Veri şeffaflığı')");
     await check(`footer_below_main_${width}_${i}`, "document.querySelector('main').nextElementSibling?.classList.contains('navy-site-footer')===true");
    await check(`live_actual_route_${width}_${i}`, `location.pathname!=='/stitch-preview' && document.querySelectorAll('main').length===1`);
    await check(`live_no_overflow_${width}_${i}`, `document.documentElement.scrollWidth<=innerWidth`);
-   if(width===390) await check(`live_mobile_nav_${i}`, `document.querySelectorAll('.navy-top-bar').length===1 && getComputedStyle(document.querySelector('.navy-desktop-links')).display==='none' && getComputedStyle(document.querySelector('.navy-mobile-toggle')).display==='grid'`);
-   if(width===1440) await check(`live_desktop_sidebar_${i}`, `document.querySelectorAll('.navy-top-bar').length===1 && getComputedStyle(document.querySelector('.navy-desktop-links')).display==='flex' && getComputedStyle(document.querySelector('.navy-mobile-toggle')).display==='none'`);
+   if(width===390) await check(`live_mobile_nav_${i}`, `document.querySelectorAll('.navy-top-bar').length===1 && getComputedStyle(document.querySelector('.navy-desktop-links')).display==='none' && getComputedStyle(document.querySelector('.navy-mobile-toggle')).display==='grid' && getComputedStyle(document.querySelector('.stitch-bottom-links')).position==='fixed'`);
+   if(width===1440) await check(`live_desktop_sidebar_${i}`, `document.querySelectorAll('.navy-top-bar').length===1 && getComputedStyle(document.querySelector('.navy-desktop-links')).flexDirection==='column' && getComputedStyle(document.querySelector('.navy-mobile-toggle')).display==='none' && document.querySelector('.navy-top-bar').getBoundingClientRect().width===240`);
    if(i===1) {
     await wait("!!document.querySelector('.fixture-bulletin .fixture-league-choice')");
     await check('phase2_three_status_tabs_'+width,"document.querySelectorAll('.navy-match-tabs button').length===3 && document.querySelector('.navy-match-tabs button:nth-child(2)').getAttribute('aria-pressed')==='true'");

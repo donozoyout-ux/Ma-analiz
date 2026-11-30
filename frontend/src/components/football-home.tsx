@@ -61,15 +61,6 @@ export function FootballHome() {
   {id:"results",label:"Sonuçlananlar"},
  ];
  return <div className="premium-dashboard stitch-home" data-testid="stitch-home">
-  <section className="navy-overview-hero" aria-label="Futbol veri platformuna giriş">
-   <div className="navy-overview-hero-copy">
-    <span className="navy-eyebrow">MA-ANALİZ / FUTBOL VERİ PLATFORMU</span>
-    <h1>Futbol verisinin<br/><span>daha net hâli.</span></h1>
-    <p>Güncel bülten, doğrulanmış maç arşivleri ve kanıta dayalı analizler. Oran veya tahmin kanıtı olmayan alanlar açıkça belirtilir.</p>
-    <div className="navy-hero-actions"><Link className="navy-primary-action" href="/matches">Maç Merkezi <ArrowUpRight size={17}/></Link><Link className="navy-secondary-action" href="/analysis">İstatistik &amp; Analiz</Link></div>
-   </div>
-   <div className="navy-overview-hero-graphic" aria-hidden="true"><div className="navy-signal"><span/><span/><span/><span/><span/></div><span className="navy-graphic-label">SQL • R2 • API</span><div className="navy-hero-orbit"/></div>
-  </section>
   <header className="stitch-home-header">
    <div><h1>Genel Bakış</h1><p>Bugünkü maç bülteni, öne çıkan AI tahmin önerileri ve model performansı.</p></div>
    <div className="stitch-home-header-actions">
@@ -78,21 +69,6 @@ export function FootballHome() {
     <button className="stitch-home-refresh" type="button" onClick={refresh} aria-label="Genel bakış verilerini yenile"><RefreshCw size={17}/></button>
    </div>
   </header>
-
-  <section aria-labelledby="home-leagues-title" className="mb-7">
-   <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-    <div><span className="navy-eyebrow">MA-ANALİZ / LİG ARŞİVLERİ</span><h2 id="home-leagues-title" className="mt-2 text-xl font-bold tracking-tight text-slate-900">Eklenen 7 lig</h2><p className="mt-1 text-sm text-slate-500">2024–25 sezonundan itibaren R2 kaynak fikstürleri. Canlı bülten kapsamından ayrıdır.</p></div>
-    <Link href="/archive" className="text-sm font-semibold text-red-700 hover:underline">Veri arşivine git <ArrowUpRight size={15} className="inline" aria-hidden="true"/></Link>
-   </div>
-   <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
-    {ARCHIVED_LEAGUES.map(league=><Link key={league.id} href={archiveHref(league.id)} aria-label={league.name+" arşivine git"} className="group flex min-h-[115px] flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-600 motion-reduce:transform-none motion-reduce:transition-none">
-     <span className="mb-3 h-1.5 w-10 rounded-full" style={{backgroundColor:league.accent}} aria-hidden="true"/>
-     <div><strong className="block text-sm font-bold text-slate-900">{league.name}</strong><span className="mt-1 block text-xs text-slate-500">{league.country}</span></div>
-     <span className="mt-3 text-[11px] font-medium text-red-700">R2 arşivi <ArrowUpRight size={12} className="inline" aria-hidden="true"/></span>
-    </Link>)}
-   </div>
-   <p className="mt-3 text-xs text-slate-500">Süper Lig 2026–27 verisi kaynak/lisans nedeniyle mevcut değil. Arşivdeki skorlar kaynak tarafından bildirilmiştir; tümü bağımsız doğrulanmış sonuç değildir.</p>
-  </section>
 
   <section className="stitch-home-kpis" aria-label="Özet metrikler">
    <SummaryTile label="BUGÜNKÜ MAÇLAR" value={matches.error?"—":todayMatches?.total??"—"} note={matches.error?"Veri okunamadı":todayMatches?"SQL'de kayıtlı maçlar":"Veri okunuyor"} Icon={CalendarDays}/>
@@ -152,5 +128,20 @@ export function FootballHome() {
    <div><span>Ortalama Önerilen Oran</span><strong>—</strong></div>
   </section>
   <footer className="stitch-home-footer"><span>Maç bülteni OpenLigaDB kaynak verilerinden; tahminler kaydedilmiş API verilerinden okunur. Eksik istatistik ve oranlar oluşturulmaz.</span><span>MA-ANALİZ · Beta</span></footer>
+  <section aria-labelledby="home-leagues-title" className="mb-7">
+   <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <div><span className="navy-eyebrow">MA-ANALİZ / LİG ARŞİVLERİ</span><h2 id="home-leagues-title" className="mt-2 text-xl font-bold tracking-tight text-slate-900">Eklenen 7 lig</h2><p className="mt-1 text-sm text-slate-500">2024–25 sezonundan itibaren R2 kaynak fikstürleri. Canlı bülten kapsamından ayrıdır.</p></div>
+    <Link href="/archive" className="text-sm font-semibold text-red-700 hover:underline">Veri arşivine git <ArrowUpRight size={15} className="inline" aria-hidden="true"/></Link>
+   </div>
+   <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
+    {ARCHIVED_LEAGUES.map(league=><Link key={league.id} href={archiveHref(league.id)} aria-label={league.name+" arşivine git"} className="group flex min-h-[115px] flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-600 motion-reduce:transform-none motion-reduce:transition-none">
+     <span className="mb-3 h-1.5 w-10 rounded-full" style={{backgroundColor:league.accent}} aria-hidden="true"/>
+     <div><strong className="block text-sm font-bold text-slate-900">{league.name}</strong><span className="mt-1 block text-xs text-slate-500">{league.country}</span></div>
+     <span className="mt-3 text-[11px] font-medium text-red-700">R2 arşivi <ArrowUpRight size={12} className="inline" aria-hidden="true"/></span>
+    </Link>)}
+   </div>
+   <p className="mt-3 text-xs text-slate-500">Süper Lig 2026–27 verisi kaynak/lisans nedeniyle mevcut değil. Arşivdeki skorlar kaynak tarafından bildirilmiştir; tümü bağımsız doğrulanmış sonuç değildir.</p>
+  </section>
+
  </div>;
 }

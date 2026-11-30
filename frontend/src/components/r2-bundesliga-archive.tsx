@@ -123,17 +123,17 @@ export function R2BundesligaArchive({ initialLeague = "de.bl1", initialSeason = 
        : "Seçili lig ve sezon henüz arşivlenmedi."}</p> :
      report && report.matches.length === 0 ? <p>Bu filtrede maç bulunamadı.</p> :
      <div className="records-scroll" role="region" tabIndex={0} aria-label="Seçili lig maç sonuçları">
-       <table className="records-table">
+       <table className="records-table stitch-archive-table" role="table">
          <thead><tr><th>Tarih</th><th>Hafta</th><th>Maç</th><th>90 dakika</th><th>Durum</th></tr></thead>
-         <tbody>{report?.matches.map(match => <tr key={match.id}>
-           <td>{match.date}</td>
-           <td>{match.round}</td>
-           <td>{match.home_team} – {match.away_team}<br/>
+         <tbody role="rowgroup">{report?.matches.map(match => <tr key={match.id} role="row">
+           <td role="cell">{match.date}</td>
+           <td role="cell">{match.round}</td>
+           <td role="cell">{match.home_team} – {match.away_team}<br/>
             <Link className="teams-link" href={{ pathname: "/analysis", query: {
               league, season, day: match.date, home: match.home_team, away: match.away_team,
             } }}>Maç analizi</Link></td>
-           <td>{Array.isArray(match.regulation) && match.regulation.length === 2 ? `${match.regulation[0]} – ${match.regulation[1]}` : "—"}</td>
-           <td>{match.archive_status === "SOURCE_SCORE_REPORTED" ? "Kaynak skoru (teyitsiz)" :
+           <td role="cell">{Array.isArray(match.regulation) && match.regulation.length === 2 ? `${match.regulation[0]} – ${match.regulation[1]}` : "—"}</td>
+           <td role="cell">{match.archive_status === "SOURCE_SCORE_REPORTED" ? "Kaynak skoru (teyitsiz)" :
              match.archive_status === "FUTURE_FIXTURE" ? "Gelecek fikstür" : "Kaynakta skor yok"}</td>
          </tr>)}</tbody>
        </table>

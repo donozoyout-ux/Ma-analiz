@@ -19,5 +19,26 @@
     "bytes": 61400,
     "sha256": "08e4623805102d819f58601e46e345648846075e363b2ceb23313c2d1c83ec73",
     "licence": "SIL OFL 1.1"
+  },
+  {
+    "family": "outfit",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/outfit/Outfit[wght].ttf",
+    "bytes": 110884,
+    "sha256": "fc7287273e66929776e2ba54f144fe699080bec29f61bf649d70d871468aeade",
+    "licence": "SIL OFL 1.1"
+  },
+  {
+    "family": "geist",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/geist/Geist[wght].ttf",
+    "bytes": 169056,
+    "sha256": "73894e0448cae90a92b6c2f8732b7bb9acb7b94c418bff559dad4a18e1de9659",
+    "licence": "SIL OFL 1.1"
+  },
+  {
+    "family": "geistmono",
+    "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/geistmono/GeistMono[wght].ttf",
+    "bytes": 171948,
+    "sha256": "d00e590b8eb3a59acc329b2d044fd143ae935090b7da33199ebee27cc7de8196",
+    "licence": "SIL OFL 1.1"
   }
 ]
