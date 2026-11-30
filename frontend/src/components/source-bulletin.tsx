@@ -17,7 +17,7 @@ type Bulletin = {
  window_start:string; window_end:string; last_observed_at:string;
  live_guaranteed:boolean;
 };
-type R2Bulletin = {day:string;matches:{id:string;league_id:string;league_name:string;home_team:string;away_team:string;date:string;kickoff_time:null;status:string;score:[number,number]|null}[];
+type R2Bulletin = {day:string;days?:number;matches:{id:string;league_id:string;league_name:string;home_team:string;away_team:string;date:string;kickoff_time:null;status:string;score:[number,number]|null}[];
  failures:{league_id:string;reason:string}[];blocked_leagues:{league_id:string;reason:string}[];};
 const LEAGUES = [
  {id:"all",name:"Tümü",short:"Tüm ligler",tone:"all"},
@@ -87,8 +87,15 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
   if(!today)return;
   const controller=new AbortController();
   const requestedDay=day||today;
+  const daily=Boolean(day) || status==="finished" || status==="all";
+  const domestic=["de.bl1","en.pl","es.1","it.1","fr.1","be.1","tr.1"];
+  const selectedLeague=domestic.includes(league)?league:"all";
+  const days=selectedLeague==="all"?7:14;
+  // Current date on the calendar is not an R2 scan range by itself.
+  // A blank date means browse upcoming source-backed fixtures.
+  const params=new URLSearchParams(daily?{day:requestedDay}:{day:requestedDay,league:selectedLeague,days:String(days)});
   setR2(null);setR2Error("");
-  fetch("/api/v1/archive/r2/daily-fixtures?"+new URLSearchParams({day:requestedDay}),
+  fetch((daily?"/api/v1/archive/r2/daily-fixtures?":"/api/v1/archive/r2/upcoming-fixtures?")+params,
    {signal:controller.signal,cache:"no-store"})
    .then(async response=>{
     if(!response.ok)throw new Error("R2 günlük fikstürü okunamadı");
@@ -98,14 +105,14 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
     if(!Array.isArray(value.matches)||!Array.isArray(value.failures)||!Array.isArray(value.blocked_leagues)
       ||value.day!==requestedDay||value.matches.length>200||value.matches.some(match=>
        typeof match.id!=="string"||typeof match.league_id!=="string"||
-       typeof match.date!=="string"||match.date!==requestedDay||
+       typeof match.date!=="string"||(daily?match.date!==requestedDay:match.date<requestedDay)||
        typeof match.home_team!=="string"||typeof match.away_team!=="string"||
        match.kickoff_time!==null))throw new Error("R2 fikstür yanıtı geçersiz");
     if(!controller.signal.aborted)setR2(value);
    })
    .catch(reason=>{if(!controller.signal.aborted)setR2Error(reason instanceof Error?reason.message:"R2 hatası");});
   return()=>controller.abort();
- },[today,day,version]);
+ },[today,day,league,status,version]);
  const allMatches=useMemo(()=>{
   const matches=[...(data?.matches??[])];
   // Prefer OpenLigaDB Bundesliga rows when that source returned a match.
@@ -168,9 +175,9 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
    <button className="fixture-bulletin-refresh" type="button" onClick={()=>setVersion(n=>n+1)}><RefreshCw size={16} aria-hidden="true"/> Yenile</button>
   </header>
   <div className="fixture-bulletin-stats" role="group" aria-label="Kaynak bülteni özeti">
-   <div><span className="fixture-stat-dot fixture-dot-live"/><small>Bugün canlı</small><strong>{data?summary.live:"—"}</strong></div>
-   <div><span className="fixture-stat-dot fixture-dot-today"/><small>Bugün planlanan</small><strong>{data?summary.todayUpcoming:"—"}</strong></div>
-   <div><span className="fixture-stat-dot fixture-dot-future"/><small>İleri tarihli</small><strong>{data?summary.future:"—"}</strong></div>
+   <div><span className="fixture-stat-dot fixture-dot-live"/><small>Bugün canlı</small><strong>{data||r2?summary.live:"—"}</strong></div>
+   <div><span className="fixture-stat-dot fixture-dot-today"/><small>Bugün planlanan</small><strong>{data||r2?summary.todayUpcoming:"—"}</strong></div>
+   <div><span className="fixture-stat-dot fixture-dot-future"/><small>İleri tarihli</small><strong>{data||r2?summary.future:"—"}</strong></div>
   </div>
   <div className="fixture-bulletin-filters">
    <div className="fixture-filter-heading"><strong>Lig / kupa</strong><span>Renkli lig kartlarından seçim yap</span></div>
@@ -204,7 +211,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
     {sourceFailures&&<p className="fixture-bulletin-warning" role="alert">Bazı kaynaklar okunamadı: {failedLeagues}. Bu liglerde sıfır maç olduğu anlamına gelmez.</p>}
     {r2Error&&<p className="fixture-bulletin-warning" role="alert">{r2Error}. Diğer liglerin maçları eksik olabilir.</p>}
     {(r2?.blocked_leagues??[]).some(item=>item.league_id==="tr.1")&&(league==="tr.1"||league==="all")&&<p className="fixture-bulletin-warning">Süper Lig 2026–27 için kaynak/lisans engeli devam ediyor; <Link href="/archive?league=tr.1&season=2025-2026">önceki sezon arşivini</Link> inceleyebilirsiniz.</p>}
-    <p className="fixture-bulletin-source-note">R2 lig maçları yalnız seçili gün için yüklenir. Kesin saat veya canlı skor bilgisi içermez; başka bir gün için tarih seçin.</p>
+    <p className="fixture-bulletin-source-note">{day?"Seçilen günün R2 maçları görüntüleniyor.":"Önümüzdeki "+(activeLeague==="all"?7:14)+" günün R2 lig fikstürleri aranıyor."} Kesin başlama saati veya canlı skor garantisi yoktur.</p>
     {shown.length===0?<div className="fixture-bulletin-empty"><CalendarDays size={24} aria-hidden="true"/><strong>Seçilen filtrelerde maç bulunamadı</strong>
      <p>{statusMode==="live"?"Mevcut kaynak penceresinde canlı durum bildirilen maç yok. Bu, bugün hiç maç olmadığı anlamına gelmez.":statusMode==="finished"?"Kaynağın mevcut penceresinde tamamlanan maç yok. Doğrulanmış sonuçlar için aşağıdaki SQL/R2 bölümünü veya arşivi incele.":<>Filtreleri değiştir veya <Link href="/europe">Avrupa kupaları takviminden</Link> başka bir tarih seç.</>}</p></div>:
      view==="cards"?<div className="fixture-card-grid" aria-label="Maç kartları">
