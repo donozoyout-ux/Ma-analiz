@@ -41,6 +41,19 @@ def test_routing_override_and_remote_restore_rejected_before_connect(monkeypatch
                           "ma_v4_restore")
 
 
+def test_dashboard_control_plane_binding_requires_same_direct_tls_resource(monkeypatch):
+    host = RESOURCE + ".frankfurt-postgres.render.com"
+    monkeypatch.setenv("V4_ATTESTED_RENDER_SERVICE_ID", preflight.SERVICE_ID)
+    monkeypatch.setenv("V4_RENDER_SERVICE_DATABASE_URL", f"postgresql://synthetic@{RESOURCE}/{DATABASE}")
+    external = f"postgresql://synthetic@{host}/{DATABASE}"
+    monkeypatch.setenv("V4_BACKUP_DATABASE_URL", external + "?sslmode=verify-full")
+    info, status = preflight.inputs(RESOURCE, DATABASE, host)
+    assert status == "DATABASE_IDENTITY_VERIFIED" and info["host"] == host
+    monkeypatch.setenv("V4_BACKUP_DATABASE_URL", external + "?sslmode=require")
+    assert preflight.inputs(RESOURCE, DATABASE, host)[1] == "DATABASE_IDENTITY_MISMATCH"
+    assert preflight.inputs(RESOURCE, DATABASE, host + ".invalid")[1] == "DATABASE_IDENTITY_MISMATCH"
+
+
 def test_dump_bytes_and_authenticated_manifest_reject_tampering(tmp_path, monkeypatch):
     class Connection:
         def execute(self, _):

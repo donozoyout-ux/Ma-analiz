@@ -56,15 +56,25 @@ Only after Gates A and B, plus explicit DBA review and privilege separation, sho
 
 ## Rehearsal tools
 
-Run the modules from `backend`. The preflight must be run within the actual
-Render web service by an authorized operator. Supply the expected resource ID and
-logical database name from separate Render resource metadata. The check binds
-the service ID, exact Render internal hostname and port, and connected database;
-it never prints a DSN. The existing legacy-target guard remains in place.
+Run the modules from `backend`. Supply the expected resource ID and logical
+database name from separate Render resource metadata. In a supported Render
+runtime, use the environment inherited from that service. The check binds the
+service ID, exact Render internal hostname and port, and connected database.
+It never prints a DSN. The existing legacy-target guard remains in place.
 
 ```bash
 python -m scripts.v4_database_preflight --resource-id "$RESOURCE_ID" --expected-database "$EXPECTED_DATABASE"
 ```
+
+Render Free web services have no shell or SSH. An authorized Dashboard operator
+can use a restricted off-instance host without changing the service. Privately
+load the actual service URL into `V4_RENDER_SERVICE_DATABASE_URL` and the direct
+database URL into `V4_BACKUP_DATABASE_URL`, with `sslmode=verify-full`. Privately
+attest the observed service ID via `V4_ATTESTED_RENDER_SERVICE_ID`. Pass the
+external hostname obtained independently from the database resource via
+`--external-host` to both commands. This mode verifies the two URL targets and
+the queried database, and depends on the authorized operator obtaining those
+values from the two actual Dashboard resources.
 
 For an authorized production export, use direct service connectivity and
 matching PostgreSQL client tools. Provision a **separate durable, access-restricted

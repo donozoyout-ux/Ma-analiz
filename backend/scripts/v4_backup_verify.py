@@ -11,7 +11,7 @@ from threading import Timer
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from psycopg import sql
 
-from scripts.v4_database_preflight import BASE, CRITICAL, begin_read, catalog, connect, identity_status, inspect, target
+from scripts.v4_database_preflight import BASE, CRITICAL, begin_read, catalog, connect, inputs, inspect
 
 MAX_DUMP = 256 * 1024 * 1024
 
@@ -120,6 +120,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--resource-id", required=True)
     parser.add_argument("--expected-database", required=True)
+    parser.add_argument("--external-host", help="Direct external hostname verified in the Render Dashboard")
     parser.add_argument("--directory", required=True, type=Path)
     parser.add_argument("--key-file", required=True, type=Path)
     parser.add_argument("--execute", action="store_true")
@@ -138,15 +139,12 @@ def main():
                     args.directory.resolve().is_relative_to(root) or args.key_file.resolve().is_relative_to(root)
                     or args.key_file.stat().st_size != 32):
                 raise ValueError(reason)
-            info = target(os.environ["DATABASE_URL"])
-            service = os.getenv("RENDER_SERVICE_ID")
-            reason = identity_status(info, info.get("dbname"), resource_id=args.resource_id,
-                                     expected_database=args.expected_database, service_id=service)
+            info, reason = inputs(args.resource_id, args.expected_database, args.external_host)
             if reason != "DATABASE_IDENTITY_VERIFIED":
                 raise ValueError(reason)
             with connect(info) as conn:
                 begin_read(conn)
-                report = inspect(conn, info, args.resource_id, args.expected_database, service)
+                report = inspect(conn, args.resource_id, args.expected_database)
                 reason = "LIVE_IDENTITY_OR_SCHEMA_UNVERIFIED"
                 if (report["status"] != "DATABASE_IDENTITY_VERIFIED" or not report["expected_tables"]
                         or report["alembic"] != [BASE] or report["replica"]):
