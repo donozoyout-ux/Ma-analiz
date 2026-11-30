@@ -1,0 +1,94 @@
+name: Integrated R2 analysis readback
+on:
+  push:
+    branches: [integration/r2-analysis-team-dashboard]
+permissions:
+  contents: read
+jobs:
+  integration:
+    if: github.repository == 'donozoyout-ux/Ma-analiz'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - working-directory: backend
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pytest -q tests/test_team_performance_r2.py tests/test_r2_match_analysis.py tests/test_european_league_r2.py tests/test_bundesliga_r2_archive.py tests/test_es_en_r2_archive.py tests/test_tr_r2_archive.py
+      - name: Exercise all seven leagues against verified R2 objects
+        working-directory: backend
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          python - <<'PY'
+          from collections import Counter
+          from datetime import datetime, timedelta
+          import json
+          from pathlib import Path
+          from types import SimpleNamespace
+          from unittest.mock import patch
+
+          from fastapi.testclient import TestClient
+
+          from app.analysis.r2_match_analysis import ISTANBUL, LEAGUES
+          from app.analysis.archive_readback import read_analysis_archive
+          from app.api import r2_match_analysis as analysis
+          from app.jobs import team_performance_r2 as performance
+          from app.jobs.european_archive_full_backfill import VerifiedReadCache
+          from app.jobs.european_archive_readback_audit import audit
+          from app.main import app
+          from app.storage.r2 import R2ObjectStore
+
+          store = R2ObjectStore()
+          cache = VerifiedReadCache(store)
+          cache.client = SimpleNamespace(close=lambda: None)
+          reports = []
+          try:
+              inventory, samples = audit(cache)
+              with patch.object(analysis, 'R2ObjectStore', lambda **_: cache), patch.object(performance, 'R2ObjectStore', lambda **_: cache):
+                  client = TestClient(app)
+                  for league in LEAGUES:
+                      params = {"league": league, "season": "2024-2025"}
+                      rows = samples[league]
+                      counts = Counter(name for row in rows if row["regulation"] is not None
+                                       for name in (row["home_team"], row["away_team"]))
+                      requested = {"de.bl1": "FC Bayern München", "tr.1": "Galatasaray",
+                                   "fr.1": "Le Havre AC", "it.1": "AC Milan",
+                                   "be.1": "Sporting Charleroi"}
+                      home = requested.get(league, counts.most_common(1)[0][0])
+                      away = next(name for name in counts if name != home)
+                      out = client.get("/api/v1/team-performance-r2", params={**params, "team": home})
+                      cat = client.get("/api/v1/analysis/r2/teams", params=params)
+                      cmp = client.get("/api/v1/analysis/r2/compare", params={**params, "home": home, "away": away,
+                          "day": str(datetime.now(ISTANBUL).date() + timedelta(days=1))})
+                      lessons = client.get("/api/v1/analysis/r2/lessons", params=params)
+                      assert [r.status_code for r in (out,cat,cmp,lessons)] == [200]*4, league
+                      assert out.json()["played"] == counts[home]
+                      assert len(cat.json()["fixtures"]) == len(rows)
+                      assert cmp.json()["status"] == "AVAILABLE"
+                      info = {"league": league, "team": home, "fixtures": len(rows), "played": out.json()["played"],
+                              "analysis": cmp.json()["status"], "lessons": lessons.json()["status"],
+                              "excluded": lessons.json()["excluded"]}
+                      reports.append(info)
+                      print("INTEGRATED_SCOPE", json.dumps(info, ensure_ascii=False))
+                  tr = client.get("/api/v1/analysis/r2/teams", params={"league":"tr.1", "season":"2025-2026"})
+                  assert tr.status_code == 200
+                  print("TR_2025_FIXTURES", len(tr.json()["fixtures"]))
+              Path("integration-results.json").write_text(json.dumps({
+                  "inventory": inventory, "api": reports, "tr_2025_fixtures": len(tr.json()["fixtures"])
+              }, indent=2), encoding="utf-8")
+          finally:
+              store.client.close()
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: integration-results
+          path: backend/integration-results.json

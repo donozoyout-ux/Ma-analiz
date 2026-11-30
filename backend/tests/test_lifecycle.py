@@ -19,6 +19,11 @@ from app.storage.r2 import InMemoryObjectStore
 NOW = datetime(2026, 11, 25, 12, tzinfo=timezone.utc)
 
 
+def pin_sqlite_clock(dbapi):
+    stamp = (NOW - timedelta(seconds=1)).strftime("%Y-%m-%d %H:%M:%S")
+    dbapi.create_function("current_timestamp", 0, lambda: stamp)
+
+
 @compiles(JSONB, "sqlite")
 def _jsonb(element, compiler, **kw): return "JSON"
 
@@ -27,7 +32,9 @@ def _jsonb(element, compiler, **kw): return "JSON"
 def session():
     engine = create_engine("sqlite://")
     @event.listens_for(engine, "connect")
-    def fk(dbapi, _): dbapi.execute("PRAGMA foreign_keys=ON")
+    def fk(dbapi, _):
+        dbapi.execute("PRAGMA foreign_keys=ON")
+        pin_sqlite_clock(dbapi)
     Base.metadata.create_all(engine)
     with Session(engine, expire_on_commit=False) as sql:
         yield sql
@@ -293,7 +300,8 @@ def test_bayern_end_to_end_offline_canonical_archive_and_operational_alias(sessi
     import app.analysis.scanning as scanner
     match=native_match();session.add(match);session.commit()
     store=InMemoryObjectStore()
-    first=persist_verified(session,store,candidate(),now=datetime.now(timezone.utc))
+    observed = NOW - timedelta(minutes=1)
+    first=persist_verified(session,store,candidate(observed),now=observed)
     assert first["status"]=="VERIFIED"
     assert target_check(session,store)["status"]=="VERIFIED"
     archive(session,store)

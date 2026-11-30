@@ -23,6 +23,14 @@ export function fixture(url, mode) {
  if(path.startsWith('/api/v1/match-center/'))return path.endsWith(uid)?{body:url.searchParams.get('source')==='history'?history:match}:{status:404,body:{detail:'MATCH_NOT_FOUND'}};
  if(path==='/api/v1/matches')return {body:mode==='empty'?[]:[match]};
  if(path.startsWith('/api/v1/matches/'))return {body:{...match,odds_summary:[],live_odds:[]}};
+ if(path==='/api/v1/archive/r2/european-leagues'){
+  const league=url.searchParams.get('league'),season=url.searchParams.get('season'),score=url.searchParams.get('score_status');
+  const scored={id:'synthetic-scored',date:'2025-08-08',home_team:match.home_team,away_team:match.away_team,round:'1',regulation:[1,1],archive_status:'SOURCE_SCORE_REPORTED'};
+  const unscored={...scored,id:'synthetic-unscored',regulation:null,archive_status:'NO_SOURCE_SCORE'};
+  const matches=mode==='empty'?[]:score==='scored'?[scored]:score==='unscored'?[unscored]:[scored,unscored];
+  return {body:{league,season,source:'R2',published:true,total:matches.length,page:1,page_size:25,matches}};
+ }
+ if(path==='/api/v1/analysis/r2/teams')return {body:{teams:[match.home_team,match.away_team],fixtures:[{id:uid,date:'2026-11-25',home_team:match.home_team,away_team:match.away_team}]}};
  if(path.startsWith('/api/v1/analysis/'))return {body:null};
  if(mode==='empty')return {body:[]};
  if(path==='/api/v1/predictions')return {body:[{id:'synthetic-prediction',match_id:uid,created_at:clock,analysis_timestamp:clock,published_at:null,market:'MATCH_RESULT',selection:'HOME',probability:.5,confidence:.5,model_version:'SENTETİK-TEST',evidence_status:'NOT_VERIFIED',status:'PENDING',settled_at:null}]};

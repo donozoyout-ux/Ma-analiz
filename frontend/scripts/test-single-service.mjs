@@ -123,7 +123,7 @@ try {
   if (!home.ok) throw new Error(`Next.js root returned HTTP ${home.status}.`);
   const html = await home.text();
   if (!html.toLowerCase().includes("<!doctype html")) throw new Error("Next.js root did not return an HTML document.");
-  for (const text of ["Futbol Analiz Merkezi", "Günün Maçları", "Doğrulanmış tahmin isabeti", "AI Tahminleri", "Tahmin performansı"]) {
+  for (const text of ["Genel Bakış", "Eklenen 7 lig", "Öne Çıkan AI Tahminleri", "BUGÜNKÜ MAÇLAR", "MODEL İSABETİ"]) {
     if (!html.includes(text)) throw new Error(`Home is missing football content: ${text}`);
   }
   for (const text of ["Altyapı sağlığı", "Aktivite ve veri büyümesi", "System Health", "PostgreSQL kullanımı"]) {
@@ -188,17 +188,19 @@ try {
     }
   }
   for (const [route, heading] of [
-    ["/matches", "Günün maçları"], ["/matches?tab=odds", "Oran analizi"],
-    ["/matches/test-only-id", "Maç ve oran geçmişi"],
-    ["/predictions", "Yapay zekâ tahminleri"], ["/predictions?tab=coupons", "Kuponlar"],
-    ["/analysis", "Tahmin performansı"], ["/analysis?tab=lessons", "Eğitim merkezi"],
-    ["/archive", "Geçmiş maç arşivi"], ["/archive?tab=storage", "Veri deposu"],
+    ["/matches", "Maç Merkezi tek ekranda."], ["/matches?tab=odds", "Oran analizi"],
+    ["/matches/test-only-id", "Maç Analiz Detayı"],
+    ["/predictions", "AI Tahminleri şeffaf biçimde."], ["/predictions?tab=coupons", "Kuponlar"],
+    ["/analysis", "Maç analizi"], ["/analysis?tab=lessons", "Eğitim merkezi"],
+    ["/archive", "Geçmiş maçlar tek arşivde."], ["/archive?tab=storage", "Veri deposu"],
     ["/management", "Sistem durumu"], ["/management?tab=settings", "Ayarlar"],
-    ["/analysis?tab=unknown", "Tahmin performansı"],
+    ["/analysis?tab=unknown", "Maç analizi"],
   ]) {
     const response = await fetch(new URL(route, origin));
     const content = await response.text();
-    if (!response.ok || !content.includes(`>${heading}</h1>`) || !content.includes('class="section-tabs"')) {
+    const headings = [...content.matchAll(/<h1[^>]*>(.*?)<\/h1>/gs)]
+      .map(item => item[1].replace(/<[^>]+>/g, "").replace(/&amp;/g, "&"));
+    if (!response.ok || !headings.includes(heading) || !content.includes('class="section-tabs"')) {
       throw new Error(`Section ${route} did not render its original feature and tabs.`);
     }
     const navigation = content.split('aria-label="Ana menü"')[1]?.split("</nav>")[0];

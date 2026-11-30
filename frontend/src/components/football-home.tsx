@@ -7,6 +7,7 @@ import { useApiList } from "@/lib/use-api-list";
 import { type Match, formatMatchTime, istanbulDay, summarizeTodaysMatches } from "@/lib/matches";
 import { type PredictionSummary } from "@/lib/football-summary";
 import { SourceBulletin } from "./source-bulletin";
+import { archiveHref } from "@/lib/archive-scope";
 
 type Prediction = PredictionSummary & {
  market?: string | null;
@@ -17,6 +18,15 @@ type Prediction = PredictionSummary & {
  published_at?: string | null;
 };
 type HomeTab = "predictions" | "fixtures" | "results";
+const ARCHIVED_LEAGUES = [
+ {id:"en.pl",name:"Premier League",country:"İngiltere",accent:"#7041a3"},
+ {id:"es.1",name:"La Liga",country:"İspanya",accent:"#c82c46"},
+ {id:"de.bl1",name:"Bundesliga",country:"Almanya",accent:"#d71932"},
+ {id:"it.1",name:"Serie A",country:"İtalya",accent:"#246bb4"},
+ {id:"fr.1",name:"Ligue 1",country:"Fransa",accent:"#143d7a"},
+ {id:"be.1",name:"Pro League",country:"Belçika",accent:"#b88422"},
+ {id:"tr.1",name:"Süper Lig",country:"Türkiye",accent:"#dd3541"},
+] as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const text = (value: unknown) => typeof value === "string" && value.trim() ? value : "—";
 
@@ -68,6 +78,21 @@ export function FootballHome() {
     <button className="stitch-home-refresh" type="button" onClick={refresh} aria-label="Genel bakış verilerini yenile"><RefreshCw size={17}/></button>
    </div>
   </header>
+
+  <section aria-labelledby="home-leagues-title" className="mb-7">
+   <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <div><span className="navy-eyebrow">MA-ANALİZ / LİG ARŞİVLERİ</span><h2 id="home-leagues-title" className="mt-2 text-xl font-bold tracking-tight text-slate-900">Eklenen 7 lig</h2><p className="mt-1 text-sm text-slate-500">2024–25 sezonundan itibaren R2 kaynak fikstürleri. Canlı bülten kapsamından ayrıdır.</p></div>
+    <Link href="/archive" className="text-sm font-semibold text-red-700 hover:underline">Veri arşivine git <ArrowUpRight size={15} className="inline" aria-hidden="true"/></Link>
+   </div>
+   <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
+    {ARCHIVED_LEAGUES.map(league=><Link key={league.id} href={archiveHref(league.id)} aria-label={league.name+" arşivine git"} className="group flex min-h-[115px] flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-600 motion-reduce:transform-none motion-reduce:transition-none">
+     <span className="mb-3 h-1.5 w-10 rounded-full" style={{backgroundColor:league.accent}} aria-hidden="true"/>
+     <div><strong className="block text-sm font-bold text-slate-900">{league.name}</strong><span className="mt-1 block text-xs text-slate-500">{league.country}</span></div>
+     <span className="mt-3 text-[11px] font-medium text-red-700">R2 arşivi <ArrowUpRight size={12} className="inline" aria-hidden="true"/></span>
+    </Link>)}
+   </div>
+   <p className="mt-3 text-xs text-slate-500">Süper Lig 2026–27 verisi kaynak/lisans nedeniyle mevcut değil. Arşivdeki skorlar kaynak tarafından bildirilmiştir; tümü bağımsız doğrulanmış sonuç değildir.</p>
+  </section>
 
   <section className="stitch-home-kpis" aria-label="Özet metrikler">
    <SummaryTile label="BUGÜNKÜ MAÇLAR" value={matches.error?"—":todayMatches?.total??"—"} note={matches.error?"Veri okunamadı":todayMatches?"SQL'de kayıtlı maçlar":"Veri okunuyor"} Icon={CalendarDays}/>

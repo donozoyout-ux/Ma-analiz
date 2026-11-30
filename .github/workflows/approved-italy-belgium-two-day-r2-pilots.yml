@@ -1,0 +1,132 @@
+name: Approved Italy and Belgium two single-day R2 pilots
+run-name: Approved Italy 6 and Belgium 1 source-score pilots ${{ github.sha }}
+on:
+  push:
+    branches: [codex/new-league-archives]
+    paths:
+      - '.github/workflows/approved-italy-belgium-two-day-r2-pilots.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: approved-it-be-2024-25-exact-dates
+  cancel-in-progress: false
+
+jobs:
+  one-day:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/codex/new-league-archives' && github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - league: it.1
+            season: '2024-2025'
+            date: '2025-05-25'
+            rows: 6
+            scores: 6
+            sha256: '13a7556dd8f78c37aa7b901b38bbac80676caeac8f36db9c515bff8ec1253bbb'
+          - league: be.1
+            season: '2024-2025'
+            date: '2025-05-29'
+            rows: 1
+            scores: 1
+            sha256: '59ade5ddfa9a334b3193b0700e7b233af3315c1da6478cc903a907153a514142'
+    name: R2 pilot ${{ matrix.league }} ${{ matrix.date }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AUTO_RETENTION_DELETE_ENABLED: 'false'
+      OPERATIONAL_DELETE_ENABLED: 'false'
+      HISTORICAL_COLLECT_ODDS: 'false'
+      R2_REGION: auto
+      TARGET_LEAGUE: ${{ matrix.league }}
+      TARGET_SEASON: ${{ matrix.season }}
+      TARGET_DATE: ${{ matrix.date }}
+      TARGET_ROWS: ${{ matrix.rows }}
+      TARGET_SCORES: ${{ matrix.scores }}
+      TARGET_SHA256: ${{ matrix.sha256 }}
+    steps:
+      - name: Checkout PR branch only; no deploy
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install backend dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run focused archive tests
+        run: python -m pytest -q tests/test_european_league_r2.py
+      - name: Check expected R2 bucket and credentials without exposing values
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          set -eu
+          if [ -z "$R2_ENDPOINT" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ]; then
+            echo 'BLOCKED: R2 credentials not configured'; exit 1
+          fi
+          if [ "$R2_BUCKET" != 'sdfgdsgdg' ]; then
+            echo 'BLOCKED: R2 bucket mismatch'; exit 1
+          fi
+          echo 'SECRET_PRESENCE_AND_BUCKET_CHECK_PASSED'
+      - name: Exact-scope dry-run then approved R2 write and verified archive read
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          python - <<'PY'
+          import os, json
+          from datetime import date
+          from app.jobs.european_league_r2 import execute, digest, prefix_for, source_for, BUCKET
+          from app.api.european_league_r2 import read_season
+          from app.storage.r2 import R2ObjectStore, parquet_rows
+          league = os.environ['TARGET_LEAGUE']
+          season = os.environ['TARGET_SEASON']
+          day = os.environ['TARGET_DATE']
+          expected_rows = int(os.environ['TARGET_ROWS'])
+          expected_scores = int(os.environ['TARGET_SCORES'])
+          expected_sha = os.environ['TARGET_SHA256']
+          assert (league,season,day) in {
+              ('it.1','2024-2025','2025-05-25'),
+              ('be.1','2024-2025','2025-05-29')
+          }
+          scope=(league,season,date.fromisoformat(day))
+          dry=execute(scope=scope)
+          pilot=dry['pilot']
+          assert dry['status']=='DRY_RUN_VALIDATED' and dry['r2']=='NOT_ACCESSED'
+          assert (pilot['league'],pilot['season'],pilot['date'])==(league,season,day)
+          assert pilot['row_count']==expected_rows and pilot['scores']==expected_scores
+          assert pilot['sha256']==expected_sha, 'pinned source has changed: stop before R2'
+          assert pilot['parquet_key'].startswith(prefix_for(source_for(league,season))+'/date='+day+'/')
+          print(json.dumps({'status':'EXACT_DAY_DRY_RUN_VERIFIED','league':league,'date':day,'rows':expected_rows,'scores':expected_scores,'sha256':expected_sha},sort_keys=True))
+          live=execute(scope=scope,approval=dry['approval_token'])
+          assert live['status']=='R2_PILOT_VERIFIED' and live['pilot']==pilot
+          store=R2ObjectStore()
+          try:
+              assert store.bucket==BUCKET
+              source=source_for(league,season)
+              rows=read_season(store,source)
+              day_rows=[r for r in rows if r['date']==day]
+              assert len(day_rows)==expected_rows and len({r['id'] for r in day_rows})==expected_rows
+              assert sum(r['regulation'] is not None for r in day_rows)==expected_scores
+              info=store.head_object(pilot['parquet_key'])
+              assert info and info.size==pilot['size'] and info.metadata.get('sha256')==expected_sha
+              payload=store.get_object(pilot['parquet_key'])
+              assert digest(payload)==expected_sha and len(parquet_rows(payload))==expected_rows
+              manifests=store.list_objects(prefix_for(source)+'/manifests/'+day+'/')
+              assert len(manifests)==1
+              print(json.dumps({'status':'R2_PILOT_VERIFIED_AND_READER_VERIFIED','league':league,'season':season,'date':day,'rows':len(day_rows),'source_scores':expected_scores,'sha256':expected_sha,'manifest_count':len(manifests),'postgresql':'NOT_USED','render_deploy':'NOT_RUN'},sort_keys=True))
+          finally:
+              close=getattr(store.client,'close',None)
+              if callable(close): close()
+          PY

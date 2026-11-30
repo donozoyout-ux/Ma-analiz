@@ -16,9 +16,12 @@ def test_env_file_is_absolute_and_anchored_at_project_root():
     assert ENV_FILE == PROJECT_ROOT / ".env"
 
 
-def test_settings_load_same_project_env_from_root_and_backend_directory():
-    assert ENV_FILE.exists(), "Project .env file is required for the working-directory check"
-    backend = PROJECT_ROOT / "backend"
+def test_settings_load_same_project_env_from_root_and_backend_directory(tmp_path):
+    backend = tmp_path / "backend"
+    config = backend / "app" / "core" / "config.py"
+    config.parent.mkdir(parents=True)
+    config.write_bytes((PROJECT_ROOT / "backend" / "app" / "core" / "config.py").read_bytes())
+    (tmp_path / ".env").write_text("ENABLED_LEAGUES=de.bl1,en.pl\n", encoding="utf-8")
     script = (
         "import json; from app.core.config import Settings; s=Settings(); "
         "print(json.dumps({'provider':s.provider_id,'leagues':s.enabled_league_ids,"
@@ -38,11 +41,12 @@ def test_settings_load_same_project_env_from_root_and_backend_directory():
     env["PYTHONPATH"] = str(backend)
 
     outputs = []
-    for working_directory in (PROJECT_ROOT, backend):
+    for working_directory in (tmp_path, backend):
         completed = subprocess.run([sys.executable, "-c", script], cwd=working_directory,
                                    env=env, capture_output=True, text=True, check=True)
         outputs.append(json.loads(completed.stdout.strip()))
     assert outputs[0] == outputs[1]
+    assert outputs[0]["leagues"] == ["de.bl1", "en.pl"]
 
 
 def test_missing_r2_postgres_and_groq_values_remain_unconfigured(monkeypatch):

@@ -159,7 +159,7 @@ try {
   ['/matches', '.match-center'],
   ['/predictions', '.stitch-view-predictions'],
   ['/analysis', '.stitch-view-data-analysis'],
-  ['/archive', '.match-center'],
+  ['/archive?league=fr.1&season=2025-2026', '.navy-p3-archive-content'],
   [`/matches/${uid}?source=history`, '.match-detail-stack'],
  ];
  for (const width of [390,1440]) {
@@ -213,15 +213,22 @@ try {
     await evaluate("document.querySelector('.navy-p3-predictions .stitch-prediction-quick-filters button:nth-child(1)').click()");
    }
    if(i===3) {
+    await wait("!!document.querySelector('[aria-label=\"R2 maç analizi\"] select option[value=\"fr.1\"]')");
+    await check('phase3_r2_analysis_primary_'+width,"!!document.querySelector('[aria-label=\"R2 maç analizi\"]') && document.querySelector('[aria-label=\"R2 maç analizi\"] select option[value=\"be.1\"]')!==null && !document.querySelector('.navy-p3-analysis details').open");
+    await evaluate("document.querySelector('.navy-p3-analysis details').open=true");
     await wait("!!document.querySelector('.navy-p3-analysis .stitch-analysis-team-bar')");
     await check('phase3_analysis_premium_hero_'+width,"!!document.querySelector('.navy-p3-analysis .navy-p3-hero') && document.querySelectorAll('.navy-p3-analysis .navy-p3-fact-strip>div').length===3");
     await check('phase3_analysis_sql_scope_'+width,"document.querySelector('.navy-p3-analysis .navy-p3-hero-note').textContent.includes('R2 geçmiş arşivi') && document.querySelector('.navy-p3-analysis .stitch-analysis-team-bar').textContent.includes('FC Bayern München')");
-    await check('phase3_analysis_form_and_model_gate_'+width,"document.querySelector('.navy-p3-analysis #analysis-league')?.value==='de.bl1' && document.querySelector('.navy-p3-analysis #analysis-season')?.value==='2026-2027' && !document.querySelector('.navy-p3-analysis .stitch-analysis-technical').open");
+    await check('phase3_analysis_form_and_model_gate_'+width,"document.querySelector('.navy-p3-analysis #analysis-league')?.value==='de.bl1' && document.querySelector('.navy-p3-analysis #analysis-season')?.value==='2026-2027' && !document.querySelector('.stitch-view-data-analysis .stitch-analysis-technical').open");
    }
    if(i===4) {
-    await check('phase3_archive_premium_hero_'+width,"!!document.querySelector('.navy-p3-archive .navy-p3-hero') && !!document.querySelector('#navy-p3-r2-heading') && !!document.querySelector('#navy-p3-historical-heading')");
-    await check('phase3_archive_r2_and_history_separate_'+width,"!!document.querySelector('.navy-p3-r2 select[aria-label=\"Arşiv ligi\"]') && !!document.querySelector('.navy-p3-r2 select[aria-label=\"Arşiv sezonu\"]') && !!document.querySelector('.navy-p3-historical .match-center')");
-    await check('phase3_archive_history_locked_'+width,"!document.querySelector('.navy-p3-historical .match-center select option[value=\"all\"]') && !document.querySelector('.navy-p3-historical .match-center').textContent.includes('Kayıt kapsamı')");
+    await wait("!!document.querySelector('.navy-p3-r2 tbody tr')");
+    await check('phase3_archive_premium_hero_'+width,"!!document.querySelector('.navy-p3-archive .navy-p3-hero') && !!document.querySelector('.navy-p3-archive-content #navy-p3-r2-heading')");
+    await check('phase3_archive_r2_scope_'+width,"document.querySelector('.navy-p3-r2 select[aria-label=\"Arşiv ligi\"]').value==='fr.1' && document.querySelector('.navy-p3-r2 select[aria-label=\"Arşiv sezonu\"]').value==='2025-2026' && !document.querySelector('.navy-p3-archive-content .match-center')");
+    await check('phase3_archive_history_locked_'+width,"!document.querySelector('.navy-p3-archive-content').textContent.includes('Kayıt kapsamı') && document.querySelector('.navy-p3-r2').textContent.includes('R2 arşiv bütünlüğü doğrulandı')");
+    await check('phase3_archive_analysis_link_'+width,"document.querySelector('.navy-p3-r2 tbody a').href.includes('league=fr.1') && document.querySelector('.navy-p3-r2 tbody a').href.includes('season=2025-2026')");
+    await evaluate("(()=>{const c=document.querySelector('[aria-label=\"Arşiv skor filtresi\"]');c.value='unscored';c.dispatchEvent(new Event('change',{bubbles:true}));})()");
+    await wait("document.querySelector('.navy-p3-r2 tbody')?.textContent.includes('Kaynakta skor yok') && !document.querySelector('.navy-p3-r2 tbody')?.textContent.includes('Kaynak skoru (teyitsiz)')");
     await check('phase3_archive_attribution_'+width,"document.querySelector('.navy-p3-r2').textContent.includes('OpenFootball') && document.querySelector('.navy-p3-r2').textContent.includes('CC0')");
    }
    if(i===3) {
@@ -229,6 +236,7 @@ try {
    }
    if(i===0) {
     await wait("document.querySelectorAll('.stitch-home-kpi').length===4");
+    await check('seven_archive_links_'+width,"(()=>{const links=[...document.querySelectorAll('section[aria-labelledby=home-leagues-title] a[href*=league]')];return links.length===7 && new Set(links.map(a=>new URL(a.href).searchParams.get('league'))).size===7 && links.every(a=>new URL(a.href).searchParams.has('season'));})()");
     await check('reference_no_duplicate_navigation_'+width,"document.querySelectorAll('.navy-top-bar').length===1 && document.querySelectorAll('main').length===1");
     await check('reference_four_kpis_'+width,"document.querySelectorAll('.stitch-home-kpi').length===4 && document.querySelector('.stitch-home-kpis').getBoundingClientRect().top<document.querySelector('.stitch-home-feed').getBoundingClientRect().top");
     await check('reference_three_tabs_'+width,"document.querySelectorAll('.stitch-home-tabs [role=tab]').length===3 && document.querySelector('#stitch-home-tab-predictions').getAttribute('aria-selected')==='true' && document.querySelector('#stitch-home-panel-fixtures').hidden");
@@ -240,7 +248,7 @@ try {
     await evaluate("document.querySelector('#stitch-home-tab-fixtures').click()");
     await wait("!!document.querySelector('#stitch-home-panel-fixtures .fixture-match-card')");
     await check('fixture_cards_default_'+width,"document.querySelector('#stitch-home-panel-fixtures .fixture-card-grid')!==null && document.querySelector('#stitch-home-panel-fixtures .fixture-match-card').textContent.includes('SENTETİK')");
-    await check('fixture_league_chips_'+width,"document.querySelectorAll('#stitch-home-panel-fixtures .fixture-league-choice').length===5");
+    await check('fixture_league_chips_'+width,"document.querySelectorAll('#stitch-home-panel-fixtures .fixture-league-choice').length===2 && !!document.querySelector('#stitch-home-panel-fixtures .fixture-league-choice.fixture-tone-bundesliga')");
     await evaluate("document.querySelector('#stitch-home-panel-fixtures button[aria-label=\"Liste görünümü\"]').click()");
     await wait("!!document.querySelector('#stitch-home-panel-fixtures .source-fixtures-table tbody tr')");
     await check('fixture_list_toggle_'+width,"document.querySelector('#stitch-home-panel-fixtures button[aria-label=\"Liste görünümü\"]').getAttribute('aria-pressed')==='true'");
@@ -279,14 +287,17 @@ try {
   await call('Emulation.setTouchEmulationEnabled',{enabled:width<700});
   for(const [page,label,selector] of [
     ['/predictions','predictions','.navy-p3-predictions .navy-p3-hero'],
-    ['/analysis','analysis','.navy-p3-analysis .navy-p3-hero'],
+    ['/analysis','analysis','[aria-label="R2 maç analizi"]'],
     ['/archive','archive','.navy-p3-archive .navy-p3-hero']
   ]) {
     await call('Page.navigate',{url:new URL(page,base).href});
     await wait("document.readyState==='complete' && !!document.querySelector('.navy-phase3-page')");
     await wait("!!document.querySelector('"+selector+"')");
     await check('phase3_responsive_no_overflow_'+width+'_'+label,"document.documentElement.scrollWidth<=innerWidth");
-    await check('phase3_responsive_sections_'+width+'_'+label,"document.querySelectorAll('.navy-p3-fact-strip>div').length===3 && document.querySelectorAll('.navy-site-footer').length===1");
+    const content = label === 'analysis'
+      ? "document.querySelector('[aria-label=\"R2 maç analizi\"] form').getBoundingClientRect().width>0"
+      : "document.querySelectorAll('.navy-p3-fact-strip>div').length===" + (label === 'archive' ? 2 : 3);
+    await check('phase3_responsive_sections_'+width+'_'+label,content+" && document.querySelectorAll('.navy-site-footer').length===1");
     await shot('navy-phase3-'+width+'-'+label+'.png',true);
   }
  }
