@@ -1,0 +1,258 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { archiveLeagues, archiveSeasons } from "@/lib/archive-scope";
+import styles from "./r2-learning.module.css";
+import advanced from "./advanced-match-analysis.module.css";
+
+const leagues = ["Bundesliga", "Premier League", "La Liga", "Ligue 1", "Serie A", "Belçika Pro League", "Süper Lig"];
+const tabs = ["Genel Analiz", "Takım Formu", "Gol İstatistikleri", "Ev / Deplasman", "Takım Karşılaştırması"] as const;
+const indicators = { form: "Son 5 maç formu", venue: "Ev / deplasman", attack: "Gol üretimi", defense: "Savunma" };
+const edgeLabels = { HOME_EDGE: "Ev sahibi önde", AWAY_EDGE: "Deplasman takımı önde", NET_AVANTAJ_YOK: "Net avantaj yok" };
+const messages: Record<string, string> = {
+  INSUFFICIENT_DATA: "Karşılaştırma için yeterli sayıda skorlu maç yok.",
+  INSUFFICIENT_TEMPORAL_EVIDENCE: "Yeterli skorun maç tarihinden önce erişilebilir olduğu kanıtlanamadı.",
+  BLOCKED_SOURCE_LICENSE: "Bu sezon için kaynak lisansı arşiv analizine izin vermiyor.",
+  WAITING_FOR_SOURCE: "Bu sezon için doğrulanmış fikstür kaynağı bekleniyor.",
+  VERIFIED_ARCHIVE_UNAVAILABLE: "Doğrulanmış R2 arşivi şu anda okunamadı.",
+  ANALYSIS_CONFIGURATION_UNAVAILABLE: "Değerlendirme ağırlıkları şu anda kullanılamıyor.",
+  INVALID_HISTORICAL_CUTOFF: "Bugünü veya geçmiş bir tarihi seçin.",
+};
+const number = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 });
+const percent = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 1 });
+const formLabels: Record<string, string> = { W: "G", D: "B", L: "M" };
+
+type Sample = { matches: number; first_date: string | null; last_date: string | null;
+  latest_observation: string | null; source_urls: string[] };
+type Form = Sample & { wins?: number; draws?: number; losses?: number; points_per_match?: number;
+  goals_for?: number; goals_against?: number; total_goals_per_match?: number; goal_difference?: number;
+  clean_sheet_rate?: number; scoreless_rate?: number; form?: string[] };
+type Rate = { hits: number; matches: number; rate: number | null };
+type Team = { team: string; form: Form; windows: Record<string, Form>; home: Form; away: Form;
+  coverage: { unscored: number; unproven: number; requested: number; used: number };
+  goal_trends: Sample & { total_goals: Record<string, { over: Rate; under: Rate }>;
+    both_teams_score: { yes: Rate; no: Rate }; team_goals_over: Record<string, Rate>;
+    half_time: Form & { status: string } } };
+type Report = { status: string; cutoff: string; mode: string; teams: [Team, Team];
+  assessment: { advantage: keyof typeof edgeLabels; scores: [number, number]; gap: number; edge_threshold: number;
+    weights: Record<keyof typeof indicators, number>; components: Record<keyof typeof indicators, number>[];
+    stronger_indicators: (keyof typeof indicators)[][] } | null };
+type Initial = { league: string; season: string; day?: string; home: string; away: string };
+
+function format(value?: number, formatter = number) {
+  return value === undefined ? "—" : formatter.format(value);
+}
+
+function evidence(sample: Sample) {
+  return sample.matches ? `n=${sample.matches} · ${sample.first_date} – ${sample.last_date}` : "n=0";
+}
+
+function FormCard({ title, sample }: { title: string; sample: Form }) {
+  return <article className={styles.card}>
+    <h3>{title}</h3><p className={styles.muted}>{evidence(sample)}</p>
+    {sample.form && <>
+      <ol className={advanced.form} aria-label="Yeniden eskiye maç sonuçları">
+        {sample.form.map((value, index) => <li key={index} data-result={value}>{formLabels[value]}</li>)}
+      </ol>
+      <p>{sample.wins} G · {sample.draws} B · {sample.losses} M</p>
+      <dl className={advanced.facts}>
+        <div><dt>Puan / maç</dt><dd>{format(sample.points_per_match)}</dd></div>
+        <div><dt>Atılan / yenen gol ort.</dt><dd>{format(sample.goals_for)} / {format(sample.goals_against)}</dd></div>
+        <div><dt>Toplam gol / maç</dt><dd>{format(sample.total_goals_per_match)}</dd></div>
+        <div><dt>Gol farkı</dt><dd>{format(sample.goal_difference)}</dd></div>
+        <div><dt>Gol yemeden</dt><dd>{format(sample.clean_sheet_rate, percent)}</dd></div>
+        <div><dt>Gol atamadan</dt><dd>{format(sample.scoreless_rate, percent)}</dd></div>
+      </dl>
+    </>}
+  </article>;
+}
+
+function RateLine({ label, item }: { label: string; item: Rate }) {
+  return <li><span>{label}</span><strong>{item.rate === null ? "—" : percent.format(item.rate)} · n={item.matches}</strong></li>;
+}
+
+function Goals({ team }: { team: Team }) {
+  const trend = team.goal_trends;
+  return <article className={styles.card}>
+    <h3>{team.team}</h3><p className={styles.muted}>{evidence(trend)}</p>
+    <ul className={advanced.rates}>
+      {Object.entries(trend.total_goals).flatMap(([threshold, item]) => [
+        <RateLine key={`${threshold}+`} label={`${threshold} Üst`} item={item.over} />,
+        <RateLine key={`${threshold}-`} label={`${threshold} Alt`} item={item.under} />,
+      ])}
+      <RateLine label="Karşılıklı gol var" item={trend.both_teams_score.yes} />
+      <RateLine label="Karşılıklı gol yok" item={trend.both_teams_score.no} />
+      {Object.entries(trend.team_goals_over).map(([threshold, item]) =>
+        <RateLine key={threshold} label={`Takım ${threshold} Üst`} item={item} />)}
+    </ul>
+    {trend.half_time.status === "AVAILABLE"
+      ? <p>İlk yarı · {trend.half_time.wins} G · {trend.half_time.draws} B · {trend.half_time.losses} M · {evidence(trend.half_time)}</p>
+      : <p>Doğrulanmış devre skoru bulunamadı.</p>}
+  </article>;
+}
+
+function Evidence({ team, venue }: { team: Team; venue: Form }) {
+  const samples = [team.form, team.windows["5"], venue];
+  const sources = [...new Set(samples.flatMap(sample => sample.source_urls))];
+  return <article className={styles.card}>
+    <h3>{team.team}</h3>
+    <p>{evidence(team.form)} · {team.coverage.requested} maç istendi</p>
+    <p>Skorsuz fikstür {team.coverage.unscored} · Zaman kanıtı dışındaki skor {team.coverage.unproven}</p>
+    {team.form.latest_observation && <p>Arşiv gözlemi {team.form.latest_observation}</p>}
+    {sources.length > 0 && <ul className={styles.coverage}>{sources.map((source, index) =>
+      <li key={source}><a href={source} target="_blank" rel="noreferrer">Doğrulanmış kaynak {index + 1}</a></li>
+    )}</ul>}
+  </article>;
+}
+
+function Assessment({ report }: { report: Report }) {
+  const result = report.assessment;
+  if (!result) return null;
+  return <article className={styles.card}>
+    <h2>{edgeLabels[result.advantage]}</h2>
+    <p>İstatistiksel değerlendirme puanı. Avantaj eşiği {result.edge_threshold} puan.</p>
+    <div className={styles.comparison}>{report.teams.map((team, index) =>
+      <section key={team.team}>
+        <h3>{team.team} · {format(result.scores[index])} puan</h3>
+        <p>{result.stronger_indicators[index].length
+          ? `Göreli güçlü yönler · ${result.stronger_indicators[index].map(key => indicators[key]).join(", ")}`
+          : "Bu göstergelerde rakibinden üstün olduğu alan yok."}</p>
+        <dl className={advanced.facts}>{(Object.keys(indicators) as (keyof typeof indicators)[]).map(key => {
+          const sample = key === "venue" ? (index === 0 ? team.home : team.away) : team.windows["5"];
+          return <div key={key}><dt>{indicators[key]} · {percent.format(result.weights[key])} ağırlık</dt>
+            <dd>{format(result.components[index][key])} puan <small>{evidence(sample)}</small></dd></div>;
+        })}</dl>
+      </section>)}</div>
+  </article>;
+}
+
+async function read<T>(path: string, query: URLSearchParams, signal: AbortSignal): Promise<T> {
+  const response = await fetch(`/api/v1/analysis/${path}?${query}`, { cache: "no-store", signal });
+  if (!response.ok) {
+    const error = await response.json().catch(() => null);
+    throw new Error(messages[error?.detail] ?? "Analiz için arşiv isteği tamamlanamadı.");
+  }
+  return response.json();
+}
+
+export function AdvancedMatchAnalysis({ initial }: { initial: Initial }) {
+  const [league, setLeague] = useState(initial.league);
+  const [season, setSeason] = useState(initial.season);
+  const [home, setHome] = useState(initial.home);
+  const [away, setAway] = useState(initial.away);
+  const [mode, setMode] = useState(initial.day ? "historical" : "current");
+  const [before, setBefore] = useState(initial.day ?? "");
+  const [last, setLast] = useState("5");
+  const [tab, setTab] = useState(0);
+  const [names, setNames] = useState<{ scope: string; teams: string[] }>();
+  const [catalogError, setCatalogError] = useState<{ scope: string; message: string }>();
+  const [submitted, setSubmitted] = useState({ query: "", attempt: 0 });
+  const [result, setResult] = useState<{ request: typeof submitted; report?: Report; error?: string }>();
+  const scope = `${league}/${season}`;
+  const blocked = league === "tr.1" && season >= "2026-2027" ? "BLOCKED_SOURCE_LICENSE"
+    : season === "2027-2028" ? "WAITING_FOR_SOURCE" : "";
+  const teams = names?.scope === scope ? names.teams : [];
+  const ready = teams.includes(home) && teams.includes(away) && home !== away &&
+    (mode !== "historical" || Boolean(before));
+  const query = new URLSearchParams({ league, season, home_team: home, away_team: away, mode, last });
+  if (mode === "historical") query.set("before", before);
+  const current = query.toString();
+  const active = submitted.query === current && ready;
+  const report = active && result?.request === submitted ? result.report : undefined;
+  const error = active && result?.request === submitted ? result.error : undefined;
+
+  useEffect(() => {
+    if (blocked) return;
+    const controller = new AbortController();
+    read<{ teams: string[] }>("r2/teams", new URLSearchParams({ league, season }), controller.signal)
+      .then(data => { if (!controller.signal.aborted) {
+        setCatalogError(undefined);
+        setNames({ scope, teams: data.teams });
+      } })
+      .catch(error => { if (!controller.signal.aborted) setCatalogError({ scope, message: error.message }); });
+    return () => controller.abort();
+  }, [blocked, league, scope, season]);
+
+  useEffect(() => {
+    if (!active) return;
+    const controller = new AbortController();
+    read<Report>("v2/match-comparison", new URLSearchParams(submitted.query), controller.signal)
+      .then(report => { if (!controller.signal.aborted) setResult({ request: submitted, report }); })
+      .catch(error => { if (!controller.signal.aborted) setResult({ request: submitted, error: error.message }); });
+    return () => controller.abort();
+  }, [active, submitted]);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (ready) setSubmitted(previous => ({ query: current, attempt: previous.attempt + 1 }));
+  }
+
+  return <section className={styles.root} aria-labelledby="analysis-v2-heading">
+    <header className={styles.hero}>
+      <h1 id="analysis-v2-heading">Gelişmiş maç analizi</h1>
+      <p>Doğrulanmış R2 skorlarıyla takım formu, gol eğilimleri ve maç karşılaştırması.</p>
+    </header>
+    <form onSubmit={submit}>
+      <div className={styles.controls}>
+        <label>Lig<select value={league} onChange={event => { setLeague(event.target.value); setHome(""); setAway(""); }}>
+          {archiveLeagues.map((key, index) => <option key={key} value={key}>{leagues[index]}</option>)}
+        </select></label>
+        <label>Sezon<select value={season} onChange={event => { setSeason(event.target.value); setHome(""); setAway(""); }}>
+          {archiveSeasons.map(value => <option key={value}>{value}</option>)}
+        </select></label>
+        <label>Ev sahibi<select value={teams.includes(home) ? home : ""} disabled={!teams.length} onChange={event => setHome(event.target.value)}>
+          <option value="">Takım seçin</option>{teams.map(team => <option key={team} disabled={team === away}>{team}</option>)}
+        </select></label>
+        <label>Deplasman<select value={teams.includes(away) ? away : ""} disabled={!teams.length} onChange={event => setAway(event.target.value)}>
+          <option value="">Takım seçin</option>{teams.map(team => <option key={team} disabled={team === home}>{team}</option>)}
+        </select></label>
+        <label>Örneklem<select value={last} onChange={event => setLast(event.target.value)}>
+          {[5, 10, 20].map(value => <option key={value} value={value}>Son {value} maç</option>)}
+        </select></label>
+        <label>Analiz modu<select value={mode} onChange={event => setMode(event.target.value)}>
+          <option value="current">Güncel betimleyici</option><option value="historical">Tarihsel maç öncesi</option>
+        </select></label>
+        {mode === "historical" && <label>Maç tarihi<input type="date" value={before} onChange={event => setBefore(event.target.value)} required /></label>}
+      </div>
+      <button type="submit" disabled={!ready}>Analiz et</button>
+    </form>
+    {blocked ? <p role="status">{messages[blocked]}</p> : catalogError?.scope === scope
+      ? <p role="alert">{catalogError.message}</p> : names?.scope !== scope
+        ? <p role="status">Takım listesi okunuyor…</p> : !teams.length
+          ? <p role="status">Bu sezonda arşivlenmiş takım bulunamadı.</p> : null}
+    <nav aria-label="Gelişmiş analiz bölümleri" className={advanced.tabs}>
+      {tabs.map((title, index) => <button key={title} type="button" aria-pressed={tab === index} onClick={() => setTab(index)}>{title}</button>)}
+    </nav>
+    {error ? <p role="alert">{error}</p> : !report ? <p role="status">
+      {active ? "Doğrulanmış skorlar okunuyor…" : "Takımları seçip analizi çalıştırın."}
+    </p> : <>
+      <p className={styles.muted}>Kesim {report.cutoff} · {report.mode === "historical" ? "Tarihsel maç öncesi" : "Güncel betimleyici"}</p>
+      {report.status !== "AVAILABLE" && <p role="status">{messages[report.status]}</p>}
+      {tab === 0 && <>
+        <Assessment report={report} />
+        <div className={styles.comparison}>{report.teams.map((team, index) =>
+          <Evidence key={team.team} team={team} venue={index === 0 ? team.home : team.away} />)}</div>
+      </>}
+      {tab === 1 && <div className={styles.comparison}>{report.teams.map(team =>
+        <section className={styles.stack} key={team.team}><h2>{team.team}</h2>
+          {[5, 10, 20].map(size => <FormCard key={size} title={`Son ${size} maç`} sample={team.windows[size]} />)}</section>)}</div>}
+      {tab === 2 && <>
+        <p>Geçmiş gerçekleşme oranları · normal süre skorları</p>
+        <div className={styles.comparison}>{report.teams.map(team => <Goals key={team.team} team={team} />)}</div>
+      </>}
+      {tab === 3 && <div className={styles.comparison}>{report.teams.map((team, index) => {
+        const venue = index === 0 ? team.home : team.away;
+        return <div key={team.team}>
+          <FormCard title={`${team.team} · ${index === 0 ? "İç saha" : "Deplasman"}`} sample={venue} />
+          {venue.points_per_match !== undefined && <label className={advanced.meter}>
+            Puan / maç <meter min={0} max={3} value={venue.points_per_match}>{venue.points_per_match}</meter></label>}
+        </div>;
+      })}</div>}
+      {tab === 4 && <>
+        <Assessment report={report} />
+        <div className={styles.comparison}>{report.teams.map(team =>
+          <FormCard key={team.team} title={team.team} sample={team.form} />)}</div>
+      </>}
+    </>}
+  </section>;
+}

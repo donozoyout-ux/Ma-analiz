@@ -31,6 +31,21 @@ export function fixture(url, mode) {
   return {body:{league,season,source:'R2',published:true,total:matches.length,page:1,page_size:25,matches}};
  }
  if(path==='/api/v1/analysis/r2/teams')return {body:{teams:[match.home_team,match.away_team],fixtures:[{id:uid,date:'2026-11-25',home_team:match.home_team,away_team:match.away_team}]}};
+ if(path==='/api/v1/analysis/v2/match-comparison'){
+  const historical=url.searchParams.get('mode')==='historical';
+  const sample={matches:5,first_date:'2025-04-01',last_date:'2025-05-01',latest_observation:clock,
+   source_urls:[],wins:2,draws:2,losses:1,points_per_match:1.6,form:['W','D','L','W','D']};
+  const rate={hits:3,matches:5,rate:.6};
+  const team=name=>({team:name,form:sample,home:sample,away:sample,windows:{5:sample,10:sample,20:sample},
+   coverage:{requested:5,unscored:1,unproven:0},
+   goal_trends:{...sample,total_goals:{'2.5':{over:rate,under:{...rate,hits:2,rate:.4}}},
+    both_teams_score:{yes:rate,no:rate},team_goals_over:{'0.5':rate},half_time:{status:'NOT_AVAILABLE'}}});
+  const weights={form:.3,venue:.3,attack:.2,defense:.2};
+  const components={form:50,venue:50,attack:50,defense:50};
+  return {body:{status:historical?'INSUFFICIENT_TEMPORAL_EVIDENCE':'AVAILABLE',
+   mode:historical?'historical':'current',cutoff:clock,teams:[team(match.home_team),team(match.away_team)],
+   assessment:historical?null:{advantage:'NET_AVANTAJ_YOK',scores:[50,50],weights,components:[components,components],stronger_indicators:[[],[]],gap:0,edge_threshold:5}}};
+ }
  if(path.startsWith('/api/v1/analysis/'))return {body:null};
  if(mode==='empty')return {body:[]};
  if(path==='/api/v1/predictions')return {body:[{id:'synthetic-prediction',match_id:uid,created_at:clock,analysis_timestamp:clock,published_at:null,market:'MATCH_RESULT',selection:'HOME',probability:.5,confidence:.5,model_version:'SENTETİK-TEST',evidence_status:'NOT_VERIFIED',status:'PENDING',settled_at:null}]};
