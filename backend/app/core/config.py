@@ -47,6 +47,8 @@ class Settings(BaseSettings):
     historical_start_date: date | None = None
     historical_collect_odds: bool = True
     analysis_v2_weights: str | None = None
+    prediction_ledger_reader_url: SecretStr | None = None
+    prediction_ledger_trust: str | None = None
 
     r2_endpoint: str | None = None
     r2_access_key_id: str | None = None
