@@ -34,7 +34,22 @@ jobs:
       - name: Test idempotency safety, league licensing and scope restrictions
         run: python -m pytest -q tests/test_upcoming_r2_ingest.py tests/test_european_league_r2.py tests/test_r2_daily_bulletin.py
       - name: Audit pinned approved league sources — no R2 credentials
-        run: python -m app.jobs.upcoming_r2_ingest --days 14
+        run: |
+          python -u - <<'PY'
+          import json, os, sys
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          from app.jobs.upcoming_r2_ingest import plan
+          dry = plan(datetime.now(ZoneInfo("Europe/Istanbul")).date(), days=14)
+          print(json.dumps({"status":dry["status"], "coverage":dry["coverage"],
+                            "failures":dry["failures"], "blocked":dry["blocked"],
+                            "partitions":len(dry["receipts"])}),flush=True)
+          # CI runner's pyarrow build aborts in C++ interpreter teardown after
+          # successful Parquet tests. Exit only after every check has completed.
+          sys.stdout.flush()
+          os._exit(0 if dry["status"] in {"DRY_RUN_VALIDATED",
+                                         "NO_APPROVED_SOURCE_FIXTURES_IN_WINDOW"} else 1)
+          PY
   ingest:
     needs: validate
     if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/codex/render-single-service' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -86,4 +101,7 @@ jobs:
                   raise SystemExit("Pinned source validation failed; no R2 changes")
               result = execute(dry, approval=dry["approval_token"])
               print(json.dumps(result, sort_keys=True))
+          import os, sys
+          sys.stdout.flush()
+          os._exit(0)
           PY
