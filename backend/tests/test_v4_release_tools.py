@@ -88,7 +88,7 @@ def test_real_encrypted_dump_restore_and_migration_rehearsal(tmp_path):
                                       model_version="test", feature_version="test", analysis_output="{}"))
             session.add(Prediction(match_id=key, market="1X2", selection="HOME", probability=.5, confidence=.5,
                                    value_score=0, evidence_status="TEST", model_version="test",
-                                   expires_at=now + timedelta(days=1)))
+                                   analysis_timestamp=now, expires_at=now + timedelta(days=1)))
     finally:
         engine.dispose()
     secret = os.urandom(32)
