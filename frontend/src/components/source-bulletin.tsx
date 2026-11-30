@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, Clock3, Grid2X2, List, RefreshCw, Search, ShieldCheck, Trophy } from "lucide-react";
 import { formatMatchTime, istanbulDay, statusLabel } from "@/lib/matches";
+import { R2DailyBulletin } from "./r2-daily-bulletin";
 
 type Fixture = {
  id:string; provider_match_id:string; league_id:string; league_name:string;
@@ -175,6 +176,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
       </table>
      </div>}
    </div>}
+  <R2DailyBulletin />
   <footer className="fixture-bulletin-footer">
    <span>Son kaynak gözlemi: {data?formatMatchTime(data.last_observed_at):"—"} · Kaynak penceresi: {data?.matches.length??"—"} karşılaşma.</span>
    <span>15 dakika kaynak önbelleği · anlık yayın garantisi yok · SQL/R2 arşivi veya doğrulanmış oran değildir.</span>

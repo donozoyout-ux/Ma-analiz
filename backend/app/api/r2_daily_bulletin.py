@@ -1,0 +1,157 @@
+"""Read-only, date-scoped seven-league fixture bulletin from verified R2 daily manifests.
+
+Archive dates are not live kickoff times. No fabricated timestamps, odds or scores.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+from threading import Lock
+import json
+import re
+import time
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, HTTPException, Query
+
+from app.api.european_league_r2 import verify_metadata
+from app.jobs.european_league_r2 import BUCKET, digest, prefix_for, source_for, source_versions
+from app.storage.r2 import R2ObjectStore, parquet_rows
+
+router = APIRouter(tags=["R2 daily fixtures"])
+LEAGUES = {
+    "de.bl1": "Bundesliga",
+    "en.pl": "Premier League",
+    "es.1": "La Liga",
+    "it.1": "Serie A",
+    "fr.1": "Ligue 1",
+    "be.1": "Belçika Pro League",
+}
+TTL_SECONDS = 900
+_CACHE: dict[str, tuple[float, dict]] = {}
+_LOCK = Lock()
+
+
+def _season(day: date) -> str:
+    year = day.year if day.month >= 7 else day.year - 1
+    return f"{year}-{year + 1}"
+
+
+def read_day(store, league: str, season: str, day: date) -> list[dict]:
+    """Only open manifests for the requested day; verify each receipt and row."""
+    source = source_for(league, season)
+    prefix = prefix_for(source)
+    manifests = store.list_objects(f"{prefix}/manifests/{day.isoformat()}/")
+    approved = {pin.revision: (rank, pin)
+                for rank, pin in enumerate(source_versions(league, season))}
+    candidates: dict[int, list[dict]] = {}
+    score_evidence: dict[str, tuple[int, int]] = {}
+    for obj in manifests:
+        manifest_raw = store.get_object(obj.key)
+        manifest_sha = digest(manifest_raw)
+        if obj.key != f"{prefix}/manifests/{day}/{manifest_sha}.json":
+            raise ValueError("DAILY_MANIFEST_KEY_MISMATCH")
+        verify_metadata(store, obj.key, len(manifest_raw), manifest_sha)
+        m = json.loads(manifest_raw)
+        if m.get("revision") not in approved:
+            raise ValueError("DAILY_UNAPPROVED_REVISION")
+        rank, pin = approved[m["revision"]]
+        sha = m.get("sha256")
+        raw_sha = m.get("raw_sha256")
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+            raise ValueError("DAILY_INVALID_SHA")
+        if not isinstance(raw_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", raw_sha):
+            raise ValueError("DAILY_INVALID_RAW_SHA")
+        key = f"{prefix}/date={day}/slice={sha}.parquet"
+        if (m.get("parquet_key") != key or m.get("snapshot_id") != sha
+                or m.get("date") != day.isoformat() or m.get("league") != league
+                or m.get("season") != season or m.get("source") != pin.url
+                or m.get("licence") != pin.licence or m.get("licence_url") != pin.licence_url):
+            raise ValueError("DAILY_SCOPE_MISMATCH")
+        payload = store.get_object(key)
+        if len(payload) != m.get("size") or digest(payload) != sha:
+            raise ValueError("DAILY_PARQUET_SHA_MISMATCH")
+        verify_metadata(store, key, len(payload), sha)
+        rows = parquet_rows(payload)
+        if (not rows or len(rows) != m.get("row_count")
+                or len({r["id"] for r in rows}) != len(rows)
+                or sum(r["regulation"] is not None for r in rows) != m.get("scores")
+                or any(r["date"] != day.isoformat() or r["league"] != league
+                       or r["season"] != season or r["source_url"] != pin.url
+                       or r["verification"] != "SOURCE_REPORTED" for r in rows)):
+            raise ValueError("DAILY_ROWS_INVALID")
+        if rank in candidates and candidates[rank] != rows:
+            raise ValueError("DAILY_SAME_REVISION_CONFLICT")
+        candidates[rank] = rows
+        for r in rows:
+            if r["regulation"] is not None:
+                score = tuple(r["regulation"])
+                if score_evidence.setdefault(r["id"], score) != score:
+                    raise ValueError("DAILY_SCORE_CONFLICT")
+    if not candidates:
+        return []
+    latest = candidates[max(candidates)]
+    ids = {r["id"]: r for r in latest}
+    if any(k not in ids or ids[k]["regulation"] is None for k in score_evidence):
+        raise ValueError("DAILY_SCORE_REGRESSION")
+    return latest
+
+
+def build_daily(day: date, *, store_factory=R2ObjectStore) -> dict:
+    today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+    if abs((day - today).days) > 14:
+        raise ValueError("DAY_OUT_OF_WINDOW")
+    season = _season(day)
+    if season != "2026-2027":
+        raise ValueError("SEASON_NOT_AVAILABLE")
+    output = []
+    failures = []
+    store = store_factory()
+    try:
+        if store.bucket != BUCKET:
+            raise ValueError("R2_BUCKET_MISMATCH")
+        for league, name in LEAGUES.items():
+            try:
+                rows = read_day(store, league, season, day)
+                for r in rows:
+                    output.append({
+                        "id": r["id"], "league_id": league, "league_name": name,
+                        "home_team": r["home_team"], "away_team": r["away_team"],
+                        "date": r["date"], "kickoff_time": None,
+                        "status": "SOURCE_SCORE_REPORTED" if r["regulation"] is not None else "FIXTURE_ONLY",
+                        "score": r["regulation"], "source": "R2 / OpenFootball",
+                        "verification": r["verification"],
+                    })
+            except Exception:
+                failures.append({"league_id": league, "reason": "R2_ARCHIVE_UNAVAILABLE"})
+    finally:
+        close = getattr(getattr(store, "client", None), "close", None)
+        if callable(close):
+            close()
+    output.sort(key=lambda r: (r["league_id"], r["home_team"], r["away_team"]))
+    return {"day": day.isoformat(), "season": season, "matches": output,
+            "failures": failures,
+            "blocked_leagues": [{"league_id": "tr.1", "reason": "BLOCKED_SOURCE_LICENSE"}],
+            "live_guaranteed": False, "kickoff_time_available": False}
+
+
+@router.get("/archive/r2/daily-fixtures")
+def daily_fixtures(day: date = Query(...)):
+    now = time.monotonic()
+    key = day.isoformat()
+    with _LOCK:
+        cached = _CACHE.get(key)
+        if cached and now - cached[0] < TTL_SECONDS:
+            return cached[1]
+    try:
+        result = build_daily(day)
+    except ValueError as exc:
+        if str(exc) in ("DAY_OUT_OF_WINDOW", "SEASON_NOT_AVAILABLE"):
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=503, detail="R2_DAILY_UNAVAILABLE") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="R2_DAILY_UNAVAILABLE") from exc
+    if len(result["failures"]) == len(LEAGUES):
+        raise HTTPException(status_code=503, detail="ALL_R2_DAILY_SOURCES_UNAVAILABLE")
+    with _LOCK:
+        _CACHE[key] = (time.monotonic(), result)
+    return result
