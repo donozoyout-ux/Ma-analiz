@@ -31,6 +31,18 @@ export function fixture(url, mode) {
   return {body:{league,season,source:'R2',published:true,total:matches.length,page:1,page_size:25,matches}};
  }
  if(path==='/api/v1/analysis/r2/teams')return {body:{teams:[match.home_team,match.away_team],fixtures:[{id:uid,date:'2026-11-25',home_team:match.home_team,away_team:match.away_team}]}};
+ if(path==='/api/v1/archive/r2/upcoming-fixtures'){
+  const day=url.searchParams.get('day');
+  const future=new Date(Date.parse(day+'T12:00:00Z')+4*86400000).toISOString().slice(0,10);
+  return {body:{day,days:Number(url.searchParams.get('days')),failures:[],blocked_leagues:[],matches:mode==='empty'?[]:[
+   {id:'synthetic-upcoming-la-liga',league_id:'es.1',league_name:'La Liga',
+    home_team:'SENTETİK Madrid',away_team:'SENTETİK Sevilla',date:future,
+    kickoff_time:null,score:null,status:'FIXTURE_ONLY'},
+   {id:'synthetic-upcoming-premier',league_id:'en.pl',league_name:'Premier League',
+    home_team:'SENTETİK London',away_team:'SENTETİK Liverpool',date:future,
+    kickoff_time:null,score:null,status:'FIXTURE_ONLY'}].filter(row=>
+      url.searchParams.get('league')==='all'||row.league_id===url.searchParams.get('league'))}};
+ }
  if(path==='/api/v1/archive/r2/daily-fixtures'){
   const day=url.searchParams.get('day');
   return {body:{day,season:'2026-2027',failures:[],blocked_leagues:[],matches:mode==='empty'?[]:[
