@@ -44,7 +44,8 @@ def restore(info, directory, key):
         begin_read(conn)
         actual = fingerprint(conn)
     if actual != manifest["inventory"]:
-        raise ValueError("RESTORED_SCHEMA_OR_DATA_MISMATCH")
+        mismatches = sorted(key for key in actual if actual[key] != manifest["inventory"].get(key))
+        raise ValueError("RESTORED_SCHEMA_OR_DATA_MISMATCH:" + ",".join(mismatches))
     return {"status": "BACKUP_RESTORE_VERIFIED", "scope": manifest["scope"], "alembic": actual["alembic"],
             "tables": len(actual["row_counts"]), "foreign_keys": actual["foreign_keys"], "row_counts": actual["row_counts"]}
 

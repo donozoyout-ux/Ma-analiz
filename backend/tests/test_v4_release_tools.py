@@ -75,6 +75,13 @@ def test_dump_bytes_and_authenticated_manifest_reject_tampering(tmp_path, monkey
         backup.read_backup(tmp_path, key)
 
 
+def test_equivalent_postgres_check_deparsing_preserves_schema_fingerprint():
+    one = "CHECK (((status)::text = ANY ((ARRAY['A'::character varying, 'B'::character varying])::text[])))"
+    two = "CHECK (((status)::text = ANY (ARRAY[('A'::character varying)::text, ('B'::character varying)::text])))"
+    assert backup.normalize_constraint(one) == backup.normalize_constraint(two)
+    assert backup.normalize_constraint(one) != backup.normalize_constraint(two.replace("'B'", "'C'"))
+
+
 @pytest.mark.skipif(os.getenv("V4_ISOLATED_MIGRATION_URL") != URL
                     or os.getenv("V4_ISOLATED_RESTORE_URL") != RESTORE_URL,
                     reason="explicit disposable PostgreSQL 18 required")
@@ -112,4 +119,7 @@ def test_real_encrypted_dump_restore_and_migration_rehearsal(tmp_path):
     assert restored["status"] == "BACKUP_RESTORE_VERIFIED" and restored["alembic"] == [preflight.BASE]
     assert restored["tables"] == 18 and restored["foreign_keys"] > 0
     assert all(restored["row_counts"][table] == 1 for table in preflight.CRITICAL)
-    assert migration.rehearse(URL)["status"] == "V4_MIGRATION_REHEARSAL_PASSED"
+    print(json.dumps(restored))
+    migrated = migration.rehearse(URL)
+    assert migrated["status"] == "V4_MIGRATION_REHEARSAL_PASSED"
+    print(json.dumps(migrated))

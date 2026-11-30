@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 from threading import Timer
 
@@ -18,6 +19,17 @@ MAX_DUMP = 256 * 1024 * 1024
 
 def encode(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+
+
+def normalize_constraint(definition):
+    # PostgreSQL dump/restore can deparse the same varchar-array cast as
+    # individual text casts. Keep every literal and all other SQL intact.
+    literal = r"'(?:[^']|'')*'"
+    old = rf"\(ARRAY\[((?:{literal}::character varying(?:, )?)+)\]\)::text\[\]"
+    new = rf"ARRAY\[((?:\({literal}::character varying\)::text(?:, )?)+)\]"
+    for pattern in (old, new):
+        definition = re.sub(pattern, lambda match: "TEXT_ARRAY[" + ",".join(re.findall(literal, match[1])) + "]", definition)
+    return definition
 
 
 def fingerprint(conn):
@@ -39,7 +51,8 @@ def fingerprint(conn):
             query = sql.SQL("""SELECT md5(COALESCE(string_agg(h, '' ORDER BY h),'')) FROM
                 (SELECT md5(row_to_json(t)::text) h FROM public.{} t) rows""").format(sql.Identifier(table))
             records[table] = conn.execute(query).fetchone()[0]
-    return {"alembic": revisions, "row_counts": counts, "schema_sha256": sha256(encode([columns, constraints, indexes])).hexdigest(),
+    canonical_constraints = [(table, name, normalize_constraint(definition)) for table, name, definition in constraints]
+    return {"alembic": revisions, "row_counts": counts, "schema_sha256": sha256(encode([columns, canonical_constraints, indexes])).hexdigest(),
             "foreign_keys": sum("FOREIGN KEY" in row[2] for row in constraints), "critical_records": records}
 
 
