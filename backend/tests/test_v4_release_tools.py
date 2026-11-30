@@ -32,6 +32,19 @@ def test_identity_requires_exact_service_resource_host_and_database():
     assert verify(info, observed="different") == "DATABASE_IDENTITY_MISMATCH"
 
 
+def test_legacy_database_rejected_before_preflight_or_backup(monkeypatch):
+    resource = "dpg-dbtlovifngtc739kaf1g-a"
+    legacy = "cbcxbcxbcv"
+    connection = {"host": resource, "dbname": legacy}
+    assert preflight.identity_status(connection, legacy, resource_id=resource,
+        expected_database=legacy, service_id=preflight.SERVICE_ID) == "LEGACY_DATABASE_REJECTED"
+    monkeypatch.setenv("V4_ATTESTED_RENDER_SERVICE_ID", preflight.SERVICE_ID)
+    monkeypatch.setenv("V4_RENDER_SERVICE_DATABASE_URL",
+                       f"postgresql://test@{resource}/{legacy}")
+    assert preflight.inputs(resource, legacy, resource + ".frankfurt-postgres.render.com")[1] == "LEGACY_DATABASE_REJECTED"
+
+
+
 def test_routing_override_and_remote_restore_rejected_before_connect(monkeypatch):
     monkeypatch.setenv("PGHOSTADDR", "127.0.0.2")
     with pytest.raises(ValueError, match="UNSUPPORTED_LIBPQ_ENVIRONMENT"):
