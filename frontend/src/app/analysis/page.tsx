@@ -6,6 +6,7 @@ import View1 from "@/components/section-views/lessons";
 import { R2Learning } from "@/components/r2-learning";
 import { AdvancedMatchAnalysis } from "@/components/advanced-match-analysis";
 import { archiveScope } from "@/lib/archive-scope";
+import { dailyMatch } from "@/lib/daily-analysis-link";
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
   const active = selectedTab("analysis", params.tab);
@@ -16,6 +17,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const day = typeof params.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(params.day) ? params.day : undefined;
   const initial = {league: scope.league, season, day, home: team(params.home), away: team(params.away)};
   const advanced = params.view === "advanced";
+  const daily = dailyMatch(params);
+  const invalidDaily = advanced && [params.home_team, params.away_team, params.match_id].some(value => value !== undefined) && !daily;
   const advancedQuery = new URLSearchParams({ view: "advanced", league: scope.league, season: scope.season });
   if (initial.home) advancedQuery.set("home", initial.home);
   if (initial.away) advancedQuery.set("away", initial.away);
@@ -24,7 +27,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
     <SectionTabs section="analysis" active={active} />
     {active === "lessons" ? <View1 /> : advanced ? <>
       <Link className="quiet-button" href="/analysis">Maç analizi V1</Link>
-      <AdvancedMatchAnalysis key={advancedQuery.toString()} initial={{...initial, season: scope.season}} />
+      {invalidDaily && <p role="alert">Günlük maç bağlantısının lig, sezon, tarih veya takım bilgisi geçersiz.</p>}
+      <AdvancedMatchAnalysis key={JSON.stringify([initial, daily])} daily={daily} initial={{...initial, season: scope.season}} />
     </> : <>
       <Link className="quiet-button" href="/team-performance">Takım performansı</Link>
       <Link className="quiet-button" href={`/analysis?${advancedQuery}`}>Gelişmiş analiz</Link>

@@ -2,6 +2,8 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { archiveLeagues, archiveSeasons } from "@/lib/archive-scope";
+import { dailyQuery, type DailyMatch } from "@/lib/daily-analysis-link";
+import Link from "next/link";
 import styles from "./r2-learning.module.css";
 import advanced from "./advanced-match-analysis.module.css";
 
@@ -17,6 +19,7 @@ const messages: Record<string, string> = {
   VERIFIED_ARCHIVE_UNAVAILABLE: "Doğrulanmış R2 arşivi şu anda okunamadı.",
   ANALYSIS_CONFIGURATION_UNAVAILABLE: "Değerlendirme ağırlıkları şu anda kullanılamıyor.",
   INVALID_HISTORICAL_CUTOFF: "Bugünü veya geçmiş bir tarihi seçin.",
+  VERIFIED_FIXTURE_NOT_FOUND: "Seçilen maç doğrulanmış arşivle eşleşmedi.",
 };
 const number = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 1 });
@@ -135,19 +138,21 @@ async function read<T>(path: string, query: URLSearchParams, signal: AbortSignal
   return response.json();
 }
 
-export function AdvancedMatchAnalysis({ initial }: { initial: Initial }) {
-  const [league, setLeague] = useState(initial.league);
-  const [season, setSeason] = useState(initial.season);
-  const [home, setHome] = useState(initial.home);
-  const [away, setAway] = useState(initial.away);
-  const [mode, setMode] = useState(initial.day ? "historical" : "current");
+export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; daily?: DailyMatch }) {
+  const [league, setLeague] = useState(daily?.league ?? initial.league);
+  const [season, setSeason] = useState(daily?.season ?? initial.season);
+  const [home, setHome] = useState(daily?.home ?? initial.home);
+  const [away, setAway] = useState(daily?.away ?? initial.away);
+  const [mode, setMode] = useState(!daily && initial.day ? "historical" : "current");
   const [before, setBefore] = useState(initial.day ?? "");
-  const [last, setLast] = useState("5");
+  const [last, setLast] = useState(daily ? "10" : "5");
   const [tab, setTab] = useState(0);
   const [names, setNames] = useState<{ scope: string; teams: string[] }>();
   const [catalogError, setCatalogError] = useState<{ scope: string; message: string }>();
   const [submitted, setSubmitted] = useState({ query: "", attempt: 0 });
   const [result, setResult] = useState<{ request: typeof submitted; report?: Report; error?: string }>();
+  const [dailyEnabled, setDailyEnabled] = useState(Boolean(daily));
+  const [dailyResult, setDailyResult] = useState<{ report?: Report; error?: string }>();
   const scope = `${league}/${season}`;
   const blocked = league === "tr.1" && season >= "2026-2027" ? "BLOCKED_SOURCE_LICENSE"
     : season === "2027-2028" ? "WAITING_FOR_SOURCE" : "";
@@ -158,8 +163,22 @@ export function AdvancedMatchAnalysis({ initial }: { initial: Initial }) {
   if (mode === "historical") query.set("before", before);
   const current = query.toString();
   const active = submitted.query === current && ready;
-  const report = active && result?.request === submitted ? result.report : undefined;
-  const error = active && result?.request === submitted ? result.error : undefined;
+  const report = dailyEnabled ? dailyResult?.report : active && result?.request === submitted ? result.report : undefined;
+  const error = dailyEnabled ? dailyResult?.error : active && result?.request === submitted ? result.error : undefined;
+
+  useEffect(() => {
+    if (!daily || !dailyEnabled || blocked) return;
+    const controller = new AbortController();
+    read<Report>("v3/daily-match", dailyQuery(daily), controller.signal)
+      .then(report => {
+        if (controller.signal.aborted) return;
+        setHome(report.teams[0].team);
+        setAway(report.teams[1].team);
+        setDailyResult({ report });
+      })
+      .catch(error => { if (!controller.signal.aborted) setDailyResult({ error: error.message }); });
+    return () => controller.abort();
+  }, [blocked, daily, dailyEnabled]);
 
   useEffect(() => {
     if (blocked) return;
@@ -184,7 +203,10 @@ export function AdvancedMatchAnalysis({ initial }: { initial: Initial }) {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (ready) setSubmitted(previous => ({ query: current, attempt: previous.attempt + 1 }));
+    if (ready) {
+      setDailyEnabled(false);
+      setSubmitted(previous => ({ query: current, attempt: previous.attempt + 1 }));
+    }
   }
 
   return <section className={styles.root} aria-labelledby="analysis-v2-heading">
@@ -192,7 +214,11 @@ export function AdvancedMatchAnalysis({ initial }: { initial: Initial }) {
       <h1 id="analysis-v2-heading">Gelişmiş maç analizi</h1>
       <p>Doğrulanmış R2 skorlarıyla takım formu, gol eğilimleri ve maç karşılaştırması.</p>
     </header>
-    <form onSubmit={submit}>
+    {daily && dailyEnabled && <p>{daily.day} · Kesin başlama saati arşivde yok.
+      {report && <Link className="ml-2 font-semibold text-red-700 underline"
+        href={`/predictions?${dailyQuery(daily)}`}>Model olasılıklarını incele</Link>}
+    </p>}
+    <form onSubmit={submit} onChange={() => setDailyEnabled(false)}>
       <div className={styles.controls}>
         <label>Lig<select value={league} onChange={event => { setLeague(event.target.value); setHome(""); setAway(""); }}>
           {archiveLeagues.map((key, index) => <option key={key} value={key}>{leagues[index]}</option>)}
@@ -224,7 +250,7 @@ export function AdvancedMatchAnalysis({ initial }: { initial: Initial }) {
       {tabs.map((title, index) => <button key={title} type="button" aria-pressed={tab === index} onClick={() => setTab(index)}>{title}</button>)}
     </nav>
     {error ? <p role="alert">{error}</p> : !report ? <p role="status">
-      {active ? "Doğrulanmış skorlar okunuyor…" : "Takımları seçip analizi çalıştırın."}
+      {active || (dailyEnabled && !blocked) ? "Doğrulanmış skorlar okunuyor…" : "Takımları seçip analizi çalıştırın."}
     </p> : <>
       <p className={styles.muted}>Kesim {report.cutoff} · {report.mode === "historical" ? "Tarihsel maç öncesi" : "Güncel betimleyici"}</p>
       {report.status !== "AVAILABLE" && <p role="status">{messages[report.status]}</p>}

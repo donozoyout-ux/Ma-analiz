@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CalendarDays, RefreshCw, ShieldCheck } from "lucide-react";
 import { archiveHref } from "@/lib/archive-scope";
+import { dailyAnalysisHref, validDay } from "@/lib/daily-analysis-link";
 import { istanbulDay } from "@/lib/matches";
 
 type Row = {id:string; league_id:string; league_name:string; home_team:string; away_team:string; date:string;
@@ -16,7 +17,6 @@ const LEAGUES = [
  {id:"it.1",label:"Serie A"}, {id:"fr.1",label:"Ligue 1"},
  {id:"be.1",label:"Belçika Pro League"}, {id:"tr.1",label:"Süper Lig"},
 ] as const;
-const validDay=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
 export function R2DailyBulletin() {
  const [today,setToday]=useState("");
  const [day,setDay]=useState("");
@@ -77,6 +77,8 @@ export function R2DailyBulletin() {
        <strong className="block text-sm text-slate-900">{m.home_team} – {m.away_team}</strong>
        <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-600"><span>{m.score?"Kaynak skoru: "+m.score.join("–"):"Saat/skor bildirilmedi"}</span>
         <span><ShieldCheck size={12} className="inline"/> R2</span></div>
+       {data && <Link className="mt-3 inline-block font-semibold text-red-700 underline"
+        href={dailyAnalysisHref({league:m.league_id,season:data.season,day:m.date,home:m.home_team,away:m.away_team,matchId:m.id})}>Analiz Et</Link>}
       </article>)}
      </div>}
    </>}

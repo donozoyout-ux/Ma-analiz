@@ -31,7 +31,13 @@ export function fixture(url, mode) {
   return {body:{league,season,source:'R2',published:true,total:matches.length,page:1,page_size:25,matches}};
  }
  if(path==='/api/v1/analysis/r2/teams')return {body:{teams:[match.home_team,match.away_team],fixtures:[{id:uid,date:'2026-11-25',home_team:match.home_team,away_team:match.away_team}]}};
- if(path==='/api/v1/analysis/v2/match-comparison'){
+ if(path==='/api/v1/archive/r2/daily-fixtures'){
+  const day=url.searchParams.get('day');
+  return {body:{day,season:'2026-2027',failures:[],blocked_leagues:[],matches:mode==='empty'?[]:[
+   {id:'synthetic-daily-v3',league_id:'de.bl1',league_name:'Bundesliga',home_team:match.home_team,
+    away_team:match.away_team,date:day,kickoff_time:null,score:null,status:'FIXTURE_ONLY'}]}};
+ }
+ if(path==='/api/v1/analysis/v2/match-comparison'||path==='/api/v1/analysis/v3/daily-match'){
   const historical=url.searchParams.get('mode')==='historical';
   const sample={matches:5,first_date:'2025-04-01',last_date:'2025-05-01',latest_observation:clock,
    source_urls:[],wins:2,draws:2,losses:1,points_per_match:1.6,form:['W','D','L','W','D']};
@@ -46,6 +52,11 @@ export function fixture(url, mode) {
    mode:historical?'historical':'current',cutoff:clock,teams:[team(match.home_team),team(match.away_team)],
    assessment:historical?null:{advantage:'NET_AVANTAJ_YOK',scores:[50,50],weights,components:[components,components],stronger_indicators:[[],[]],gap:0,edge_threshold:5}}};
  }
+ if(path==='/api/v1/analysis/v3/probabilities')return {body:{status:'INSUFFICIENT_TEMPORAL_EVIDENCE',
+  model_version:'venue-poisson-v3.1',observation_cutoff:clock,match:{home_team:match.home_team,
+   away_team:match.away_team,date:url.searchParams.get('day')},sample_size:null,source_evidence:{}}};
+ if(path==='/api/v1/analysis/v3/model-evaluation')return {body:{status:'NOT_EVALUABLE',sample_size:100,
+  evaluated:0,model_version:'venue-poisson-v3.1',excluded:{MISSING_PREMATCH_PUBLICATION:100}}};
  if(path.startsWith('/api/v1/analysis/'))return {body:null};
  if(mode==='empty')return {body:[]};
  if(path==='/api/v1/predictions')return {body:[{id:'synthetic-prediction',match_id:uid,created_at:clock,analysis_timestamp:clock,published_at:null,market:'MATCH_RESULT',selection:'HOME',probability:.5,confidence:.5,model_version:'SENTETİK-TEST',evidence_status:'NOT_VERIFIED',status:'PENDING',settled_at:null}]};

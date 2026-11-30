@@ -327,6 +327,17 @@ try {
   await evaluate(`${submit}.click()`);
   await wait(`${section}.textContent.includes('erişilebilir olduğu kanıtlanamadı')`);
   await check('v2_historical_abstains_'+width,`!${section}.textContent.includes('İstatistiksel değerlendirme puanı')`);
+  await call('Page.navigate',{url:new URL('/matches',base).href});
+  const dailyLink="document.querySelector('[aria-label=\"Yedi lig günlük R2 fikstürü\"] a[href*=\"match_id=synthetic-daily-v3\"]')";
+  await wait(`!!${dailyLink}`);
+  await check('v3_daily_fixture_link_'+width,`${dailyLink}.textContent==='Analiz Et' && new URL(${dailyLink}.href).searchParams.get('season')==='2026-2027'`);
+  await evaluate(`${dailyLink}.click()`);
+  await wait(`!!${section} && ${section}.textContent.includes('Net avantaj yok')`);
+  await check('v3_automatic_daily_comparison_'+width,`${section}.textContent.includes('Kesin başlama saati arşivde yok')`);
+  await evaluate(`${section}.querySelector('a[href^="/predictions?"]').click()`);
+  await wait("!!document.querySelector('#prediction-v3-title') && document.querySelector('main').textContent.includes('Maç öncesi zaman kanıtı yetersiz')");
+  await check('v3_prediction_no_overflow_'+width,"document.documentElement.scrollWidth<=innerWidth");
+  await check('v3_no_false_history_'+width,"document.querySelector('main').textContent.includes('Doğrulanmış V3 maç öncesi yayın kaydı bulunmuyor')");
  }
  assert.equal(errors.length,0,errors.join(','));
  console.log(`STITCH_BROWSER_PASS ${checks.length} checks; 36 screenshots (12 preview + 12 live + 3 match center + 9 Phase 3 responsive)`);
