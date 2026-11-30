@@ -1,5 +1,9 @@
 name: Daily verified upcoming fixtures R2 sync
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/daily-verified-r2-upcoming.yml'
   schedule:
     - cron: '25 4 * * *'
   workflow_dispatch:
@@ -16,6 +20,23 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    if: github.event_name == 'pull_request' && github.repository == 'donozoyout-ux/Ma-analiz'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: codex/render-single-service
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q tests/test_upcoming_r2_ingest.py tests/test_r2_daily_bulletin.py
   sync:
     if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
