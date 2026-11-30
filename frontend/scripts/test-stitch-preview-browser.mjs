@@ -159,7 +159,7 @@ try {
   ['/matches', '.match-center'],
   ['/predictions', '.stitch-view-predictions'],
   ['/analysis', '.stitch-view-data-analysis'],
-  ['/archive', '.match-center'],
+  ['/archive', '.navy-p3-archive-content'],
   [`/matches/${uid}?source=history`, '.match-detail-stack'],
  ];
  for (const width of [390,1440]) {
