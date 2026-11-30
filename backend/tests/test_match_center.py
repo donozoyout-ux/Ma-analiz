@@ -15,14 +15,16 @@ from app.db.base import Base
 from app.models import ActiveMatch, ArchiveJob, MatchAnalysis, MatchResult, SystemSetting
 from app.storage import lifecycle as lc
 from app.storage.r2 import InMemoryObjectStore
-from test_lifecycle import NOW, fixture
+from test_lifecycle import NOW, fixture, pin_sqlite_clock
 
 
 @pytest.fixture
 def session():
     engine=create_engine("sqlite://",connect_args={"check_same_thread":False},poolclass=StaticPool)
     @event.listens_for(engine,"connect")
-    def fk(dbapi,_): dbapi.execute("PRAGMA foreign_keys=ON")
+    def fk(dbapi,_):
+        dbapi.execute("PRAGMA foreign_keys=ON")
+        pin_sqlite_clock(dbapi)
     Base.metadata.create_all(engine)
     with Session(engine,expire_on_commit=False) as sql: yield sql
     engine.dispose()
@@ -155,9 +157,9 @@ def test_timeout_is_safe_and_unknown_detail_is_404(session,monkeypatch):
 def test_previously_reviewed_bayern_alias_uses_original_uuid_and_licensed_names(session):
     from test_verified_import import candidate,native_match
     from app.jobs.verified_import import persist_verified
-    from datetime import datetime,timezone
     match=native_match();session.add(match);session.commit();store=InMemoryObjectStore()
-    persist_verified(session,store,candidate(),now=datetime.now(timezone.utc))
+    observed = NOW - timedelta(minutes=1)
+    persist_verified(session,store,candidate(observed),now=observed)
     lc.archive_early(session,store,now=NOW)
     for source in ("all","history"):
         item=api.detail_view(session,match.id,source=source,now=NOW,store=store)

@@ -23,9 +23,9 @@ def _test_jsonb(element, compiler, **kw):
     return "JSON"
 
 
-def evidence():
+def evidence(now=None):
     """Synthetic fresh timestamps for offline tests, not a public source observation."""
-    now = datetime.now(timezone.utc)
+    now = now or datetime.now(timezone.utc)
     rows = chain()
     urls = {"goaloo": "https://football.goaloo.com/jsData/matchResult/json/2026-2027/s8_en.json",
             "openligadb": "https://api.openligadb.de/getmatchdata/bl1/2026/10"}
@@ -38,8 +38,9 @@ def evidence():
                           "observed_at": now.isoformat()} for url in urls.values()]}
 
 
-def candidate():
-    return job.candidate_from_live(evidence(), datetime.now(timezone.utc))
+def candidate(now=None):
+    now = now or datetime.now(timezone.utc)
+    return job.candidate_from_live(evidence(now), now)
 
 
 @pytest.fixture

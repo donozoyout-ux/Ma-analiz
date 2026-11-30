@@ -133,12 +133,12 @@ def evaluate(target_rows, reference_rows, *, limit=24):
     reserved = {row["id"] for row in holdout}
     reference = [row for row in reference_rows if row["id"] not in reserved]
     records = []
-    excluded = 0
+    excluded_reasons = Counter()
     for row in candidates:
         day = date.fromisoformat(row["date"])
         result = compare(reference, row["home_team"], row["away_team"], day, reference_before=boundary)
         if result["status"] != "AVAILABLE":
-            excluded += 1
+            excluded_reasons[result["reason"]] += 1
             continue
         gf, ga = row["regulation"]
         actual = "HOME_WIN" if gf > ga else "AWAY_WIN" if ga > gf else "DRAW"
@@ -156,7 +156,8 @@ def evaluate(target_rows, reference_rows, *, limit=24):
         })
     return {
         "status": "AVAILABLE" if records else "INSUFFICIENT_DATA",
-        "rule_version": RULE_VERSION, "holdout_start": boundary.isoformat(), "excluded": excluded,
+        "rule_version": RULE_VERSION, "holdout_start": boundary.isoformat(),
+        "excluded": sum(excluded_reasons.values()), "excluded_reasons": dict(excluded_reasons),
         "summary": dict(Counter(r["test_result"] for r in records)),
         "scenarios": records[-limit:][::-1], "scored_targets": len(candidates),
         "unscored_targets_excluded": len(holdout) - len(candidates),

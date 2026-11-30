@@ -43,6 +43,7 @@ type Scenario = {
 type Lessons = {
   status: string; rule_version?: string; holdout_start: string | null; excluded: number;
   scenarios: Scenario[]; summary?: Record<string, number>; unscored_targets_excluded?: number;
+  excluded_reasons?: Record<string, number>;
   unavailable_seasons: string[];
 };
 
@@ -128,6 +129,11 @@ function LessonResults({ report }: { report: Lessons }) {
       <h2>{report.status === "AVAILABLE" ? "Geçmiş test sonuçları" : "Değerlendirilebilir senaryo yok"}</h2>
       {report.holdout_start && <p>Doğrulama başlangıcı {dateLabel(report.holdout_start)}. Başvuru maçları bu tarihten önce sabitlendi.</p>}
       <p>{report.excluded} yetersiz veri, {report.unscored_targets_excluded ?? 0} kaynak skoru eksik senaryo değerlendirme dışında.</p>
+      {report.excluded_reasons && Object.keys(report.excluded_reasons).length > 0 && <ul className={styles.coverage}>
+        {Object.entries(report.excluded_reasons).map(([key, count]) => <li key={key}>
+          {key === "AVAILABILITY_UNPROVEN" ? "Maç öncesi erişim kanıtı yetersiz" : "Uygun maç örneklemi yetersiz"} · {count}
+        </li>)}
+      </ul>}
       {report.status === "INSUFFICIENT_DATA" && <p>Maç öncesi erişimi kanıtlanan örneklem yeterli olduğunda sonuçlar burada görünür.</p>}
       {report.summary && <ul className={styles.coverage}>{Object.entries(report.summary).map(([key, count]) =>
         <li key={key}>{labels[key]} · {count}</li>)}</ul>}
