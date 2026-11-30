@@ -1,6 +1,12 @@
 /* Colorful, source-backed match bulletin: cards first, table available on demand. */
 :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin {
  --fixture-bundesliga:#4EDEA3;
+ --fixture-premier:#BCA7FF;
+ --fixture-laliga:#FF677E;
+ --fixture-seriea:#70BFFF;
+ --fixture-ligue1:#91AFFF;
+ --fixture-belgium:#F4C36B;
+ --fixture-superlig:#FF7777;
  --fixture-champions:#66A8FF;
  --fixture-europa:#FFB95F;
  --fixture-conference:#C9A5FF;
@@ -30,6 +36,12 @@
 :is(.shell.stitch-live,.stitch-stage) .fixture-league-choices {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:17px}
 :is(.shell.stitch-live,.stitch-stage) .fixture-league-choice {--fixture-accent:var(--fixture-neutral);display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:38px;padding:8px 13px;border-radius:8px;border:1px solid #3B454D;background:#1D252B;color:#CBD6DC;font-size:12px;font-weight:650;white-space:nowrap;cursor:pointer;transition:background .16s ease,border-color .16s ease,transform .16s ease}
 :is(.shell.stitch-live,.stitch-stage) .fixture-tone-bundesliga {--fixture-accent:var(--fixture-bundesliga)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-tone-premier {--fixture-accent:var(--fixture-premier)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-tone-laliga {--fixture-accent:var(--fixture-laliga)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-tone-seriea {--fixture-accent:var(--fixture-seriea)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-tone-ligue1 {--fixture-accent:var(--fixture-ligue1)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-tone-belgium {--fixture-accent:var(--fixture-belgium)}
+:is(.shell.stitch-live,.stitch-stage) .fixture-tone-superlig {--fixture-accent:var(--fixture-superlig)}
 :is(.shell.stitch-live,.stitch-stage) .fixture-tone-champions {--fixture-accent:var(--fixture-champions)}
 :is(.shell.stitch-live,.stitch-stage) .fixture-tone-europa {--fixture-accent:var(--fixture-europa)}
 :is(.shell.stitch-live,.stitch-stage) .fixture-tone-conference {--fixture-accent:var(--fixture-conference)}
@@ -133,3 +145,5 @@
  .shell.stitch-live .stitch-team-filter button[type="submit"] {grid-column:1/-1;grid-row:5}
  .shell.stitch-live .stitch-team-filter .stitch-team-filter-hint {grid-column:1/-1;grid-row:6}
 }
+
+:is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-source-note {margin:0 0 14px;color:#AFC0C9;font-size:12px;line-height:1.5}

@@ -35,7 +35,9 @@ export function fixture(url, mode) {
   const day=url.searchParams.get('day');
   return {body:{day,season:'2026-2027',failures:[],blocked_leagues:[],matches:mode==='empty'?[]:[
    {id:'synthetic-daily-v3',league_id:'de.bl1',league_name:'Bundesliga',home_team:match.home_team,
-    away_team:match.away_team,date:day,kickoff_time:null,score:null,status:'FIXTURE_ONLY'}]}};
+    away_team:match.away_team,date:day,kickoff_time:null,score:null,status:'FIXTURE_ONLY'},
+   {id:'synthetic-la-liga-fixture',league_id:'es.1',league_name:'La Liga',home_team:'SENTETİK Madrid',
+    away_team:'SENTETİK Sevilla',date:day,kickoff_time:null,score:null,status:'FIXTURE_ONLY'}]}};
  }
  if(path==='/api/v1/analysis/v2/match-comparison'||path==='/api/v1/analysis/v3/daily-match'){
   const historical=url.searchParams.get('mode')==='historical';
