@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 type ArchiveMatch = {
   id: string;
@@ -42,11 +43,11 @@ const LEAGUES = [
   { id: "be.1", name: "Belçika Pro League" },
 ];
 
-export function R2BundesligaArchive() {
-  const [league, setLeague] = useState("de.bl1");
-  const [season, setSeason] = useState("2024-2025");
+export function R2BundesligaArchive({ initialLeague = "de.bl1", initialSeason = "2024-2025" }: { initialLeague?: string; initialSeason?: string }) {
+  const [league, setLeague] = useState(initialLeague);
+  const [season, setSeason] = useState(initialSeason);
   const [team, setTeam] = useState("");
-  const [scoredOnly, setScoredOnly] = useState(false);
+  const [scoreStatus, setScoreStatus] = useState("all");
   const [page, setPage] = useState(1);
   const [report, setReport] = useState<ArchiveResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -57,8 +58,7 @@ export function R2BundesligaArchive() {
     setLoading(true);
     setError(false);
     setReport(null);
-    const params = new URLSearchParams({ league, season, team, page: String(page), page_size: "25" });
-    if (league === "tr.1") params.set("scored_only", String(scoredOnly));
+    const params = new URLSearchParams({ league, season, team, score_status: scoreStatus, page: String(page), page_size: "25" });
     const path = "/api/v1/archive/r2/european-leagues";
     fetch(`${path}?${params}`, {
       cache: "no-store", signal: controller.signal,
@@ -77,20 +77,20 @@ export function R2BundesligaArchive() {
       .catch(() => { if (!controller.signal.aborted) setError(true); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [league, season, team, page, scoredOnly]);
+  }, [league, season, team, page, scoreStatus]);
 
   const total = report?.total ?? 0;
   return <section className="card match-list-panel" aria-label="R2 maç arşivi">
     <div className="list-toolbar">
       <div>
         <strong>{LEAGUES.find(item => item.id === league)?.name} · R2 arşivi</strong>
-        {report?.published !== false && <span>{loading ? "Arşiv okunuyor…" : error ? "Arşive ulaşılamıyor" : `${total} ${league === "tr.1" && scoredOnly ? "skoru bulunan maç" : "maç"} bulundu`}</span>}
+        {report?.published !== false && <span>{loading ? "Arşiv okunuyor…" : error ? "Arşive ulaşılamıyor" : `${total} ${scoreStatus === "scored" ? "skorlu maç" : scoreStatus === "unscored" ? "skorsuz fikstür" : "maç"} bulundu`}</span>}
       </div>
       <span className="today-chip">OpenFootball · CC0</span>
     </div>
     <div className="filter-grid center-filter-grid">
       <label><span>Lig</span><select aria-label="Arşiv ligi" value={league}
-        onChange={event => { const next = event.target.value; setLeague(next); setScoredOnly(next === "tr.1"); setPage(1); }}>
+        onChange={event => { const next = event.target.value; setLeague(next); setPage(1); }}>
         {LEAGUES.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select></label>
       <label>
@@ -106,15 +106,15 @@ export function R2BundesligaArchive() {
           value={team} onChange={event => { setTeam(event.target.value); setPage(1); }} />
       </label>
     </div>
-    {league === "tr.1" && (season === "2024-2025" || season === "2025-2026") && <div className="list-toolbar" role="group" aria-label="Süper Lig skor görünümü">
-      <label style={{display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer"}}>
-        <input type="checkbox" aria-label="Yalnızca kaynak skoru bulunan maçlar" checked={scoredOnly}
-          onChange={event => { setScoredOnly(event.target.checked); setPage(1); }} />
-        <strong>Skoru olan maçları göster</strong>
-      </label>
-      <span>2024–25: 338/342 · 2025–26: 90/306 kaynak skoru</span>
-    </div>}
-    {league === "tr.1" && season === "2025-2026" && <p className="scope-note">2025–26 arşivinde 216 fikstürün kaynak skoru yok. Tüm maçları görmek için filtreyi kapatabilirsin. Skorlar bağımsız doğrulanmış sonuç değildir.</p>}
+    <label className="list-toolbar"><span>Kaynak skoru</span>
+      <select aria-label="Arşiv skor filtresi" value={scoreStatus}
+        onChange={event => { setScoreStatus(event.target.value); setPage(1); }}>
+        <option value="all">Tüm fikstürler</option>
+        <option value="scored">Skorlu maçlar</option>
+        <option value="unscored">Skorsuz fikstürler</option>
+      </select>
+    </label>
+    {report?.published && !loading && !error && <p className="scope-note">R2 arşiv bütünlüğü doğrulandı.</p>}
     {loading ? <p role="status">R2 manifesti ve maç dosyası SHA-256 ile doğrulanıyor…</p> :
      error ? <p role="alert">R2 arşivine erişilemiyor. Dosya doğrulaması veya sunucu bağlantısı başarısız olabilir.</p> :
      report?.published === false ? <p role="status">{report.availability === "BLOCKED_SOURCE_LICENSE"
@@ -128,7 +128,10 @@ export function R2BundesligaArchive() {
          <tbody>{report?.matches.map(match => <tr key={match.id}>
            <td>{match.date}</td>
            <td>{match.round}</td>
-           <td>{match.home_team} – {match.away_team}</td>
+           <td>{match.home_team} – {match.away_team}<br/>
+            <Link className="teams-link" href={{ pathname: "/analysis", query: {
+              league, season, day: match.date, home: match.home_team, away: match.away_team,
+            } }}>Maç analizi</Link></td>
            <td>{Array.isArray(match.regulation) && match.regulation.length === 2 ? `${match.regulation[0]} – ${match.regulation[1]}` : "—"}</td>
            <td>{match.archive_status === "SOURCE_SCORE_REPORTED" ? "Kaynak skoru (teyitsiz)" :
              match.archive_status === "FUTURE_FIXTURE" ? "Gelecek fikstür" : "Kaynakta skor yok"}</td>
@@ -142,6 +145,6 @@ export function R2BundesligaArchive() {
       <button type="button" className="quiet-button" disabled={page * 25 >= total}
         onClick={() => setPage(current => current + 1)}>Sonraki</button>
     </div>}
-    <p className="scope-note">Kaynak: OpenFootball · CC0. Skorlar kaynak tarafından bildirildi; bağımsız doğrulama yapılmadı. Süper Lig 2025–26 kaynağında 306 fikstürden yalnızca 90 kaynak skoru vardır. Oran verisi yoktur. R2 salt okunur; PostgreSQL kullanılmaz.</p>
+    <p className="scope-note">Kaynak: OpenFootball · CC0. Skorlar kaynak tarafından bildirildi; bağımsız doğrulama yapılmadı. Oran verisi yoktur. R2 salt okunur; PostgreSQL kullanılmaz.</p>
   </section>;
 }

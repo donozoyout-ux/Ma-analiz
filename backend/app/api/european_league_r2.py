@@ -123,6 +123,7 @@ def archived_european_leagues(
     league: str, season: str, team: str = Query("", max_length=80),
     page: int = Query(1, ge=1, le=30), page_size: int = Query(25, ge=1, le=100),
     scored_only: bool = False,
+    score_status: str = Query("all", pattern="^(all|scored|unscored)$"),
 ):
     try:
         blocked = source_block(league, season)
@@ -147,7 +148,9 @@ def archived_european_leagues(
         raise HTTPException(status_code=503, detail="R2_EUROPEAN_ARCHIVE_UNAVAILABLE") from exc
 
     needle = team.strip().casefold()
-    filtered = [row for row in rows if (not scored_only or row["regulation"] is not None)
+    if scored_only:
+        score_status = "scored"
+    filtered = [row for row in rows if (score_status == "all" or (row["regulation"] is not None) == (score_status == "scored"))
                 and (needle in row["home_team"].casefold() or needle in row["away_team"].casefold())]
     today = datetime.now(ZoneInfo("Europe/Istanbul")).date().isoformat()
     filtered.sort(key=lambda row: (row["date"], row["id"]), reverse=True)

@@ -7,6 +7,7 @@ import { useApiList } from "@/lib/use-api-list";
 import { type Match, formatMatchTime, istanbulDay, summarizeTodaysMatches } from "@/lib/matches";
 import { type PredictionSummary } from "@/lib/football-summary";
 import { SourceBulletin } from "./source-bulletin";
+import { archiveHref } from "@/lib/archive-scope";
 
 type Prediction = PredictionSummary & {
  market?: string | null;
@@ -84,7 +85,7 @@ export function FootballHome() {
     <Link href="/archive" className="text-sm font-semibold text-red-700 hover:underline">Veri arşivine git <ArrowUpRight size={15} className="inline" aria-hidden="true"/></Link>
    </div>
    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
-    {ARCHIVED_LEAGUES.map(league=><Link key={league.id} href="/archive" aria-label={league.name+" arşivine git"} className="group flex min-h-[115px] flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-600 motion-reduce:transform-none motion-reduce:transition-none">
+    {ARCHIVED_LEAGUES.map(league=><Link key={league.id} href={archiveHref(league.id)} aria-label={league.name+" arşivine git"} className="group flex min-h-[115px] flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-600 motion-reduce:transform-none motion-reduce:transition-none">
      <span className="mb-3 h-1.5 w-10 rounded-full" style={{backgroundColor:league.accent}} aria-hidden="true"/>
      <div><strong className="block text-sm font-bold text-slate-900">{league.name}</strong><span className="mt-1 block text-xs text-slate-500">{league.country}</span></div>
      <span className="mt-3 text-[11px] font-medium text-red-700">R2 arşivi <ArrowUpRight size={12} className="inline" aria-hidden="true"/></span>

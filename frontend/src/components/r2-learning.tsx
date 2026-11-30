@@ -156,14 +156,15 @@ function LessonResults({ report }: { report: Lessons }) {
   </div>;
 }
 
-export function R2Learning({ lessons = false }: { lessons?: boolean }) {
-  const [league, setLeague] = useState("de.bl1");
-  const [season, setSeason] = useState("2026-2027");
+export function R2Learning({ lessons = false, initial }: { lessons?: boolean;
+  initial?: { league: string; season: string; day?: string; home: string; away: string } }) {
+  const [league, setLeague] = useState(initial?.league ?? "de.bl1");
+  const [season, setSeason] = useState(initial?.season ?? "2026-2027");
   const [teams, setTeams] = useState<string[]>([]);
   const [fixtures, setFixtures] = useState<Fixture[]>([]);
-  const [home, setHome] = useState("");
-  const [away, setAway] = useState("");
-  const [day, setDay] = useState(today);
+  const [home, setHome] = useState(initial?.home ?? "");
+  const [away, setAway] = useState(initial?.away ?? "");
+  const [day, setDay] = useState(() => initial?.day ?? today());
   const [pending, setPending] = useState(false);
   const [catalog, setCatalog] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState(false);
@@ -178,6 +179,8 @@ export function R2Learning({ lessons = false }: { lessons?: boolean }) {
       .then(data => {
         if (!controller.signal.aborted) {
           setTeams(data.teams);
+          setHome(value => data.teams.includes(value) ? value : "");
+          setAway(value => data.teams.includes(value) ? value : "");
           setFixtures(data.fixtures);
           setCatalog("ready");
         }
@@ -236,7 +239,7 @@ export function R2Learning({ lessons = false }: { lessons?: boolean }) {
 
   const fixture = fixtures.find(item => item.home_team === home && item.away_team === away && item.date === day);
 
-  return <section className={styles.root}>
+  return <section className={styles.root} aria-label={lessons ? "R2 eğitim merkezi" : "R2 maç analizi"}>
     <header className={styles.hero}>
       <h1>{lessons ? "Eğitim merkezi" : "Maç analizi"}</h1>
       <p>{lessons

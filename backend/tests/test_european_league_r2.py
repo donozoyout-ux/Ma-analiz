@@ -148,6 +148,10 @@ def test_route_empty_filtered_and_rejects_corrupt_archive(monkeypatch, source_by
     assert response["published"] is True
     assert response["total"] == 1
     assert response["matches"][0]["regulation"] == [0, 0]
+    assert client.get(route + "&score_status=scored").json()["total"] == 1
+    unscored = client.get(route + "&score_status=unscored&page_size=1").json()
+    assert unscored["total"] == 1 and unscored["matches"][0]["regulation"] is None
+    assert client.get(route + "&score_status=invalid").status_code == 422
     key = store.list_objects(f"{job.prefix_for(source)}/manifests/")[0].key
     wrong_count = job.canonical({**manifest, "row_count": 3})
     store.put_object(key, wrong_count, content_type="application/json",

@@ -42,6 +42,8 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
  const [query,setQuery]=useState("");
  const [today,setToday]=useState("");
  const [view,setView]=useState<"cards"|"table">("cards");
+ const availableLeagues=LEAGUES.filter(item=>item.id==="all"||data?.available_leagues.includes(item.id));
+ const activeLeague=availableLeagues.some(item=>item.id===league)?league:"all";
  useEffect(()=>{
   const update=()=>setToday(istanbulDay(new Date()));
   update();const interval=setInterval(update,60000);return()=>clearInterval(interval);
@@ -78,7 +80,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
   const needle=query.trim().toLocaleLowerCase("tr-TR");
   const rows=(data?.matches??[]).filter(match=>{
    const matchDay=istanbulDay(match.start_time);
-   if(league!=="all"&&match.league_id!==league)return false;
+   if(activeLeague!=="all"&&match.league_id!==activeLeague)return false;
    if(day&&matchDay!==day)return false;
    if(needle&&!(match.home_team+" "+match.away_team).toLocaleLowerCase("tr-TR").includes(needle))return false;
    if(status==="live")return isLive(match.status);
@@ -95,7 +97,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
    return a.start_time.localeCompare(b.start_time);
   });
   return rows.slice(0,LIMIT);
- },[data,day,league,query,status,today]);
+ },[data,day,activeLeague,query,status,today]);
  const failedLeagues=data?.failures.map(row=>LEAGUES.find(item=>item.id===row.league_id)?.short??row.league_id).join(", ");
  const clear=()=>{setLeague("all");setStatusFilter("upcoming");setDay("");setQuery("");};
  return <section className="card match-list-panel fixture-bulletin" aria-label="Günlük ve yaklaşan futbol maçları">
@@ -114,8 +116,8 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
   <div className="fixture-bulletin-filters">
    <div className="fixture-filter-heading"><strong>Lig / kupa</strong><span>Renkli lig kartlarından seçim yap</span></div>
    <div className="fixture-league-choices" role="group" aria-label="Kaynak lig filtresi">
-    {LEAGUES.map(item=><button type="button" key={item.id} onClick={()=>setLeague(item.id)} aria-pressed={league===item.id}
-      className={"fixture-league-choice fixture-tone-"+item.tone+(league===item.id?" is-selected":"")}>
+    {availableLeagues.map(item=><button type="button" key={item.id} onClick={()=>setLeague(item.id)} aria-pressed={activeLeague===item.id}
+      className={"fixture-league-choice fixture-tone-"+item.tone+(activeLeague===item.id?" is-selected":"")}>
       <span className="fixture-league-dot" aria-hidden="true"/><span>{item.name}</span>
     </button>)}
    </div>
