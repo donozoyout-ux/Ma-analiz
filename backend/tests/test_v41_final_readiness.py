@@ -106,7 +106,7 @@ def test_day_match_decisions_reject_ambiguous_without_openligadb():
     # No OpenLigaDB candidates -> every Goaloo fixture is NO_MATCH (fail-closed).
     goaloo = [{
         "provider_match_id": "3018881", "home_team": "FSV Mainz 05",
-        "away_team": "Union Berlin", "start_time": datetime(2026, 11, 28, 14, 30),
+        "away_team": "Union Berlin", "start_time": datetime(2026, 11, 28, 14, 30, tzinfo=timezone.utc),
     }]
     decisions = _day_match_decisions(goaloo, [])
     assert decisions["3018881"]["status"] == "NO_MATCH"
@@ -126,3 +126,19 @@ def test_day_match_decisions_exact_one_to_one():
     decisions = _day_match_decisions(goaloo, openliga)
     assert decisions["3018881"]["status"] == "MATCHED"
     assert decisions["3018881"]["openligadb_id"] == "83250"
+
+
+def test_day_match_decisions_reject_naive_kickoff_with_valid_source():
+    goaloo = [{
+        "provider_match_id": "3018881", "home_team": "FSV Mainz 05",
+        "away_team": "Union Berlin",
+        "start_time": datetime(2026, 11, 28, 14, 30),
+    }]
+    openliga = [{
+        "provider_match_id": "83250", "home_team": "1. FSV Mainz 05",
+        "away_team": "1. FC Union Berlin",
+        "start_time": datetime(2026, 11, 28, 14, 30, tzinfo=timezone.utc),
+    }]
+    decisions = _day_match_decisions(goaloo, openliga)
+    assert decisions["3018881"]["status"] == "NO_MATCH"
+    assert decisions["3018881"]["openligadb_id"] is None
