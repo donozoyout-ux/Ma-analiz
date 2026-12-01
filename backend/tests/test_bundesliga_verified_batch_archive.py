@@ -82,6 +82,8 @@ def test_live_writes_two_verified_parts_and_history_reads_5_1(setup):
     db, store, match, result = setup
     add_proof(db, store, match, result)
     original = result.verified_at
+    from app.jobs.bundesliga_verified_batch_archive import archive_one
+    archive_one(db, store, match, result, now=NOW, live=True)
     out = run(db, store, day=DAY, now=NOW, live=True,
               approval="ARCHIVE_VERIFIED_BATCH_ONLY")
     assert out["status"] == "SUCCESS" and out["archived"] == 1, out["results"][0].get("reason", out["status"])
