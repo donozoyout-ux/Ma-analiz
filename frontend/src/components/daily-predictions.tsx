@@ -19,7 +19,7 @@ const leagueNames = ["Bundesliga", "Premier League", "La Liga", "Ligue 1", "Seri
 const markets: Record<string, string> = { "1X2": "Maç sonucu", OVER_UNDER_2_5: "2,5 gol", BTTS: "Karşılıklı gol" };
 const selections: Record<string, string> = { OVER: "Üst", UNDER: "Alt", YES: "Var", NO: "Yok" };
 const number = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 });
-type Preview = {
+export type Preview = {
   status: string; model_version: string; observation_cutoff: string;
   match: { home_team: string; away_team: string; date: string };
   sample_size: { league: number; home: number; away: number } | null;
@@ -46,6 +46,20 @@ function useReport<T>(endpoint: string, query: string) {
   return result?.query === query ? result : undefined;
 }
 
+export function ExperimentalProbabilities({report}: {report:Preview}) {
+  return <>
+    <p>{report.model_version} · Kesim {report.observation_cutoff}</p>
+    {report.source_evidence.latest_input_observation && <p>Son R2 gözlemi {report.source_evidence.latest_input_observation}</p>}
+    {report.sample_size && <p>Lig n={report.sample_size.league} · İç saha n={report.sample_size.home} · Deplasman n={report.sample_size.away}</p>}
+    {report.probabilities ? <>
+      <p>Deneysel model olasılıkları. Doğrulanmış geçmiş başarı verisi bulunmuyor.</p>
+      <dl className={advanced.facts}>{Object.entries(report.probabilities).map(([market, values]) =>
+        <div key={market}><dt>{markets[market]}</dt><dd>{Object.entries(values).map(([key, value]) =>
+          `${selections[key] ?? key} %${number.format(value)}`).join(" · ")}</dd></div>)}</dl>
+    </> : <p role="status">{reasons[report.status] ?? "Model çıktısı bulunamadı."}</p>}
+  </>;
+}
+
 export function DailyPredictions({ match }: { match?: DailyMatch }) {
   const [league, setLeague] = useState(match?.league ?? "de.bl1");
   const [season, setSeason] = useState(match?.season ?? "2026-2027");
@@ -66,17 +80,7 @@ export function DailyPredictions({ match }: { match?: DailyMatch }) {
       <article className={styles.card}>
         <h2>Model olasılıkları</h2>
         {!match ? <p>Maç seçildiğinde model kapsamı burada görünür.</p> : !preview ? <p role="status">Arşiv okunuyor…</p>
-          : preview.error ? <p role="alert">{preview.error}</p> : report && <>
-            <p>{report.model_version} · Kesim {report.observation_cutoff}</p>
-            {report.source_evidence.latest_input_observation && <p>Son R2 gözlemi {report.source_evidence.latest_input_observation}</p>}
-            {report.sample_size && <p>Lig n={report.sample_size.league} · İç saha n={report.sample_size.home} · Deplasman n={report.sample_size.away}</p>}
-            {report.probabilities ? <>
-              <p>Deneysel, kalibrasyonu doğrulanmamış model çıktısı. Yayın kaydı yok. Başlama saati bilinmiyor.</p>
-              <dl className={advanced.facts}>{Object.entries(report.probabilities).map(([market, values]) =>
-                <div key={market}><dt>{markets[market]}</dt><dd>{Object.entries(values).map(([key, value]) =>
-                  `${selections[key] ?? key} %${number.format(value)}`).join(" · ")}</dd></div>)}</dl>
-            </> : <p role="status">{reasons[report.status] ?? "Model çıktısı bulunamadı."}</p>}
-          </>}
+          : preview.error ? <p role="alert">{preview.error}</p> : report && <ExperimentalProbabilities report={report}/>}
       </article>
       <article className={styles.card}>
         <h2>Tahmin geçmişi</h2><p>Doğrulanmış V3 maç öncesi yayın kaydı bulunmuyor.</p>

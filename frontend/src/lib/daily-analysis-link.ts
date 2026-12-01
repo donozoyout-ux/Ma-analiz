@@ -1,4 +1,5 @@
 import { archiveLeagues, archiveSeasons } from "./archive-scope";
+import { istanbulDay, type Match } from "./matches";
 
 export type DailyMatch = { league: string; season: string; day: string; home: string; away: string; matchId?: string };
 export const validDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) &&
@@ -23,4 +24,12 @@ export function dailyQuery(match: DailyMatch) {
 
 export function dailyAnalysisHref(match: DailyMatch) {
   return `/analysis?view=advanced&${dailyQuery(match)}`;
+}
+
+export function recordedMatchAnalysisHref(match: Match) {
+  if (!match.source || (match.league_id === "tr.1" && (match.season ?? "") >= "2026-2027")) return;
+  const input = dailyMatch({league: match.league_id ?? undefined, season: match.season ?? undefined,
+    day: istanbulDay(match.start_time), home_team: match.home_team, away_team: match.away_team});
+  // SQL UUIDs and the pinned daily archive's native row IDs belong to different namespaces.
+  return input ? dailyAnalysisHref(input) : undefined;
 }

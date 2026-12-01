@@ -64,6 +64,42 @@ def test_auto_uses_stage5_mode_and_independent_gate_and_reports_partial(session)
     assert session.query(JobRun).one().status=="PARTIAL"
 
 
+@pytest.mark.parametrize("damage", [False, True])
+def test_hourly_disabled_auto_never_calls_write_paths(session, monkeypatch, damage):
+    from app.models import ActiveMatch, ArchiveJob
+    from app.storage import lifecycle
+    from app.storage.r2 import InMemoryObjectStore
+    from test_lifecycle import fixture as make_match
+
+    match, _ = make_match(session)
+    match_id = match.id
+    store = InMemoryObjectStore()
+    def forbidden(*args, **kwargs):
+        pytest.fail("Disabled auto attempted a write")
+
+    monkeypatch.setattr(lifecycle, "archive_early", forbidden)
+    monkeypatch.setattr(lifecycle, "execute", forbidden)
+    monkeypatch.setattr(store, "put_object_if_absent", forbidden)
+    monkeypatch.setattr(store, "delete_object", forbidden)
+    if damage:
+        def broken_plan(*args, **kwargs):
+            raise RuntimeError("readback unavailable")
+        monkeypatch.setattr(lifecycle, "plan", broken_plan)
+
+    def runner(*, mode, settings):
+        assert mode == "auto"
+        assert not settings.auto_retention_delete_enabled and not settings.operational_delete_enabled
+        return lifecycle.automatic(session, store, enabled=settings.auto_retention_delete_enabled, now=NOW)
+
+    kwargs = {"now": NOW, "cfg": cfg(operational_delete_enabled=True),
+              "session_factory": factory(session), "runner": runner}
+    report, code = actions.run_once("auto", **kwargs)
+    assert report["deleted"] == 0 and report["LIVE_DELETE"] == "NOT_RUN"
+    assert code == int(damage)
+    assert session.get(ActiveMatch, match_id) is not None
+    assert session.query(ArchiveJob).count() == 0 and store.list_objects() == []
+
+
 def test_missing_secrets_never_connects_or_logs_values():
     def forbidden():pytest.fail("no session before credentials")
     report,code=actions.run_once("dry-run",cfg=Settings(_env_file=None),session_factory=forbidden)
@@ -89,6 +125,42 @@ def test_summary_never_contains_raw_payload_or_url():
     encoded=json.dumps(report)
     assert all(secret not in encoded for secret in ("SECRET","PRIVATE_BUCKET","postgres://"))
     assert report["retention_reasons"]=={"ARCHIVE_READBACK_FAILED":1}
+
+
+def test_archive_diagnostics_are_bounded_and_never_include_secret_or_object_key():
+    summary = actions.public_summary({
+        **result("PARTIAL"), "records_failed": 2,
+        "entries": [
+            {"record": "active_matches:private-uuid", "status": "FAILED",
+             "failure_code": "ARCHIVE_OBJECT_CONFLICT", "key": "SECRET_BUCKET/private.parquet",
+             "exception": "DATABASE_URL=SECRET_VALUE"},
+            {"record": "match_results:private-uuid", "status": "HELD",
+             "reasons": ["SECRET_VALUE"]},
+            {"record": "active_matches:private-uuid", "status": "FAILED",
+             "failure_code": "postgres://SECRET_VALUE"},
+        ],
+    })
+    assert summary["archive_failures"] == 2
+    assert summary["archive_failure_codes"] == {
+        "ACTIVE_MATCHES_ARCHIVE_OBJECT_CONFLICT": 1,
+        "MATCH_RESULTS_ARCHIVE_HELD": 1,
+        "ACTIVE_MATCHES_ARCHIVE_UNKNOWN_FAILURE": 1,
+    }
+    encoded = json.dumps(summary)
+    assert "SECRET" not in encoded and "private-uuid" not in encoded
+
+
+def test_unverified_result_is_reported_as_pending_without_exposing_match_id():
+    summary = actions.public_summary({
+        **result("PARTIAL"), "records_failed": 1,
+        "entries": [
+            {"record": "match_results:PRIVATE_ID", "status": "HELD",
+             "reasons": ["RESULT_NOT_VERIFIED"]},
+        ],
+    })
+    assert summary["archive_failure_codes"] == {"MATCH_RESULTS_RESULT_NOT_VERIFIED": 1}
+    assert summary["archive_failures"] == 1
+    assert "PRIVATE_ID" not in json.dumps(summary)
 
 
 def test_watchdog_ignores_manual_dry_runs_for_schedule_freshness():
@@ -126,8 +198,12 @@ def test_workflow_is_pinned_least_privilege_and_push_is_dry_run():
     assert "contents: read" in workflow
     assert "github.event_name != 'pull_request' &&" in workflow  # PR tests cannot access the retention job
     assert "github.event_name != 'push'" in workflow and "default: dry-run" in workflow
-    assert "vars.AUTO_RETENTION_DELETE_ENABLED == 'true'" in workflow
-    assert 'if [ "$RETENTION_MODE" = auto ]' in workflow and '--mode dry-run' in workflow
+    assert "OPERATIONAL_DELETE_ENABLED: 'false'" in workflow
+    assert [line.strip() for line in workflow.splitlines() if "AUTO_RETENTION_DELETE_ENABLED:" in line] == [
+        "AUTO_RETENTION_DELETE_ENABLED: 'false'",
+        "AUTO_RETENTION_DELETE_ENABLED: 'false'",
+    ]
+    assert "options: [dry-run, archive]" in workflow
     for name in actions.REQUIRED:assert "${{ secrets."+name+" }}" in workflow
     for line in workflow.splitlines():
         if "uses:" in line:
