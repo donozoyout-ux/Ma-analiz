@@ -1,0 +1,760 @@
+{
+  "audit_date": "2026-12-01",
+  "timezone": "Europe/Istanbul",
+  "mode": "READ_ONLY",
+  "render": {
+    "status": "LIVE",
+    "active_commit": "5f927b2f7e574047ca086416380b0d3ff7899762",
+    "live_since": "2026-12-01T00:10:26+03:00",
+    "deploy_id": "dep-dc6ubjm7bikc738da21g",
+    "branch": "codex/render-single-service",
+    "release_head": "42a42ac9c9fe73f90c470d98428cd5fb7bd974ee",
+    "candidate": "994db6892df6630b2fe305bde6bb389d3b7149e8",
+    "candidate_live": false,
+    "auto_deploy": false,
+    "platform_http_health_path": null,
+    "runtime_delete_flags": "NOT_VERIFIED",
+    "last_deactivated_commit": "253da05e58b46100b09308b943e6c139701ffe68",
+    "last_deactivated_deploy_id": "dep-dc6u67afngtc73eqkjb0"
+  },
+  "api": {
+    "/health": 404,
+    "/health/live": 200,
+    "/health/ready": 200,
+    "/api/v1/health": 200,
+    "/api/v1/system/status": 200,
+    "/api/v1/archive/r2/fixture-status": 404,
+    "/api/v1/match-center/pipeline-status": 503,
+    "/api/v1/match-center/not-a-uuid": 503,
+    "/api/v1/match-center?source=active&limit=1": 200,
+    "/api/v1/match-center?source=history&limit=1": 200,
+    "history_sample": {
+      "http": 200,
+      "storage": "R2",
+      "source_id": "83156",
+      "score": [
+        5,
+        1
+      ]
+    },
+    "pipeline_runtime_exception": "NOT_VERIFIED_RENDER_LOGS_503"
+  },
+  "postgres": {
+    "transaction_read_only": true,
+    "schema_revision": "0010_active_statistics",
+    "window_basis": "Istanbul kickoff calendar day, today included",
+    "windows": {
+      "today": [
+        "2026-12-01",
+        "2026-12-01"
+      ],
+      "last_7_days": [
+        "2026-11-25",
+        "2026-12-01"
+      ],
+      "last_30_days": [
+        "2026-11-02",
+        "2026-12-01"
+      ]
+    },
+    "all_active": 11,
+    "all_results": 11,
+    "counts": {
+      "today": {
+        "matches": 0,
+        "scheduled": 0,
+        "live": 0,
+        "finished": 0,
+        "other": 0,
+        "results": 0,
+        "final": 0,
+        "final_sql_stamp": 0
+      },
+      "last_7_days": {
+        "matches": 9,
+        "scheduled": 0,
+        "live": 0,
+        "finished": 9,
+        "other": 0,
+        "results": 9,
+        "final": 9,
+        "final_sql_stamp": 0
+      },
+      "last_30_days": {
+        "matches": 10,
+        "scheduled": 0,
+        "live": 0,
+        "finished": 10,
+        "other": 0,
+        "results": 10,
+        "final": 10,
+        "final_sql_stamp": 1
+      }
+    },
+    "duplicates": {
+      "active_uuid": 0,
+      "exact_kickoff_team_duplicate_groups": 0,
+      "provider_match_id_groups": 0,
+      "provider_result_id_groups": 0,
+      "result_per_match_extra": 0,
+      "result_uuid": 0
+    },
+    "last_match_row_change": "2026-11-30T06:21:00+03:00",
+    "last_positive_ingest": {
+      "at": "2026-11-30T06:21:00+03:00",
+      "run": 46346415130,
+      "match_day": "2026-11-29",
+      "updated_matches": 3,
+      "persisted_results": 3,
+      "r2_fixture_rows": 3
+    },
+    "successful_ingest_job_runs_ledger": 0,
+    "latest_success_workflow": {
+      "run": 46629515925,
+      "completed_at": "2026-12-01T13:44:56+03:00",
+      "inserted_matches": 0,
+      "updated_matches": 0,
+      "persisted_results": 0
+    },
+    "last_failed_ingest": {
+      "run": 46202643368,
+      "error": "QUOTA_EXCEEDED"
+    },
+    "sql_finals_no_r2_result": [
+      {
+        "league": "de.bl1",
+        "source_id": "83253",
+        "kickoff": "2026-11-27T19:30:00+00:00"
+      },
+      {
+        "league": "de.bl1",
+        "source_id": "83254",
+        "kickoff": "2026-11-28T14:30:00+00:00"
+      },
+      {
+        "league": "de.bl1",
+        "source_id": "83250",
+        "kickoff": "2026-11-28T14:30:00+00:00"
+      },
+      {
+        "league": "de.bl1",
+        "source_id": "83251",
+        "kickoff": "2026-11-28T14:30:00+00:00"
+      },
+      {
+        "league": "de.bl1",
+        "source_id": "83252",
+        "kickoff": "2026-11-28T14:30:00+00:00"
+      },
+      {
+        "league": "de.bl1",
+        "source_id": "83247",
+        "kickoff": "2026-11-28T17:30:00+00:00"
+      },
+      {
+        "league": "de.bl1",
+        "source_id": "83249",
+        "kickoff": "2026-11-29T14:30:00+00:00"
+      },
+      {
+        "league": "de.bl1",
+        "source_id": "83248",
+        "kickoff": "2026-11-29T16:30:00+00:00"
+      },
+      {
+        "league": "de.bl1",
+        "source_id": "83246",
+        "kickoff": "2026-11-29T18:30:00+00:00"
+      }
+    ]
+  },
+  "r2": {
+    "access": "LIST_HEAD_GET",
+    "fixture_scope": "2026-27 pinned OpenFootball day manifests; lifecycle/ingest matches counted separately",
+    "checked_fixture_manifest_count": 19,
+    "fixture_manifest_revisions": {
+      "de.bl1": {
+        "content_addressed:e6744429ee395bc86f247348c6184bb08d4eb361": 1
+      },
+      "en.pl": {},
+      "es.1": {
+        "content_addressed:e6744429ee395bc86f247348c6184bb08d4eb361": 1
+      },
+      "it.1": {
+        "content_addressed:e6744429ee395bc86f247348c6184bb08d4eb361": 8
+      },
+      "fr.1": {
+        "content_addressed:63df627f3c87ce71708f016522ea236cf74332c3": 9
+      },
+      "be.1": {}
+    },
+    "checked_ledger_parquet_objects": 15,
+    "content_integrity_errors": 0,
+    "fixture_duplicate_ids": 0,
+    "lifecycle_results_extra_revision_objects": 1,
+    "lifecycle_fixtures_by_days": {
+      "7": 9,
+      "14": 10,
+      "30": 10
+    },
+    "ordinary_final_archive_by_days": {
+      "7": 0,
+      "14": 1,
+      "30": 1
+    },
+    "independently_verified_archived_final_total": 1,
+    "independently_verified_archived_final_by_kickoff_days": {
+      "7": 0,
+      "14": 0,
+      "30": 0
+    },
+    "proof_catalog": {
+      "status": "CHECKED",
+      "objects": 1,
+      "untracked": 0,
+      "missing": 0
+    },
+    "proof_sample": {
+      "source_id": "83156",
+      "secondary_id": "565776",
+      "kickoff": "2026-08-28T18:30:00+00:00",
+      "observed_at": [
+        "2026-11-25T20:49:27.310014+00:00",
+        "2026-11-25T20:49:27.310014+00:00"
+      ],
+      "verified_at": "2026-11-25T20:49:27.310014+00:00",
+      "score": [
+        5,
+        1
+      ],
+      "history_api_http": 200,
+      "source_record_reuse_authorization_current": "NOT_VERIFIED"
+    },
+    "previous_fixture_evidence": {
+      "fixtures": 106,
+      "run": 46667835160
+    }
+  },
+  "leagues": [
+    {
+      "league": "de.bl1",
+      "name": "Bundesliga",
+      "fixture_count_api_2026_12_01_to_14": 18,
+      "api_fixture_windows": [
+        9,
+        9
+      ],
+      "sql_counts": {
+        "today": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        },
+        "last_7_days": {
+          "matches": 9,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 9,
+          "other": 0,
+          "results": 9,
+          "final": 9,
+          "final_sql_stamp": 0
+        },
+        "last_30_days": {
+          "matches": 10,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 10,
+          "other": 0,
+          "results": 10,
+          "final": 10,
+          "final_sql_stamp": 1
+        }
+      },
+      "independently_verified_final_in_sql_all_time": 1,
+      "r2_fixture_count_past_7_14_30": {
+        "7": 3,
+        "14": 3,
+        "30": 3
+      },
+      "r2_verified_final_count_7_14_30": {
+        "7": 0,
+        "14": 0,
+        "30": 0
+      },
+      "r2_verified_final_count_all_time": 1,
+      "last_successful_ingest": "2026-11-30T06:21:00+03:00",
+      "last_ingest_status": "VERIFIED",
+      "source_license": "APPROVED_OPENLIGADB_ODBL_AND_PINNED_OPENFOOTBALL",
+      "missing_data": "Onaylı kayıt 28 Ağustos maçına ait. Son 30 günde bağımsız FINAL yok. Dokuz SQL FINAL için R2 sonuç kaydı yok.",
+      "error_reason": "DAILY_FINAL_CHAIN_NOT_SCHEDULED"
+    },
+    {
+      "league": "en.pl",
+      "name": "Premier League",
+      "fixture_count_api_2026_12_01_to_14": 30,
+      "api_fixture_windows": [
+        20,
+        10
+      ],
+      "sql_counts": {
+        "today": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        },
+        "last_7_days": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        },
+        "last_30_days": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        }
+      },
+      "independently_verified_final_in_sql_all_time": 0,
+      "r2_fixture_count_past_7_14_30": {
+        "7": 0,
+        "14": 0,
+        "30": 0
+      },
+      "r2_verified_final_count_7_14_30": {
+        "7": 0,
+        "14": 0,
+        "30": 0
+      },
+      "r2_verified_final_count_all_time": 0,
+      "last_successful_ingest": null,
+      "last_ingest_status": "NOT_VERIFIED",
+      "source_license": "PINNED_OPENFOOTBALL_FIXTURES",
+      "missing_data": "İkinci bağımsız kaynak ve skor saklama koşulu.",
+      "error_reason": "INDEPENDENT_SOURCE_NOT_CONFIGURED"
+    },
+    {
+      "league": "es.1",
+      "name": "La Liga",
+      "fixture_count_api_2026_12_01_to_14": 20,
+      "api_fixture_windows": [
+        10,
+        10
+      ],
+      "sql_counts": {
+        "today": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        },
+        "last_7_days": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        },
+        "last_30_days": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        }
+      },
+      "independently_verified_final_in_sql_all_time": 0,
+      "r2_fixture_count_past_7_14_30": {
+        "7": 10,
+        "14": 10,
+        "30": 10
+      },
+      "r2_verified_final_count_7_14_30": {
+        "7": 0,
+        "14": 0,
+        "30": 0
+      },
+      "r2_verified_final_count_all_time": 0,
+      "last_successful_ingest": null,
+      "last_ingest_status": "NOT_VERIFIED",
+      "source_license": "PINNED_OPENFOOTBALL_FIXTURES",
+      "missing_data": "İkinci bağımsız kaynak ve skor saklama koşulu.",
+      "error_reason": "INDEPENDENT_SOURCE_NOT_CONFIGURED"
+    },
+    {
+      "league": "it.1",
+      "name": "Serie A",
+      "fixture_count_api_2026_12_01_to_14": 20,
+      "api_fixture_windows": [
+        10,
+        10
+      ],
+      "sql_counts": {
+        "today": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        },
+        "last_7_days": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        },
+        "last_30_days": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        }
+      },
+      "independently_verified_final_in_sql_all_time": 0,
+      "r2_fixture_count_past_7_14_30": {
+        "7": 10,
+        "14": 20,
+        "30": 32
+      },
+      "r2_verified_final_count_7_14_30": {
+        "7": 0,
+        "14": 0,
+        "30": 0
+      },
+      "r2_verified_final_count_all_time": 0,
+      "last_successful_ingest": null,
+      "last_ingest_status": "NOT_VERIFIED",
+      "source_license": "PINNED_OPENFOOTBALL_FIXTURES",
+      "missing_data": "İkinci bağımsız kaynak ve skor saklama koşulu.",
+      "error_reason": "INDEPENDENT_SOURCE_NOT_CONFIGURED"
+    },
+    {
+      "league": "fr.1",
+      "name": "Ligue 1",
+      "fixture_count_api_2026_12_01_to_14": 18,
+      "api_fixture_windows": [
+        9,
+        9
+      ],
+      "sql_counts": {
+        "today": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        },
+        "last_7_days": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        },
+        "last_30_days": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        }
+      },
+      "independently_verified_final_in_sql_all_time": 0,
+      "r2_fixture_count_past_7_14_30": {
+        "7": 9,
+        "14": 18,
+        "30": 27
+      },
+      "r2_verified_final_count_7_14_30": {
+        "7": 0,
+        "14": 0,
+        "30": 0
+      },
+      "r2_verified_final_count_all_time": 0,
+      "last_successful_ingest": null,
+      "last_ingest_status": "NOT_VERIFIED",
+      "source_license": "PINNED_OPENFOOTBALL_FIXTURES",
+      "missing_data": "İkinci bağımsız kaynak ve skor saklama koşulu.",
+      "error_reason": "INDEPENDENT_SOURCE_NOT_CONFIGURED"
+    },
+    {
+      "league": "be.1",
+      "name": "Belçika Pro League",
+      "fixture_count_api_2026_12_01_to_14": 0,
+      "api_fixture_windows": [
+        0,
+        0
+      ],
+      "sql_counts": {
+        "today": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        },
+        "last_7_days": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        },
+        "last_30_days": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        }
+      },
+      "independently_verified_final_in_sql_all_time": 0,
+      "r2_fixture_count_past_7_14_30": {
+        "7": 0,
+        "14": 0,
+        "30": 0
+      },
+      "r2_verified_final_count_7_14_30": {
+        "7": 0,
+        "14": 0,
+        "30": 0
+      },
+      "r2_verified_final_count_all_time": 0,
+      "last_successful_ingest": null,
+      "last_ingest_status": "NOT_VERIFIED",
+      "source_license": "NO_CURRENT_FIXTURE_EVIDENCE",
+      "missing_data": "2026–27 fikstürleri, normal sezon ve playoff kaynağı.",
+      "error_reason": "NO_DATA_IN_CHECKED_SCOPE"
+    },
+    {
+      "league": "tr.1",
+      "name": "Süper Lig",
+      "fixture_count_api_2026_12_01_to_14": null,
+      "api_fixture_windows": [
+        null,
+        null
+      ],
+      "sql_counts": {
+        "today": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        },
+        "last_7_days": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        },
+        "last_30_days": {
+          "matches": 0,
+          "scheduled": 0,
+          "live": 0,
+          "finished": 0,
+          "other": 0,
+          "results": 0,
+          "final": 0,
+          "final_sql_stamp": 0
+        }
+      },
+      "independently_verified_final_in_sql_all_time": 0,
+      "r2_fixture_count_past_7_14_30": null,
+      "r2_verified_final_count_7_14_30": {
+        "7": 0,
+        "14": 0,
+        "30": 0
+      },
+      "r2_verified_final_count_all_time": 0,
+      "last_successful_ingest": null,
+      "last_ingest_status": "NOT_VERIFIED",
+      "source_license": "BLOCKED_SOURCE_LICENSE",
+      "missing_data": "2026–27 için onaylı fikstür ve FINAL kaynağı.",
+      "error_reason": "BLOCKED_SOURCE_LICENSE"
+    }
+  ],
+  "github_actions": {
+    "default_branch": "main",
+    "default_head": "4dc074a8b63437c4f7bc3b5e79c392fba2d0e992",
+    "scheduled_workflows": [
+      {
+        "file": "daily-verified-r2-upcoming.yml",
+        "istanbul_time": "07:25",
+        "checkout": "release",
+        "last_success": 46516363217,
+        "last_failure": null,
+        "evidence": "SUCCESS_PUSH_NO_NEW_PARTITIONS"
+      },
+      {
+        "file": "bundesliga-sql-r2-ingest.yml",
+        "istanbul_time": "09:10, 21:10, 01:10 (önceki gün)",
+        "checkout": "main",
+        "last_success": 46629515925,
+        "last_failure": 46202643368,
+        "evidence": "SUCCESS_ZERO_WRITES / QUOTA_EXCEEDED"
+      },
+      {
+        "file": "match-collector.yml",
+        "istanbul_time": "09:19, 21:19",
+        "checkout": "main",
+        "last_success": 46493342947,
+        "last_failure": null,
+        "evidence": "SUCCESS_READ_ONLY"
+      },
+      {
+        "file": "render-keepalive.yml",
+        "istanbul_time": "Her saat :03, :13, :23, :33, :43, :53",
+        "checkout": "main",
+        "last_success": 46593033725,
+        "last_failure": null,
+        "evidence": "SUCCESS_HEALTH_ONLY"
+      },
+      {
+        "file": "scheduled-source-snapshots.yml",
+        "istanbul_time": "08:15, 20:15",
+        "checkout": "main",
+        "last_success": 46601032727,
+        "last_failure": null,
+        "evidence": "SUCCESS_SOURCE_ARTIFACTS"
+      },
+      {
+        "file": "retention-scheduler.yml",
+        "istanbul_time": "Her saat :02, :07, :22, :37, :52",
+        "checkout": "main",
+        "last_success": 45908446700,
+        "last_failure": 46644916368,
+        "evidence": "APP_SKIPPED_ON_SUCCESS / VALIDATION_FAILED"
+      },
+      {
+        "file": "retention-watchdog.yml",
+        "istanbul_time": "Her saat :41",
+        "checkout": "main",
+        "last_success": null,
+        "last_failure": 46579562116,
+        "evidence": "FAILED_STALE_AUDIT"
+      }
+    ],
+    "fixture_sync_last_push": {
+      "run": 46516363217,
+      "verified_fixtures": 106,
+      "verified_partitions": 12,
+      "already_present": 12,
+      "scheduled_run": "NOT_VERIFIED_NO_RUN_FOUND"
+    },
+    "retention": {
+      "main_workflow_hours": 32,
+      "observed_workflow_flags": {
+        "AUTO_RETENTION_DELETE_ENABLED": false,
+        "OPERATIONAL_DELETE_ENABLED": false
+      },
+      "main_auto_repo_variable": "NOT_VERIFIED",
+      "release_candidate_workflow_hours": 48,
+      "candidate_workflow_auto_delete": false,
+      "candidate_workflow_operational_delete": false,
+      "latest_failed_watchdog_run": 46579562116,
+      "latest_tests_only_push": 46668987307
+    }
+  },
+  "compatibility": {
+    "backend_passed": 65,
+    "backend_skipped": 1,
+    "frontend_passed": 157,
+    "existing_get_paths": 63,
+    "required_parameter_regressions": 0,
+    "new_get_paths": [
+      "/api/v1/archive/r2/fixture-status",
+      "/api/v1/match-center/pipeline-status"
+    ],
+    "migration_required": false,
+    "pr108_workflows_success": 6,
+    "pr108_jobs_success": 11,
+    "pr108_jobs_skipped": 1
+  },
+  "readiness": {
+    "merge": "MERGE_READY",
+    "merge_scope": "Code and release-branch review; separately authorized decision",
+    "deploy": "BLOCKED",
+    "conditions": [
+      "Confirm effective main/Render retention safety gates and 32/48 hour policy",
+      "Resolve retention audit/watchdog failures and collect a fresh read-only receipt",
+      "Confirm post-deploy status endpoints, deduplication and history readback",
+      "Confirm independent source reuse terms and record absent data explicitly"
+    ]
+  },
+  "changes": {
+    "production_sql_writes": 0,
+    "production_r2_writes": 0,
+    "production_r2_deletes": 0,
+    "migrations": 0,
+    "deploys": 0,
+    "merges": 0,
+    "cron_changes": 0,
+    "environment_changes": 0
+  }
+}
