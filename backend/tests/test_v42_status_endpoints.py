@@ -18,7 +18,8 @@ def test_fixture_status_contract():
         assert l["sql_ingest"] == "NOT_VERIFIED"
         assert l["independent_final"] == "NOT_VERIFIED"
         assert l["r2_archived"] == "NOT_VERIFIED"
-        assert l["source_license"] in {"ODbL-1.0", "CC0-1.0"}
+        assert l["source_license"] in {"ODbL-1.0", "NOT_VERIFIED", "BLOCKED_SOURCE_LICENSE"}
+    assert next(l for l in report["leagues"] if l["league_id"] == "tr.sl")["source_license"] == "BLOCKED_SOURCE_LICENSE"
     assert "BLOCKED" in report["odds_blocked_note"]
 
 
@@ -34,5 +35,6 @@ def test_pipeline_status_contract():
     for s in report["stages"]:
         assert s["status"] in {"PASS", "BLOCKED", "NOT_VERIFIED", "NOT_AVAILABLE"}
         assert "source" in s
+    assert next(s for s in report["stages"] if s["name"] == "Fixture Sync")["status"] == "NOT_VERIFIED"
     # A pipeline stage without evidence must not be VERIFIED.
     assert not any(s["status"] == "VERIFIED" for s in report["stages"])
