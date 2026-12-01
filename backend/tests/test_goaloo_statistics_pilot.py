@@ -1,11 +1,11 @@
 """Offline tests for the v3.9 Goaloo statistics pilot. No live network."""
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 import pytest
 
 from app.jobs.goaloo_statistics_pilot import (
     DATASET, DAY_ISTANBUL, MAX_MATCHES, SEASON, _manifest_key, _normalize_match_rows,
-    _stat_cell, archive_rows,
+    _stat_cell, _day_match_decisions, archive_rows,
 )
 from app.storage.r2 import InMemoryObjectStore
 
@@ -92,3 +92,13 @@ def test_pilot_constants():
     assert MAX_MATCHES == 5
     assert SEASON == "2026-2027"
     assert DATASET == "goaloo-statistics"
+
+
+def test_match_decisions_reject_naive_kickoff_instead_of_raising():
+    goaloo = [{"provider_match_id": "3018881", "home_team": "FSV Mainz 05",
+               "away_team": "Union Berlin", "start_time": datetime(2026, 11, 28, 14, 30)}]
+    openliga = [{"provider_match_id": "83250", "home_team": "1. FSV Mainz 05",
+                 "away_team": "1. FC Union Berlin",
+                 "start_time": datetime(2026, 11, 28, 14, 30, tzinfo=timezone.utc)}]
+    result = _day_match_decisions(goaloo, openliga)
+    assert result["3018881"]["status"] == "NO_MATCH"
