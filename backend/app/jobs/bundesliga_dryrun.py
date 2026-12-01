@@ -4,7 +4,7 @@ Guarantees:
 - Zero SQL INSERT/UPDATE/DELETE.
 - Zero R2 PUT/DELETE.
 - Strictly read-only against external provider and database.
-- Reports detected fixtures, duplicates, conflicts, and verified final scores.
+- Reports detected fixtures, duplicates, conflicts, and source-reported final scores.
 - Enforces cost and quota protections.
 """
 from __future__ import annotations
@@ -30,7 +30,7 @@ ISTANBUL = ZoneInfo("Europe/Istanbul")
 
 def run_bundesliga_dryrun(
     target_day: date,
-    matchday: int = 10,
+    matchday: int | None = 10,
     *,
     settings: Settings | None = None,
     session: Session | None = None,
@@ -64,7 +64,7 @@ def run_bundesliga_dryrun(
         "matches_found": 0,
         "candidates": [],
         "conflicts": [],
-        "verified_finals": [],
+        "source_reported_finals": [],
         "existing_in_db": 0,
         "quota_summary": {},
         "status": "COMPLETED",
@@ -76,8 +76,11 @@ def run_bundesliga_dryrun(
         quota.check_request_quota(1)
         quota.record_request(1)
 
-        season_year = target_day.year if target_day.month >= 7 else target_day.year - 1
-        fetched = p.get_matchdata_by_group("bl1", season_year, matchday)
+        if matchday is None:
+            fetched = p.get_matches(target_day)
+        else:
+            season_year = target_day.year if target_day.month >= 7 else target_day.year - 1
+            fetched = p.get_matchdata_by_group("bl1", season_year, matchday)
         report["matches_found"] = len(fetched)
 
         # Deduplicate using canonical cross-source fixture identity
@@ -116,12 +119,12 @@ def run_bundesliga_dryrun(
 
             if m["status"] == "FINISHED" and m.get("score") is not None:
                 candidate_info["score"] = m["score"]
-                report["verified_finals"].append({
+                report["source_reported_finals"].append({
                     "provider_match_id": p_id,
                     "home_team": m["home_team"],
                     "away_team": m["away_team"],
                     "score": m["score"],
-                    "status": "FINAL",
+                    "status": "SOURCE_REPORTED_FINAL",
                 })
 
             report["candidates"].append(candidate_info)

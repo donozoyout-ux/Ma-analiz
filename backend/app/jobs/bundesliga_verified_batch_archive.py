@@ -160,8 +160,12 @@ def run(session, store, *, day: date, limit=10, live=False, approval="", now=Non
             else:
                 reason = "LIFECYCLE_ARCHIVE_OR_READBACK_FAILED"
             results.append({"match_id": str(match.id), "status": "HELD", "reason": reason})
-    return {"status": "PARTIAL" if any(x["status"] == "HELD" for x in results)
-            else "SUCCESS", "day": day.isoformat(), "dry_run": not live,
+    status = "NO_ELIGIBLE_FINALS"
+    if results:
+        status = "PARTIAL" if any(row["status"] == "HELD" for row in results) else (
+            "DRY_RUN_READY" if not live else "SUCCESS"
+        )
+    return {"status": status, "day": day.isoformat(), "dry_run": not live,
             "processed": len(results),
             "archived": sum(x["status"] == "ARCHIVED_AND_HISTORY_READBACK_VERIFIED" for x in results),
             "held": sum(x["status"] == "HELD" for x in results),
@@ -199,7 +203,7 @@ def main(argv=None):
         print(json.dumps({"status": "FAILED", "reason": "BATCH_EXECUTION_FAILED"}))
         return 1
     print(json.dumps(report, ensure_ascii=True, default=str))
-    return 0 if report["status"] == "SUCCESS" else 2
+    return 0 if report["status"] in {"SUCCESS", "DRY_RUN_READY", "NO_ELIGIBLE_FINALS"} else 2
 
 
 if __name__ == "__main__":

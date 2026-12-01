@@ -64,30 +64,55 @@ def test_postgres_fk_and_verified_cleanup_to_r2_history(session):
     assert detail["storage"] == "R2" and detail["result"]["home_score"] == 1
 
 
-def test_bundesliga_independent_final_to_history_on_postgres(session):
+def test_bundesliga_independent_final_to_history_on_postgres(session, monkeypatch):
+    from types import SimpleNamespace
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
     from app.jobs.bundesliga_final_reconciliation import reconcile
+    from app.jobs.ingestion import daily_ingest, ingest_results
     from test_independent_result_persistence import KICKOFF, evidence
 
     now = KICKOFF + timedelta(hours=8)
+    day = KICKOFF.date()
     first, second = evidence()
     for observation in (*first, *second):
         observation["observed_at"] = now.isoformat()
-    match = ActiveMatch(provider="openligadb", provider_match_id="83156",
-        league_id="de.bl1", league_name="Bundesliga", season="2026-2027",
-        home_team=first[0]["home_team"], away_team=first[0]["away_team"],
-        start_time=KICKOFF, last_updated_at=now - timedelta(hours=1),
-        round="1. Spieltag", status="FINISHED", expires_at=KICKOFF + timedelta(hours=48))
-    session.add(match)
-    session.flush()
-    result = MatchResult(match_id=match.id, provider="openligadb", provider_result_id="83156",
-                         status="FINAL", result_source="OpenLigaDB", home_score=5, away_score=1,
-                         updated_at=now - timedelta(hours=1))
-    session.add(result)
+    source_match = {
+        "provider_match_id": first[0]["source_match_id"], "league_id": "de.bl1",
+        "league_name": "Bundesliga", "season": "2026-2027", "status": "SCHEDULED",
+        "home_team": first[0]["home_team"], "away_team": first[0]["away_team"],
+        "start_time": KICKOFF, "round": "1. Spieltag",
+    }
+    source_result = {
+        "provider_match_id": source_match["provider_match_id"], "status": "FINAL",
+        "home_score": 5, "away_score": 1,
+    }
+    responses = {"get_leagues": [{"id": "de.bl1"}], "get_matches": [source_match],
+                 "get_results": [source_result]}
+    caller = SimpleNamespace(provider=SimpleNamespace(name="openligadb"),
+                             call=lambda method, *args: responses[method])
+    assert daily_ingest(session, caller, day, enabled_leagues=("de.bl1",), now=now)["records_written"] == 1
+    match = session.query(ActiveMatch).one()
+    match_id = match.id
+    assert ingest_results(session, caller, day)["records_written"] == 1
+    result = session.query(MatchResult).one()
+    assert result.verified_at is None and result.finished_at is None
+    assert daily_ingest(session, caller, day, enabled_leagues=("de.bl1",), now=now)["records_skipped"] == 1
+    assert ingest_results(session, caller, day)["records_skipped"] == 1
+    session.refresh(match)
+    assert match.id == match_id and match.status == "FINISHED"
+    # SQL defaults use the server clock; align the isolated fixture with the frozen observations.
+    match.last_updated_at = now - timedelta(hours=1)
+    result.updated_at = now - timedelta(hours=1)
     session.commit()
+
     store = InMemoryObjectStore()
-    arguments = dict(day=KICKOFF.date(), now=now, collector=lambda *args, **kwargs: (first, second))
-    assert reconcile(session, collector=arguments["collector"], day=KICKOFF.date(),
-                     now=now)["results"][0]["status"] == "DRY_RUN_MATCHED"
+    arguments = dict(day=day, now=now, collector=lambda *args, **kwargs: (first, second))
+    dry_run = reconcile(session, **arguments)
+    assert dry_run["status"] == "DRY_RUN_READY"
+    assert dry_run["results"][0]["status"] == "DRY_RUN_MATCHED"
     assert result.verified_at is None and store.list_objects() == []
 
     arguments.update(dry_run=False, approval="BUNDESLIGA_FINAL_RECONCILIATION", source_terms_reviewed=True)
@@ -95,7 +120,25 @@ def test_bundesliga_independent_final_to_history_on_postgres(session):
     assert archived["results"][0]["status"] == "ARCHIVED_AND_HISTORY_READBACK_VERIFIED", archived
     assert result.verified_at == now and len(store.list_objects()) == 3
     assert reconcile(session, store, **arguments) == archived
-    assert len(store.list_objects()) == 3 and session.get(ActiveMatch, match.id) is not None
+    assert len(store.list_objects()) == 3 and session.get(ActiveMatch, match_id) is not None
+
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz)
+
+    monkeypatch.setattr(api, "datetime", FixedClock)
+    monkeypatch.setattr(api, "store_factory", lambda: store)
+    web = FastAPI()
+    web.include_router(api.router, prefix="/api/v1")
+    web.dependency_overrides[api.read_db] = lambda: session
+    with TestClient(web) as client:
+        response = client.get(f"/api/v1/match-center/{match_id}", params={"source": "history"})
+    assert response.status_code == 200
+    detail = response.json()
+    assert detail["storage"] == "R2"
+    assert (detail["result"]["home_score"], detail["result"]["away_score"]) == (5, 1)
+    assert detail["result"]["finished_at"] is None
 
 
 def test_postgres_missing_r2_prevents_delete(session):

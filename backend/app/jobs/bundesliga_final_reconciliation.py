@@ -78,8 +78,13 @@ def reconcile(session, store=None, *, day=None, now=None, collector=collect, dry
             session.rollback()
             results.append({"match_id": match_id, "status": "HELD",
                             "reason": "RECONCILIATION_DEPENDENCY_FAILED"})
+    status = "NO_ELIGIBLE_FINALS"
+    if results:
+        status = "PARTIAL" if any(row["status"] == "HELD" for row in results) else (
+            "DRY_RUN_READY" if dry_run else "SUCCESS"
+        )
     return {"day": day.isoformat(),
-            "status": "PARTIAL" if any(row["status"] == "HELD" for row in results) else "SUCCESS",
+            "status": status,
             "dry_run": dry_run, "sql_delete": False, "results": results}
 
 
@@ -108,7 +113,7 @@ def main():
         print(json.dumps({"status": "BLOCKED", "reason": "RECONCILIATION_UNAVAILABLE"}))
         return 2
     print(json.dumps(report))
-    return 0 if report["status"] == "SUCCESS" else 2
+    return 0 if report["status"] in {"SUCCESS", "DRY_RUN_READY", "NO_ELIGIBLE_FINALS"} else 2
 
 
 if __name__ == "__main__":

@@ -256,11 +256,23 @@ def test_bundesliga_dryrun_executes_zero_writes(session, mock_openligadb_matches
     assert report["writes_executed"] == 0
     assert report["matches_found"] == 2
     assert len(report["candidates"]) == 2
-    assert len(report["verified_finals"]) == 1
+    assert [row["status"] for row in report["source_reported_finals"]] == ["SOURCE_REPORTED_FINAL"]
 
     # Verify database was NOT written to
     count = len(session.scalars(select(ActiveMatch.id)).all())
     assert count == 0
+
+
+def test_daily_pipeline_dry_run_uses_the_requested_date(session):
+    provider = MagicMock()
+    provider.get_matches.return_value = []
+    day = date(2026, 12, 1)
+    report = run_bundesliga_ingest_pipeline(day, session=session, provider=provider, dry_run=True)
+
+    provider.get_matches.assert_called_once_with(day)
+    provider.get_matchdata_by_group.assert_not_called()
+    assert report["target_matchday"] is None
+    assert report["writes_executed"] == 0
 
 
 # --- QUOTA & COST PROTECTION TESTS ---

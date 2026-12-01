@@ -82,7 +82,7 @@ def run_bundesliga_ingest_pipeline(
 
     if is_dry_run:
         from app.jobs.bundesliga_dryrun import run_bundesliga_dryrun
-        return run_bundesliga_dryrun(target_day, matchday if matchday is not None else 10, settings=cfg, session=session, provider=provider)
+        return run_bundesliga_dryrun(target_day, matchday, settings=cfg, session=session, provider=provider)
 
     # Isolated or Live Execution with Session
     if session is None:

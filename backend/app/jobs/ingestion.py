@@ -81,7 +81,9 @@ def upsert_matches(session: Session, matches: list[dict], *, now: datetime | Non
             # A delayed fixture snapshot must not reopen a finalized match.
             where=or_(ActiveMatch.status != "FINISHED", statement.excluded.status == "FINISHED"),
         )
-        if session.execute(statement).rowcount:
+        # PostgreSQL drivers may report an unknown rowcount for ORM DML.
+        # RETURNING is empty when the FINISHED guard skips a stale snapshot.
+        if session.scalar(statement.returning(ActiveMatch.id)) is not None:
             written += 1
         else:
             skipped += 1

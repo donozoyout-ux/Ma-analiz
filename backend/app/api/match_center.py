@@ -111,7 +111,10 @@ def projection(row, *, outcome=None, policy=None, storage, now, analysis=None):
     score = None
     if (policy and row.get("status") in GROUPS["finished"]-{"CANCELLED"} and outcome and outcome.get("status") == "FINAL" and verified and kickoff <= verified <= now
             and all(type(outcome.get(k)) is int and outcome[k] >= 0 for k in ("home_score", "away_score"))):
-        score = {"home_score": outcome["home_score"], "away_score": outcome["away_score"], "status": "FINAL", "verified_at": verified.isoformat()}
+        finished = utc(outcome.get("finished_at"))
+        score = {"home_score": outcome["home_score"], "away_score": outcome["away_score"],
+                 "status": "FINAL", "verified_at": verified.isoformat(),
+                 "finished_at": finished.isoformat() if finished else None}
     # Only reviewed, public licence attribution is exposed. Never serialize ORM/journal bodies.
     source = None
     if policy and policy.get("licence") in {"ODbL-1.0", "CC0-1.0"}:

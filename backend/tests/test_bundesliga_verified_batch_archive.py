@@ -82,7 +82,7 @@ def test_proven_fixture_dry_run_prepares_only_matching_parts(setup):
     db, store, match, result = setup
     add_proof(db, store, match, result)
     out = run(db, store, day=DAY, now=NOW)
-    assert out["status"] == "SUCCESS" and out["archived"] == 0
+    assert out["status"] == "DRY_RUN_READY" and out["archived"] == 0
     assert out["results"][0]["status"] == "DRY_RUN_READY"
     assert {p["dataset"] for p in out["results"][0]["parts"]} == {"matches", "results"}
     assert len(db.scalars(select(ArchiveJob)).all()) == 1
@@ -161,9 +161,15 @@ def test_no_unbounded_batch(setup):
 
 def test_absent_day_reports_zero_writes(setup):
     db, store, match, result = setup
-    out = run(db, store, day=date(2026, 8, 29), now=NOW)
-    assert out["status"] == "SUCCESS"
+    from app.jobs.bundesliga_final_reconciliation import reconcile
+
+    day = date(2026, 8, 29)
+    out = run(db, store, day=day, now=NOW)
+    assert out["status"] == "NO_ELIGIBLE_FINALS"
     assert out["processed"] == 0 and out["archived"] == 0
+    planned = reconcile(db, store, day=day, now=NOW)
+    assert planned["status"] == "NO_ELIGIBLE_FINALS"
+    assert planned["results"] == [] and planned["sql_delete"] is False
 
 
 def test_reconciliation_requires_agreement_and_replays_without_new_objects(setup, monkeypatch):
