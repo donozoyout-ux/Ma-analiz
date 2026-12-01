@@ -374,6 +374,57 @@ def matches(response:Response, source:str=Query("all",pattern="^(all|active|hist
     except Exception: raise unavailable() from None
 
 
+@router.get("/pipeline-status")
+def pipeline_status(response: Response, db: Session = Depends(read_db)):
+    response.headers["Cache-Control"] = "no-store"
+    now = datetime.now(timezone.utc)
+    leagues = ("de.bl1", "en.pl", "es.1", "it.1", "fr.1", "be.1", "tr.1")
+    from app.jobs.bundesliga_verified_batch_archive import BatchArchiveBlocked, _receipt_for
+
+    try:
+        # Only operational rows in the recent observation window count as ingest evidence.
+        recent = ActiveMatch.start_time.between(now - timedelta(days=3), now + timedelta(days=1))
+        counts = dict(db.execute(select(ActiveMatch.league_id, func.count()).where(
+            recent, ActiveMatch.league_id.in_((*leagues, "tr.sl")),
+            ActiveMatch.season == "2026-2027",
+        ).group_by(ActiveMatch.league_id)).all())
+        candidates = db.execute(select(ActiveMatch, MatchResult).join(
+            MatchResult, MatchResult.match_id == ActiveMatch.id
+        ).where(recent, ActiveMatch.start_time < now, ActiveMatch.league_id == "de.bl1",
+                ActiveMatch.season == "2026-2027", ActiveMatch.provider == "openligadb",
+                ActiveMatch.status == "FINISHED", MatchResult.provider == "openligadb",
+                MatchResult.status == "FINAL", MatchResult.verified_at <= now
+        ).order_by(MatchResult.verified_at.desc()).limit(1)).all()
+        rows = [{"league_id": league,
+                 "sql_ingest": counts.get(league, 0) + (counts.get("tr.sl", 0) if league == "tr.1" else 0),
+                 "independent_final": "NOT_OBSERVED", "r2_archived": "NOT_OBSERVED",
+                 "blocked": ("BLOCKED_SOURCE_LICENSE" if league == "tr.1" else None
+                             if league == "de.bl1" else "INDEPENDENT_CHAIN_NOT_CONFIGURED")}
+                for league in leagues]
+        if candidates:
+            match, result = candidates[0]
+            store = None
+            try:
+                store = store_factory()
+                _receipt_for(db, store, match, result, lc.aware(match.start_time).date(), now=now)
+                rows[0]["independent_final"] = "VERIFIED_SAMPLE"
+                archived = detail_view(db, match.id, source="history", now=now)
+                score = archived.get("result") or {}
+                if (archived.get("storage") == "R2" and score.get("home_score") == result.home_score
+                        and score.get("away_score") == result.away_score):
+                    rows[0]["r2_archived"] = "VERIFIED_SAMPLE"
+                else:
+                    rows[0]["blocked"] = "EVIDENCE_OR_ARCHIVE_UNAVAILABLE"
+            except (BatchArchiveBlocked, HTTPException, RuntimeError, ValueError):
+                rows[0]["blocked"] = "EVIDENCE_OR_ARCHIVE_UNAVAILABLE"
+            finally:
+                if hasattr(store, "client"):
+                    store.client.close()
+        return {"season": "2026-2027", "as_of": now.isoformat(), "leagues": rows}
+    except Exception:
+        raise unavailable() from None
+
+
 @router.get("/{match_id}")
 def match_detail(match_id:UUID,response:Response,source:str=Query("all",pattern="^(all|history)$"), db:Session=Depends(read_db)):
     response.headers["Cache-Control"]="no-store"

@@ -64,6 +64,42 @@ def test_auto_uses_stage5_mode_and_independent_gate_and_reports_partial(session)
     assert session.query(JobRun).one().status=="PARTIAL"
 
 
+@pytest.mark.parametrize("damage", [False, True])
+def test_hourly_disabled_auto_never_calls_write_paths(session, monkeypatch, damage):
+    from app.models import ActiveMatch, ArchiveJob
+    from app.storage import lifecycle
+    from app.storage.r2 import InMemoryObjectStore
+    from test_lifecycle import fixture as make_match
+
+    match, _ = make_match(session)
+    match_id = match.id
+    store = InMemoryObjectStore()
+    def forbidden(*args, **kwargs):
+        pytest.fail("Disabled auto attempted a write")
+
+    monkeypatch.setattr(lifecycle, "archive_early", forbidden)
+    monkeypatch.setattr(lifecycle, "execute", forbidden)
+    monkeypatch.setattr(store, "put_object_if_absent", forbidden)
+    monkeypatch.setattr(store, "delete_object", forbidden)
+    if damage:
+        def broken_plan(*args, **kwargs):
+            raise RuntimeError("readback unavailable")
+        monkeypatch.setattr(lifecycle, "plan", broken_plan)
+
+    def runner(*, mode, settings):
+        assert mode == "auto"
+        assert not settings.auto_retention_delete_enabled and not settings.operational_delete_enabled
+        return lifecycle.automatic(session, store, enabled=settings.auto_retention_delete_enabled, now=NOW)
+
+    kwargs = {"now": NOW, "cfg": cfg(operational_delete_enabled=True),
+              "session_factory": factory(session), "runner": runner}
+    report, code = actions.run_once("auto", **kwargs)
+    assert report["deleted"] == 0 and report["LIVE_DELETE"] == "NOT_RUN"
+    assert code == int(damage)
+    assert session.get(ActiveMatch, match_id) is not None
+    assert session.query(ArchiveJob).count() == 0 and store.list_objects() == []
+
+
 def test_missing_secrets_never_connects_or_logs_values():
     def forbidden():pytest.fail("no session before credentials")
     report,code=actions.run_once("dry-run",cfg=Settings(_env_file=None),session_factory=forbidden)

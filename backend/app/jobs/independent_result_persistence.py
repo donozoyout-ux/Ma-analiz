@@ -14,10 +14,15 @@ from app.analysis.football_data_corroboration import corroborate
 from app.models import ActiveMatch, ArchiveJob, MatchResult
 from app.providers.result_sources import utc
 from app.storage.archive import archive_partition
+from app.storage.lifecycle import aware
 
 
 class VerificationBlocked(ValueError):
     pass
+
+
+PRIMARY_POLICY = "OpenLigaDB / ODbL-1.0"
+SECONDARY_POLICY = "football-data.org / official API (attribution required)"
 
 
 def _fresh(value, now):
@@ -40,14 +45,17 @@ def verify_bundesliga_result(session, store, primary, secondary, *,
     now = now.astimezone(timezone.utc)
     if len(primary) != 1 or len(secondary) != 1:
         raise VerificationBlocked("ONE_MATCH_ONE_CORROBORATOR_REQUIRED")
-    _fresh(primary[0].get("observed_at"), now)
-    _fresh(secondary[0].get("observed_at"), now)
+    observations = [_fresh(row.get("observed_at"), now) for row in (*primary, *secondary)]
     decision = corroborate(primary, secondary)
     if decision["status"] != "MATCHED_CANDIDATES_NOT_PERSISTED" or len(decision["matches"]) != 1:
         raise VerificationBlocked("SOURCE_IDENTITY_OR_SCORE_NOT_VERIFIED")
     candidate = decision["matches"][0]
     first, second = primary[0], secondary[0]
-    if (str(first.get("source_match_id")) != candidate["openligadb_match_id"]
+    if (first.get("licence") != "ODbL-1.0"
+            or second.get("reuse_policy") != "FOOTBALL_DATA_TERMS_ATTRIBUTION_REQUIRED"
+            or any(not re.fullmatch(r"[1-9][0-9]{0,18}", str(row.get("source_match_id")))
+                   for row in (first, second))
+            or str(first.get("source_match_id")) != candidate["openligadb_match_id"]
             or str(second.get("source_match_id")) != candidate["football_data_match_id"]
             or not re.fullmatch(r"https://api\.openligadb\.de/getmatchdata/bl1/2026/(?:[1-9]|[12][0-9]|3[0-4])",
                                  str(first.get("source_url") or ""))
@@ -55,21 +63,23 @@ def verify_bundesliga_result(session, store, primary, secondary, *,
             or first.get("final_confirmed") is not True
             or second.get("final_confirmed") is not True):
         raise VerificationBlocked("INDEPENDENT_SOURCE_PROVENANCE_INVALID")
-    match = session.scalar(select(ActiveMatch).where(
+    match_query = select(ActiveMatch).where(
         ActiveMatch.provider == "openligadb",
         ActiveMatch.provider_match_id == candidate["openligadb_match_id"],
         ActiveMatch.league_id == "de.bl1",
         ActiveMatch.season == "2026-2027",
-    ).with_for_update())
+    )
+    match = session.scalar(match_query if dry_run else match_query.with_for_update())
     if match is None or match.status != "FINISHED":
         raise VerificationBlocked("SQL_MATCH_NOT_FINISHED")
-    kickoff = utc(match.start_time)
-    if kickoff is None or kickoff != utc(first.get("start_time")):
+    kickoff = aware(match.start_time)
+    if kickoff != utc(first.get("start_time")) or kickoff >= min(observations):
         raise VerificationBlocked("SQL_FIXTURE_TIME_CONFLICT")
     if (match.home_team != first.get("home_team") or
             match.away_team != first.get("away_team")):
         raise VerificationBlocked("SQL_FIXTURE_NAME_CONFLICT")
-    result = session.scalar(select(MatchResult).where(MatchResult.match_id == match.id).with_for_update())
+    result_query = select(MatchResult).where(MatchResult.match_id == match.id)
+    result = session.scalar(result_query if dry_run else result_query.with_for_update())
     if (result is None or result.status != "FINAL" or result.provider != "openligadb"
             or result.home_score != candidate["score"][0]
             or result.away_score != candidate["score"][1]):
@@ -102,8 +112,8 @@ def verify_bundesliga_result(session, store, primary, secondary, *,
         "football_data_observed_at": utc(second["observed_at"]).isoformat(),
         "verified_at": now.isoformat(),
         "decision": "EXACT_IDENTITIES_AND_FINAL_SCORE_AGREE",
-        "source_1": "OpenLigaDB / ODbL-1.0",
-        "source_2": "football-data.org / official API (attribution required)",
+        "source_1": PRIMARY_POLICY,
+        "source_2": SECONDARY_POLICY,
     }
     digest = sha256(json.dumps(proof, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     receipt = archive_partition(
@@ -112,6 +122,7 @@ def verify_bundesliga_result(session, store, primary, secondary, *,
     # Archive successfully persisted and read back before changing SQL.
     try:
         result.verified_at = now
+        result.updated_at = now
         job = session.scalar(select(ArchiveJob).where(ArchiveJob.r2_key == receipt.key).with_for_update())
         if job is None:
             session.add(ArchiveJob(

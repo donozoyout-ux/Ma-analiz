@@ -36,7 +36,9 @@ def corroborate(primary, secondary):
         p = peers[0]
         if not p.get("final_confirmed") or p.get("source_status") != "FINISHED":
             result["unmatched"].append({"match": fixture, "reason": "SECONDARY_NOT_FINAL"})
-        elif p.get("reported_score") != score:
+        elif (not isinstance(p.get("reported_score"), list)
+              or any(type(value) is not int for value in p["reported_score"])
+              or p["reported_score"] != score):
             result["conflicts"].append({"match": fixture, "reason": "SCORE_CONFLICT"})
         else:
             used.add(str(p["source_match_id"]))

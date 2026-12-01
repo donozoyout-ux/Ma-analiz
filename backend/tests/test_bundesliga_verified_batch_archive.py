@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
 from app.jobs.bundesliga_verified_batch_archive import run, BatchArchiveBlocked
+from app.jobs.independent_result_persistence import PRIMARY_POLICY, SECONDARY_POLICY
 from app.models import ActiveMatch, ArchiveJob, MatchResult, SystemSetting
 from app.storage import archive
 from app.storage.archive import archive_partition, SQLArchiveTracker
@@ -58,6 +59,10 @@ def add_proof(db, store, match, result):
         "decision": "EXACT_IDENTITIES_AND_FINAL_SCORE_AGREE",
         "openligadb_match_id": "83156", "football_data_match_id": "565776",
         "league": "de.bl1", "season": "2026-2027",
+        "source_1": PRIMARY_POLICY, "source_2": SECONDARY_POLICY,
+        "openligadb_observed_at": OBSERVED.isoformat(),
+        "football_data_observed_at": OBSERVED.isoformat(),
+        "verified_at": OBSERVED.isoformat(),
         "utc_kickoff": KICKOFF.isoformat(), "home_score": 5, "away_score": 1}
     return archive_partition(store, dataset="verification-evidence", season="2026-2027",
         league="de.bl1", day=DAY, rows=[row], part="independent-ci-example",
@@ -159,3 +164,65 @@ def test_absent_day_reports_zero_writes(setup):
     out = run(db, store, day=date(2026, 8, 29), now=NOW)
     assert out["status"] == "SUCCESS"
     assert out["processed"] == 0 and out["archived"] == 0
+
+
+def test_reconciliation_requires_agreement_and_replays_without_new_objects(setup, monkeypatch):
+    from fastapi import Response
+    from app.api import match_center
+    from app.jobs.bundesliga_final_reconciliation import reconcile
+    from app.jobs.independent_result_persistence import VerificationBlocked
+    from test_independent_result_persistence import evidence
+
+    db, store, match, result = setup
+    result.verified_at = None
+    match.round = "1. Spieltag"
+    db.commit()
+    # The test changes round after fixture creation. Keep its SQL timestamp
+    # in the same simulated observation window as the original insert.
+    match.last_updated_at = OBSERVED
+    db.commit()
+    primary, secondary = evidence()
+    for row in (*primary, *secondary):
+        row["observed_at"] = NOW.isoformat()
+    calls = []
+    def collect(day, matchday, *, now):
+        calls.append((day, matchday))
+        return primary, secondary
+
+    assert reconcile(db, collector=collect, now=NOW, day=DAY)["results"][0]["status"] == "DRY_RUN_MATCHED"
+    assert store.list_objects() == [] and result.verified_at is None
+    with pytest.raises(VerificationBlocked, match="SOURCE_TERMS"):
+        reconcile(db, store, collector=collect, now=NOW, day=DAY, dry_run=False,
+                  approval="BUNDESLIGA_FINAL_RECONCILIATION")
+
+    kwargs = {"now": NOW, "day": DAY, "collector": collect, "dry_run": False,
+              "approval": "BUNDESLIGA_FINAL_RECONCILIATION", "source_terms_reviewed": True}
+    secondary[0]["reported_score"] = [4, 1]
+    assert reconcile(db, store, **kwargs)["status"] == "PARTIAL"
+    assert store.list_objects() == [] and result.verified_at is None
+    secondary[0]["reported_score"] = [5, 1]
+    first = reconcile(db, store, **kwargs)
+    assert first["results"][0]["status"] == "ARCHIVED_AND_HISTORY_READBACK_VERIFIED", first
+    assert len(store.list_objects()) == 3
+    retry = reconcile(db, store, **kwargs)
+    assert retry == first and len(store.list_objects()) == 3
+    assert calls == [(DAY, 1)] * 3
+
+    class StatusClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz)
+
+    monkeypatch.setattr(match_center, "datetime", StatusClock)
+    monkeypatch.setattr(match_center, "store_factory", lambda: store)
+    rows = {row["league_id"]: row for row in match_center.pipeline_status(Response(), db)["leagues"]}
+    assert len(rows) == 7
+    assert rows["de.bl1"]["sql_ingest"] == 1
+    assert rows["de.bl1"]["independent_final"] == rows["de.bl1"]["r2_archived"] == "VERIFIED_SAMPLE"
+    assert rows["tr.1"]["blocked"] == "BLOCKED_SOURCE_LICENSE"
+    result_part = next(part for part in first["results"][0]["receipts"] if part["dataset"] == "results")
+    store.put_object(result_part["key"], b"corrupt", content_type="application/octet-stream")
+    failed = match_center.pipeline_status(Response(), db)["leagues"][0]
+    assert failed["independent_final"] == "VERIFIED_SAMPLE"
+    assert failed["r2_archived"] == "NOT_OBSERVED"
+    assert failed["blocked"] == "EVIDENCE_OR_ARCHIVE_UNAVAILABLE"

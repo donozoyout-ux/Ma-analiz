@@ -131,7 +131,7 @@ def run_once(mode, *, now=None, cfg=None, session_factory=None, runner=None, clo
     from app.core.config import get_settings
     cfg = cfg or get_settings()
     # Even an accidentally enabled repo variable cannot turn a dry-run into DELETE.
-    if mode == "dry-run":
+    if mode == "dry-run" or (mode == "auto" and not cfg.auto_retention_delete_enabled):
         cfg = cfg.model_copy(update={"auto_retention_delete_enabled": False, "operational_delete_enabled": False})
     missing = (["DATABASE_URL"] if cfg.database_url_missing else []) + list(cfg.r2_missing_env)
     invalid = ([] if cfg.database_url_missing or cfg.database_url_valid else ["DATABASE_URL"]) + list(cfg.r2_invalid_env)
