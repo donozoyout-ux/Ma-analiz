@@ -3,7 +3,7 @@ run-name: Frontend checks ${{ github.event_name }} ${{ github.sha }}
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, codex/render-single-service]
     paths:
       - 'frontend/**'
       - '.github/workflows/frontend-validation.yml'
@@ -48,3 +48,16 @@ jobs:
         run: npm run typecheck
       - name: Production build
         run: npm run build
+      - name: Local Chromium smoke with intercepted API reads
+        if: ${{ github.event_name == 'pull_request' && github.base_ref == 'codex/render-single-service' }}
+        env:
+          HOSTNAME: 127.0.0.1
+          PORT: '3106'
+        run: |
+          export CHROME_PATH="$(command -v google-chrome || command -v chromium)"
+          test -x "$CHROME_PATH"
+          node .next/standalone/server.js > browser-smoke-server.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --silent --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:3106/ -o /dev/null
+          npm run test:stitch-browser -- http://127.0.0.1:3106/

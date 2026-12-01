@@ -78,9 +78,13 @@ def upsert_matches(session: Session, matches: list[dict], *, now: datetime | Non
         statement = statement.on_conflict_do_update(
             index_elements=[ActiveMatch.provider, ActiveMatch.provider_match_id],
             set_=updates,
+            # A delayed fixture snapshot must not reopen a finalized match.
+            where=or_(ActiveMatch.status != "FINISHED", statement.excluded.status == "FINISHED"),
         )
-        session.execute(statement)
-        written += 1
+        if session.execute(statement).rowcount:
+            written += 1
+        else:
+            skipped += 1
     session.flush()
     return written, skipped
 
@@ -651,7 +655,11 @@ def ingest_results(session: Session, caller: Any, day: date) -> dict[str, Any]:
         result.home_score, result.away_score = value["home_score"], value["away_score"]
         result.status, result.finished_at = "FINAL", value["finished_at"]
         match.status = "FINISHED"
-        result.result_source, result.verified_at = value["result_source"], datetime.now(timezone.utc)
+        result.result_source = value["result_source"]
+        if value["provider"] == "openligadb" and match.league_id in {"de.bl1", "bl1", "8"}:
+            result.verified_at = None
+        else:
+            result.verified_at = datetime.now(timezone.utc)
         written += 1
     session.commit()
     return {"status": "SUCCESS" if written else "SKIPPED", "records_seen": len(raw),
@@ -724,7 +732,10 @@ def archive_expired_active_state(session: Session, store: ObjectStore, *, now: d
     ).where(MatchResult.status == "FINAL", MatchResult.verified_at.is_not(None),
             func.coalesce(MatchResult.finished_at, MatchResult.verified_at) < cutoff)).all()
     for result, match in result_rows:
-        if controlled_import(match):
+        if controlled_import(match) or (
+            match.provider == "openligadb" and match.league_id in {"de.bl1", "bl1", "8"}
+            and match.season == "2026-2027"
+        ):
             continue
         row = {"result_id": str(result.id), "match_id": str(match.id), "provider_match_id": match.provider_match_id,
                "provider": result.provider, "provider_result_id": result.provider_result_id,

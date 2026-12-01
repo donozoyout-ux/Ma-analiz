@@ -77,3 +77,44 @@ def test_bulletin_matches_actual_source_league_identity():
     assert any(f["league_id"] == "uefa.cl" for f in report["failures"])
     bulletin._CACHE.clear()
     bulletin._LAST_ATTEMPT.clear()
+
+
+def test_first_bulletin_attempt_does_not_enter_cooldown_on_fresh_worker(monkeypatch):
+    """Monotonic uptime below 60 seconds must not block an initial request."""
+    bulletin._CACHE.clear()
+    bulletin._LAST_ATTEMPT.clear()
+    monkeypatch.setattr(bulletin.time, "monotonic", lambda: 10.0)
+    calls = []
+
+    class Stub:
+        def __init__(self, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def get_competition_window(self, shortcut, start, end):
+            calls.append(shortcut)
+            if shortcut == "uecl2026":
+                raise RuntimeError("temporarily unavailable")
+            return []
+
+    try:
+        first = bulletin.build_bulletin(date(2026, 11, 24), provider_factory=Stub)
+        assert calls == [shortcut for shortcut, _, _ in bulletin.SOURCES]
+        assert first["available_leagues"] == ["de.bl1", "uefa.cl", "uefa.el"]
+        assert first["failures"] == [
+            {"league_id": "uefa.ecl", "reason": "SOURCE_UNAVAILABLE"}
+        ]
+
+        second = bulletin.build_bulletin(date(2026, 11, 24), provider_factory=Stub)
+        assert calls == [shortcut for shortcut, _, _ in bulletin.SOURCES]
+        assert second["failures"] == [
+            {"league_id": "uefa.ecl", "reason": "SOURCE_COOLDOWN"}
+        ]
+    finally:
+        bulletin._CACHE.clear()
+        bulletin._LAST_ATTEMPT.clear()

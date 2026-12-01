@@ -360,6 +360,7 @@ def test_daily_live_mode_uses_date_not_hardcoded_matchday(session, store, mock_o
     settings = Settings(
         bundesliga_ingest_enabled=True,
         bundesliga_ingest_dry_run=False,
+        operational_retention_hours=32,
         _env_file=None,
     )
     report = run_bundesliga_ingest_pipeline(
@@ -373,6 +374,8 @@ def test_daily_live_mode_uses_date_not_hardcoded_matchday(session, store, mock_o
     assert report["status"] == "COMPLETED"
     assert report["scope_mode"] == "DAILY"
     assert report["inserted_matches"] == 1
+    stored = session.scalar(select(ActiveMatch))
+    assert (stored.expires_at.replace(tzinfo=timezone.utc) if stored.expires_at.tzinfo is None else stored.expires_at) == (stored.start_time.replace(tzinfo=timezone.utc) if stored.start_time.tzinfo is None else stored.start_time) + timedelta(hours=32)
     assert "day20261120" in report["archive_receipt"]["key"]
     mock_http.get.assert_called_once()
     assert "getmatchdata/bl1/2026" in mock_http.get.call_args.args[0]
@@ -464,6 +467,9 @@ def test_pipeline_inserts_matches_and_unverified_single_source_results(session, 
     assert len(report["events_generated"]) == 2  # Scheduled events only; no fake verification
     assert report["archive_receipt"] is not None
     assert report["archive_receipt"]["row_count"] == 2
+    from app.storage.r2 import parquet_rows
+    snapshot = parquet_rows(store.get_object(report["archive_receipt"]["key"]))
+    assert all(row["home_score"] is None and row["away_score"] is None for row in snapshot)
 
     # Check database state
     matches = session.scalars(select(ActiveMatch)).all()
@@ -525,6 +531,24 @@ def test_pipeline_preserves_uuid_on_subsequent_runs(session, store, mock_openlig
     uuid_map_2 = {m.provider_match_id: m.id for m in matches_run2}
 
     assert uuid_map_1 == uuid_map_2
+    assert report2["archive_receipt"] is not None
+    finished = session.scalar(select(ActiveMatch).where(ActiveMatch.status == "FINISHED"))
+    assert finished is not None
+    result = session.scalar(select(MatchResult).where(MatchResult.match_id == finished.id))
+    original_score = result.home_score, result.away_score
+    assert result.finished_at is None
+    stale = next(match for match in mock_openligadb_matches
+                 if str(match["matchID"]) == finished.provider_match_id)
+    mock_http.get.return_value.json.return_value = [{**stale, "matchIsFinished": False, "matchResults": []}]
+    report3 = run_bundesliga_ingest_pipeline(
+        target_day=date(2026, 11, 20), matchday=10, dry_run=False,
+        settings=settings, session=session, store=store, provider=provider,
+    )
+    assert report3["updated_matches"] == 0
+    assert report3["archive_receipt"] is None
+    session.refresh(finished)
+    assert finished.status == "FINISHED"
+    assert (result.home_score, result.away_score) == original_score
 
 
 def test_r2_failure_preserves_sql_and_next_attempt_repairs_archive(session, store, mock_openligadb_matches, monkeypatch):

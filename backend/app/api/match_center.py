@@ -26,7 +26,9 @@ from app.storage.r2 import R2ObjectStore
 router = APIRouter(prefix="/match-center", tags=["match-center"])
 ISTANBUL = ZoneInfo("Europe/Istanbul")
 HISTORY_SLOTS = threading.BoundedSemaphore(2)
-ALIASES = {"de.bl1": ("de.bl1", "bl1", "8"), "en.pl": ("en.pl", "pl", "pl1", "36"), "tr.sl": ("tr.sl",)}
+ALIASES = {"de.bl1": ("de.bl1", "bl1", "8"), "en.pl": ("en.pl", "pl", "pl1", "36"),
+           "es.1": ("es.1", "es.ll"), "it.1": ("it.1",), "fr.1": ("fr.1",),
+           "be.1": ("be.1",), "tr.1": ("tr.1", "tr.sl")}
 GROUPS = {"scheduled": {"SCHEDULED", "NS", "POSTPONED"},
     "in_progress": {"LIVE", "IN_PLAY", "IN_PROGRESS", "PAUSED", "HT"},
     "finished": {"FINISHED", "FT", "COMPLETED", "FINAL", "CANCELLED"}}
@@ -82,11 +84,14 @@ def store_factory():
         retries={"total_max_attempts": 1}))
 
 
-def day_bounds(day=None, *, now):
+def day_bounds(day=None, *, now, history_only=False):
     if day is not None and not 2000 <= day.year <= 2100:
         raise HTTPException(422,detail="MATCH_DATE_OUT_OF_RANGE")
     end_day = day or now.astimezone(ISTANBUL).date()
-    start_day = day or end_day - timedelta(days=30)
+    # Archive view is not a live fixture feed: older verified records must
+    # be discoverable without entering a specific date. Keep the default
+    # bounded, with a single-date filter available for older partitions.
+    start_day = day or end_day - timedelta(days=119 if history_only else 30)
     return (datetime.combine(start_day, day_time.min, ISTANBUL).astimezone(timezone.utc),
             datetime.combine(end_day+timedelta(days=1), day_time.min, ISTANBUL).astimezone(timezone.utc))
 
@@ -296,8 +301,9 @@ def catalog(session, *, source, cursor, start, end, league):
         day += timedelta(days=1)
     history = history.where(or_(*days))
     if league:
-        sql = sql.where(ActiveMatch.league_id.in_(ALIASES[league]))
-        history = history.where(idx["league_id"].as_string().in_(ALIASES[league]))
+        aliases = ALIASES[league_id(league)]
+        sql = sql.where(ActiveMatch.league_id.in_(aliases))
+        history = history.where(idx["league_id"].as_string().in_(aliases))
     unioned = (sql if source == "active" else history if source == "history" else union(sql,history)).subquery()
     query = select(unioned.c.uid).distinct().order_by(unioned.c.uid)
     if cursor: query = query.where(unioned.c.uid > cursor.hex)
@@ -306,7 +312,7 @@ def catalog(session, *, source, cursor, start, end, league):
 
 def list_view(session, *, source="all", day=None, league=None, team="", status=None, cursor=None, limit=12, now=None, store=None):
     now = now or datetime.now(timezone.utc)
-    start,end = day_bounds(day, now=now)
+    start,end = day_bounds(day, now=now, history_only=source == "history")
     ids = catalog(session,source=source,cursor=cursor,start=start,end=end,league=league)
     history = IndexedHistory(session,store=store)
     items, scanned, failed, read = [], 0, 0, 0
@@ -362,13 +368,66 @@ def detail_view(session, match_id, *, source="all", now=None, store=None):
 
 @router.get("")
 def matches(response:Response, source:str=Query("all",pattern="^(all|active|history)$"), day:date|None=None,
-            league:str|None=Query(None,pattern="^(de.bl1|en.pl|tr.sl)$"), team:str=Query("",max_length=80),
+            league:str|None=Query(None,pattern=r"^(de\.bl1|en\.pl|es\.(1|ll)|it\.1|fr\.1|be\.1|tr\.(1|sl))$"), team:str=Query("",max_length=80),
             status:str|None=Query(None,pattern="^(scheduled|in_progress|finished)$"), cursor:UUID|None=None,
             limit:int=Query(12,ge=1,le=12), db:Session=Depends(read_db)):
     response.headers["Cache-Control"]="no-store"
     try: return list_view(db,source=source,day=day,league=league,team=team,status=status,cursor=cursor,limit=limit)
     except HTTPException: raise
     except Exception: raise unavailable() from None
+
+
+@router.get("/pipeline-status")
+def pipeline_status(response: Response, db: Session = Depends(read_db)):
+    response.headers["Cache-Control"] = "no-store"
+    now = datetime.now(timezone.utc)
+    from app.jobs.bundesliga_verified_batch_archive import BatchArchiveBlocked, _receipt_for
+
+    try:
+        # Only operational rows in the recent observation window count as ingest evidence.
+        recent = ActiveMatch.start_time.between(now - timedelta(days=3), now + timedelta(days=1))
+        counts = dict(db.execute(select(ActiveMatch.league_id, func.count()).where(
+            recent, ActiveMatch.league_id.in_([alias for aliases in ALIASES.values() for alias in aliases]),
+            ActiveMatch.season == "2026-2027",
+        ).group_by(ActiveMatch.league_id)).all())
+        candidates = db.execute(select(ActiveMatch, MatchResult).join(
+            MatchResult, MatchResult.match_id == ActiveMatch.id
+        ).where(recent, ActiveMatch.start_time < now, ActiveMatch.league_id == "de.bl1",
+                ActiveMatch.season == "2026-2027", ActiveMatch.provider == "openligadb",
+                ActiveMatch.status == "FINISHED", MatchResult.provider == "openligadb",
+                MatchResult.status == "FINAL", MatchResult.verified_at <= now
+        ).order_by(MatchResult.verified_at.desc()).limit(1)).all()
+        rows = [{"league_id": league, "sql_ingest": sum(counts.get(alias, 0) for alias in aliases),
+                 "source_license": "BLOCKED_SOURCE_LICENSE" if league == "tr.1" else "FIXTURE_POLICY_CONFIGURED",
+                 "last_success": None,
+                 "independent_final": "NOT_OBSERVED", "r2_archived": "NOT_OBSERVED",
+                 "blocked": ("BLOCKED_SOURCE_LICENSE" if league == "tr.1" else None
+                             if league == "de.bl1" else "INDEPENDENT_CHAIN_NOT_CONFIGURED")}
+                for league, aliases in ALIASES.items()]
+        if candidates:
+            match, result = candidates[0]
+            store = None
+            try:
+                store = store_factory()
+                _receipt_for(db, store, match, result, lc.aware(match.start_time).date(), now=now)
+                rows[0]["independent_final"] = "VERIFIED_SAMPLE"
+                rows[0]["last_success"] = lc.aware(result.verified_at).isoformat()
+                archived = detail_view(db, match.id, source="history", now=now)
+                score = archived.get("result") or {}
+                if (archived.get("storage") == "R2" and score.get("home_score") == result.home_score
+                        and score.get("away_score") == result.away_score):
+                    rows[0]["r2_archived"] = "VERIFIED_SAMPLE"
+                    rows[0]["last_success"] = now.isoformat()
+                else:
+                    rows[0]["blocked"] = "EVIDENCE_OR_ARCHIVE_UNAVAILABLE"
+            except (BatchArchiveBlocked, HTTPException, RuntimeError, ValueError):
+                rows[0]["blocked"] = "EVIDENCE_OR_ARCHIVE_UNAVAILABLE"
+            finally:
+                if hasattr(store, "client"):
+                    store.client.close()
+        return {"season": "2026-2027", "as_of": now.isoformat(), "leagues": rows}
+    except Exception:
+        raise unavailable() from None
 
 
 @router.get("/{match_id}")

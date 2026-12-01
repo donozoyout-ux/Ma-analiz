@@ -20,6 +20,12 @@ export function fixture(url, mode) {
   if(url.searchParams.get('league') && url.searchParams.get('league')!=='de.bl1')items=[];
   return {body:{items,next_cursor:null,as_of:clock,history_status:url.searchParams.get('source')==='history'?'VERIFIED':'NOT_READ',warnings:[],scope:{scanned:items.length,limit:12,start_utc:'2026-10-25T21:00:00Z',end_utc:'2026-11-25T21:00:00Z'}}};
  }
+ if(path==='/api/v1/match-center/pipeline-status')return {body:{season:'2026-2027',leagues:[
+  {league_id:'de.bl1',sql_ingest:1,independent_final:'VERIFIED_SAMPLE',r2_archived:'NOT_OBSERVED',
+   source_license:'FIXTURE_POLICY_CONFIGURED',last_success:clock,blocked:'EVIDENCE_OR_ARCHIVE_UNAVAILABLE'},
+  {league_id:'be.1',sql_ingest:0,independent_final:'NOT_OBSERVED',r2_archived:'NOT_OBSERVED',
+   source_license:'FIXTURE_POLICY_CONFIGURED',last_success:null,blocked:'INDEPENDENT_CHAIN_NOT_CONFIGURED'},
+ ]}};
  if(path.startsWith('/api/v1/match-center/'))return path.endsWith(uid)?{body:url.searchParams.get('source')==='history'?history:match}:{status:404,body:{detail:'MATCH_NOT_FOUND'}};
  if(path==='/api/v1/matches')return {body:mode==='empty'?[]:[match]};
  if(path.startsWith('/api/v1/matches/'))return {body:{...match,odds_summary:[],live_odds:[]}};
@@ -33,6 +39,7 @@ export function fixture(url, mode) {
  if(path==='/api/v1/analysis/r2/teams')return {body:{teams:[match.home_team,match.away_team],fixtures:[{id:uid,date:'2026-11-25',home_team:match.home_team,away_team:match.away_team}]}};
  if(path==='/api/v1/archive/r2/fixture-status')return {body:{start:'2026-11-25',end:'2026-12-08',
   leagues:[{league_id:'de.bl1',league:'Bundesliga',source:'OpenFootball',status:'DOĞRULANDI',fixtures:0,verified_days:1},
+   {league_id:'be.1',league:'Belçika Pro League',source:'OpenFootball',status:'VERİ_YOK',fixtures:0,verified_days:0},
    {league_id:'tr.1',league:'Süper Lig',source:'OpenFootball',status:'KAYNAK_ENGELLİ',fixtures:null,verified_days:0}],
   workflow:{status:'NOT_CONFIGURED',verification:{status:'NOT_CONFIGURED'}}}};
  if(path==='/api/v1/archive/r2/upcoming-fixtures'){

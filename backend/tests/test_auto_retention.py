@@ -117,7 +117,10 @@ def configure_run(monkeypatch,session,store,*,enabled):
 
 
 def test_run_auto_uses_write_lock_and_independent_gate_and_persists_cursor(monkeypatch,session):
-    make_fixture(session);store=InMemoryObjectStore()
+    match, _ = make_fixture(session)
+    match.season = "2025-2026"
+    session.commit()
+    store=InMemoryObjectStore()
     retention,cfg,contexts=configure_run(monkeypatch,session,store,enabled=True)
     # Use the test policy time; production run uses actual UTC time.
     monkeypatch.setattr(retention,"datetime",SimpleNamespace(now=lambda *a:NOW))

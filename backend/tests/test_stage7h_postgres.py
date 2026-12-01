@@ -4,6 +4,7 @@ Explicit TEST_POSTGRES_URL must point to loopback and db stage7h_ci.
 No production DATABASE_URL, R2 network, or cleanup workflow permitted.
 """
 import os
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 import pytest
@@ -57,8 +58,44 @@ def test_postgres_fk_and_verified_cleanup_to_r2_history(session):
     assert session.query(MatchResult).count() == 0
     assert session.query(ArchiveJob).count() == 2 and store._objects == original
     assert session.query(JobRun).filter_by(job_type="retention_cleanup").count() == 1
-    detail = api.detail_view(session, match.id, now=NOW, store=store)
+    # The real PostgreSQL server stamps rows independently of the plan clock.
+    read_at = max(NOW, datetime.now(timezone.utc))
+    detail = api.detail_view(session, match.id, now=read_at, store=store)
     assert detail["storage"] == "R2" and detail["result"]["home_score"] == 1
+
+
+def test_bundesliga_independent_final_to_history_on_postgres(session):
+    from app.jobs.bundesliga_final_reconciliation import reconcile
+    from test_independent_result_persistence import KICKOFF, evidence
+
+    now = KICKOFF + timedelta(hours=8)
+    first, second = evidence()
+    for observation in (*first, *second):
+        observation["observed_at"] = now.isoformat()
+    match = ActiveMatch(provider="openligadb", provider_match_id="83156",
+        league_id="de.bl1", league_name="Bundesliga", season="2026-2027",
+        home_team=first[0]["home_team"], away_team=first[0]["away_team"],
+        start_time=KICKOFF, last_updated_at=now - timedelta(hours=1),
+        round="1. Spieltag", status="FINISHED", expires_at=KICKOFF + timedelta(hours=48))
+    session.add(match)
+    session.flush()
+    result = MatchResult(match_id=match.id, provider="openligadb", provider_result_id="83156",
+                         status="FINAL", result_source="OpenLigaDB", home_score=5, away_score=1,
+                         updated_at=now - timedelta(hours=1))
+    session.add(result)
+    session.commit()
+    store = InMemoryObjectStore()
+    arguments = dict(day=KICKOFF.date(), now=now, collector=lambda *args, **kwargs: (first, second))
+    assert reconcile(session, collector=arguments["collector"], day=KICKOFF.date(),
+                     now=now)["results"][0]["status"] == "DRY_RUN_MATCHED"
+    assert result.verified_at is None and store.list_objects() == []
+
+    arguments.update(dry_run=False, approval="BUNDESLIGA_FINAL_RECONCILIATION", source_terms_reviewed=True)
+    archived = reconcile(session, store, **arguments)
+    assert archived["results"][0]["status"] == "ARCHIVED_AND_HISTORY_READBACK_VERIFIED", archived
+    assert result.verified_at == now and len(store.list_objects()) == 3
+    assert reconcile(session, store, **arguments) == archived
+    assert len(store.list_objects()) == 3 and session.get(ActiveMatch, match.id) is not None
 
 
 def test_postgres_missing_r2_prevents_delete(session):
