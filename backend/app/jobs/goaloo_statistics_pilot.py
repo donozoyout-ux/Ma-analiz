@@ -145,8 +145,10 @@ def _day_match_decisions(goaloo_matches: list[dict], openliga_matches: list[dict
             kickoff = kickoff.replace(tzinfo=timezone.utc)
         home = _team(m.get("home_team", ""))
         away = _team(m.get("away_team", ""))
-        if kickoff and home and away and home != away and m.get("provider_match_id") is not None:
-            open_candidates.append((str(m["provider_match_id"]), kickoff, home, away))
+        if (isinstance(kickoff, datetime) and kickoff.tzinfo is not None
+                and kickoff.utcoffset() is not None and home and away and home != away
+                and m.get("provider_match_id") is not None):
+            open_candidates.append((str(m["provider_match_id"]), kickoff.astimezone(timezone.utc), home, away))
 
     decisions: dict[str, dict] = {}
     for match in goaloo_matches:
@@ -156,10 +158,12 @@ def _day_match_decisions(goaloo_matches: list[dict], openliga_matches: list[dict
             kickoff = kickoff.replace(tzinfo=timezone.utc)
         home = _team(match.get("home_team", ""))
         away = _team(match.get("away_team", ""))
-        if not kickoff or not home or not away or home == away:
+        if (not isinstance(kickoff, datetime) or kickoff.tzinfo is None
+                or kickoff.utcoffset() is None or not home or not away or home == away):
             decisions[mid] = {"openligadb_id": None, "status": "NO_MATCH",
                               "reason": "UNKNOWN_TEAM_OR_TIME", "kickoff_delta_seconds": None}
             continue
+        kickoff = kickoff.astimezone(timezone.utc)
         candidates = [(oid, abs(int((kickoff - at).total_seconds())))
                       for oid, at, h, a in open_candidates
                       if h == home and a == away and abs((kickoff - at).total_seconds()) <= KICKOFF_DELTA_SECONDS]
