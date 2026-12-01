@@ -13,7 +13,7 @@ from app.storage.archive import archive_partition, SQLArchiveTracker
 from app.storage.r2 import InMemoryObjectStore
 
 DAY = date(2026, 8, 28)
-NOW = datetime(2026, 11, 27, tzinfo=timezone.utc)
+NOW = datetime.now(timezone.utc) + timedelta(minutes=2)  # later than fixture/row creation; no future evidence leak
 KICKOFF = datetime(2026, 8, 28, 18, 30, tzinfo=timezone.utc)
 
 
@@ -84,7 +84,7 @@ def test_live_writes_two_verified_parts_and_history_reads_5_1(setup):
     original = result.verified_at
     out = run(db, store, day=DAY, now=NOW, live=True,
               approval="ARCHIVE_VERIFIED_BATCH_ONLY")
-    assert out["status"] == "SUCCESS" and out["archived"] == 1
+    assert out["status"] == "SUCCESS" and out["archived"] == 1, out["results"][0].get("reason", out["status"])
     receipt = out["results"][0]
     assert receipt["status"] == "ARCHIVED_AND_HISTORY_READBACK_VERIFIED"
     assert {r["dataset"] for r in receipt["receipts"]} == {"matches", "results"}
