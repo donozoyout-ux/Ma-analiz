@@ -78,9 +78,13 @@ def upsert_matches(session: Session, matches: list[dict], *, now: datetime | Non
         statement = statement.on_conflict_do_update(
             index_elements=[ActiveMatch.provider, ActiveMatch.provider_match_id],
             set_=updates,
+            # A delayed fixture snapshot must not reopen a finalized match.
+            where=or_(ActiveMatch.status != "FINISHED", statement.excluded.status == "FINISHED"),
         )
-        session.execute(statement)
-        written += 1
+        if session.execute(statement).rowcount:
+            written += 1
+        else:
+            skipped += 1
     session.flush()
     return written, skipped
 
