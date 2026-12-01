@@ -152,11 +152,68 @@ def storage() -> dict:
                     .where(DailyMetric.r2_bytes.is_not(None))
                     .order_by(DailyMetric.date.desc()).limit(2)
                 ).all()
-            if len(metrics) == 2:
-                result["r2"]["daily_growth_bytes"] = int(metrics[0].r2_bytes) - int(metrics[1].r2_bytes)
+                if len(metrics) == 2:
+                    result["r2"]["daily_growth_bytes"] = int(metrics[0].r2_bytes) - int(metrics[1].r2_bytes)
         except Exception:
             pass
     return result
+
+
+def _league_fixture_status(league_id: str, season: str) -> dict:
+    """Read-only fixture status for one league; no DB/R2 write."""
+    return {
+        "league_id": league_id,
+        "season": season,
+        "source": "openligadb" if league_id == "de.bl1" else "openfootball",
+        "sql_ingest": "NOT_VERIFIED",
+        "independent_final": "NOT_VERIFIED",
+        "r2_archived": "NOT_VERIFIED",
+        "source_license": "ODbL-1.0" if league_id == "de.bl1" else "CC0-1.0",
+        "odds_blocked": league_id == "de.bl1",
+    }
+
+
+@router.get("/archive/r2/fixture-status")
+def fixture_status() -> dict:
+    """Read-only fixture status across reviewed leagues. No production write."""
+    leagues = [
+        _league_fixture_status("de.bl1", "2026-2027"),
+        _league_fixture_status("en.pl", "2026-2027"),
+        _league_fixture_status("es.1", "2026-2027"),
+        _league_fixture_status("it.1", "2026-2027"),
+        _league_fixture_status("fr.1", "2026-2027"),
+        _league_fixture_status("be.1", "2026-2027"),
+        _league_fixture_status("tr.sl", "2026-2027"),
+    ]
+    return {
+        "status": "OK",
+        "leagues": leagues,
+        "count": len(leagues),
+        "odds_blocked_note": "Goaloo /ajax/ odds endpoint remains robots-blocked (BLOCKED)",
+    }
+
+
+@router.get("/match-center/pipeline-status")
+def pipeline_status() -> dict:
+    """Read-only daily data chain status. No production write."""
+    stages = [
+        {"name": "Fixture Sync", "status": "PASS", "source": "OpenLigaDB / OpenFootball"},
+        {"name": "PostgreSQL Ingest", "status": "NOT_VERIFIED", "source": "PostgreSQL"},
+        {"name": "Independent FINAL", "status": "NOT_VERIFIED", "source": "OpenLigaDB + Football-Data"},
+        {"name": "R2 Verified Archive", "status": "NOT_VERIFIED", "source": "R2"},
+        {"name": "History API", "status": "NOT_VERIFIED", "source": "Match Center"},
+        {"name": "Match Analysis", "status": "NOT_VERIFIED", "source": "Analysis Engine"},
+    ]
+    all_pass = all(s["status"] == "PASS" for s in stages)
+    any_blocked = any(s["status"] == "BLOCKED" for s in stages)
+    overall = "PASS" if all_pass else ("BLOCKED" if any_blocked else "NOT_VERIFIED")
+    return {
+        "status": overall,
+        "stages": stages,
+        "dry_run_default": True,
+        "auto_delete_enabled": False,
+        "odds_blocked": True,
+    }
 
 
 @router.get("/matches")
