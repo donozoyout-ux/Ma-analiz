@@ -168,7 +168,9 @@ def _league_fixture_status(league_id: str, season: str) -> dict:
         "sql_ingest": "NOT_VERIFIED",
         "independent_final": "NOT_VERIFIED",
         "r2_archived": "NOT_VERIFIED",
-        "source_license": "ODbL-1.0" if league_id == "de.bl1" else "CC0-1.0",
+        "source_license": ("ODbL-1.0" if league_id == "de.bl1"
+                           else "BLOCKED_SOURCE_LICENSE" if league_id in {"tr.sl", "tr.1"}
+                           else "NOT_VERIFIED"),
         "odds_blocked": league_id == "de.bl1",
     }
 
@@ -197,7 +199,7 @@ def fixture_status() -> dict:
 def pipeline_status() -> dict:
     """Read-only daily data chain status. No production write."""
     stages = [
-        {"name": "Fixture Sync", "status": "PASS", "source": "OpenLigaDB / OpenFootball"},
+        {"name": "Fixture Sync", "status": "NOT_VERIFIED", "source": "OpenLigaDB / OpenFootball"},
         {"name": "PostgreSQL Ingest", "status": "NOT_VERIFIED", "source": "PostgreSQL"},
         {"name": "Independent FINAL", "status": "NOT_VERIFIED", "source": "OpenLigaDB + Football-Data"},
         {"name": "R2 Verified Archive", "status": "NOT_VERIFIED", "source": "R2"},
