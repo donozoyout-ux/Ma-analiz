@@ -528,6 +528,24 @@ def test_pipeline_preserves_uuid_on_subsequent_runs(session, store, mock_openlig
     uuid_map_2 = {m.provider_match_id: m.id for m in matches_run2}
 
     assert uuid_map_1 == uuid_map_2
+    assert report2["archive_receipt"] is not None
+    finished = session.scalar(select(ActiveMatch).where(ActiveMatch.status == "FINISHED"))
+    assert finished is not None
+    result = session.scalar(select(MatchResult).where(MatchResult.match_id == finished.id))
+    original_score = result.home_score, result.away_score
+    assert result.finished_at is None
+    stale = next(match for match in mock_openligadb_matches
+                 if str(match["matchID"]) == finished.provider_match_id)
+    mock_http.get.return_value.json.return_value = [{**stale, "matchIsFinished": False, "matchResults": []}]
+    report3 = run_bundesliga_ingest_pipeline(
+        target_day=date(2026, 11, 20), matchday=10, dry_run=False,
+        settings=settings, session=session, store=store, provider=provider,
+    )
+    assert report3["updated_matches"] == 0
+    assert report3["archive_receipt"] is None
+    session.refresh(finished)
+    assert finished.status == "FINISHED"
+    assert (result.home_score, result.away_score) == original_score
 
 
 def test_r2_failure_preserves_sql_and_next_attempt_repairs_archive(session, store, mock_openligadb_matches, monkeypatch):

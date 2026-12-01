@@ -21,7 +21,7 @@ class BatchArchiveBlocked(ValueError):
     pass
 
 
-def _receipt_for(session, store, match, result, day):
+def _receipt_for(session, store, match, result, day, *, now):
     """Find exactly one matching, verified and independently corroborated proof."""
     prefix = (f"verification-evidence/season=2026-2027/league=de.bl1/"
               f"date={day.isoformat()}/part=independent-")
@@ -33,7 +33,7 @@ def _receipt_for(session, store, match, result, day):
     found = []
     for job in jobs:
         if (job.row_count != 1 or job.file_size_bytes is None or
-                not job.checksum or job.verified_at is None):
+                not job.checksum or job.verified_at is None or lc.aware(job.verified_at) > now):
             continue
         try:
             rows = _verify_object(store, job.r2_key, expected_size=job.file_size_bytes,
@@ -51,8 +51,8 @@ def _receipt_for(session, store, match, result, day):
             proof.get("openligadb_match_id") != match.provider_match_id or
             proof.get("league") != "de.bl1" or proof.get("season") != "2026-2027" or
             proof.get("utc_kickoff") != lc.aware(match.start_time).isoformat() or
-            int(proof.get("home_score", -1)) != result.home_score or
-            int(proof.get("away_score", -1)) != result.away_score or
+            any(type(proof.get(field)) is not int or proof[field] != getattr(result, field)
+                for field in ("home_score", "away_score")) or
             not proof.get("football_data_match_id")):
         raise BatchArchiveBlocked("INDEPENDENT_EVIDENCE_SQL_CONFLICT")
     return True
@@ -66,7 +66,7 @@ def archive_one(session, store, match, result, *, now, live):
             any(type(x) is not int or x < 0 for x in (result.home_score, result.away_score))):
         raise BatchArchiveBlocked("EXISTING_FINAL_SQL_NOT_ELIGIBLE")
     day = lc.aware(match.start_time).date()
-    _receipt_for(session, store, match, result, day)
+    _receipt_for(session, store, match, result, day, now=now)
     records = [lc.make_record(session, match, row, now=now, hours=32)
                for row in (match, result)]
     for rec in records:

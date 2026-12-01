@@ -151,6 +151,10 @@ def run_bundesliga_ingest_pipeline(
             )
             match_row = session.scalars(stmt).one_or_none()
             is_new = match_row is None
+            # An older source snapshot cannot reopen a finished fixture or
+            # publish a stale revision. A fresh FINAL snapshot still repairs R2.
+            if match_row is not None and match_row.status == "FINISHED" and m["status"] != "FINISHED":
+                continue
 
             start_dt = m["start_time"] if isinstance(m["start_time"], datetime) else datetime.fromisoformat(str(m["start_time"]))
             if start_dt.tzinfo is None:
@@ -202,7 +206,7 @@ def run_bundesliga_ingest_pipeline(
                 match_row.expires_at = expires_at
                 report["updated_matches"] += 1
 
-            # Check if match is finished and has verified score
+            # Record the source's final score as an unverified observation.
             if m["status"] == "FINISHED" and m.get("score") is not None:
                 score = m["score"]
                 res_stmt = select(MatchResult).where(MatchResult.match_id == match_id)
@@ -217,7 +221,6 @@ def run_bundesliga_ingest_pipeline(
                         home_score=score[0],
                         away_score=score[1],
                         status="FINAL",
-                        finished_at=start_dt + timedelta(minutes=105),
                         result_source=f"{ATTRIBUTION}; {LICENCE_URL}",
                         verified_at=None,  # Single-source final observation is not independently verified.
                     )
