@@ -13,7 +13,7 @@ from app.storage.archive import archive_partition, SQLArchiveTracker
 from app.storage.r2 import InMemoryObjectStore
 
 DAY = date(2026, 8, 28)
-NOW = datetime(2026, 11, 27, tzinfo=timezone.utc)
+NOW = datetime.now(timezone.utc) + timedelta(minutes=2)  # later than fixture/row creation; no future evidence leak
 KICKOFF = datetime(2026, 8, 28, 18, 30, tzinfo=timezone.utc)
 
 
@@ -82,8 +82,6 @@ def test_live_writes_two_verified_parts_and_history_reads_5_1(setup):
     db, store, match, result = setup
     add_proof(db, store, match, result)
     original = result.verified_at
-    from app.jobs.bundesliga_verified_batch_archive import archive_one
-    archive_one(db, store, match, result, now=NOW, live=True)
     out = run(db, store, day=DAY, now=NOW, live=True,
               approval="ARCHIVE_VERIFIED_BATCH_ONLY")
     assert out["status"] == "SUCCESS" and out["archived"] == 1, out["results"][0].get("reason", out["status"])
