@@ -75,7 +75,8 @@ export function R2DailyBulletin({initialLeague, initialDay}: {initialLeague?: st
     {blocked&&<p className="mb-3 rounded-lg bg-slate-50 p-3 text-xs text-slate-700">Süper Lig {data?.season} için kaynak/lisans engeli var. Daha eski bir tarih seçebilir veya <Link href={archiveHref("tr.1")} className="font-semibold text-red-700 underline">Süper Lig arşivine gidebilirsiniz</Link>.</p>}
     <p className="mb-3 text-xs text-slate-600">{selected.length} karşılaşma · {day} · saat bilgisi R2 arşivinde bulunmuyor</p>
     {selected.length===0?<div className="rounded-lg border border-dashed border-slate-200 p-5 text-sm text-slate-600">
-      Bu tarih ve lig için okunabilen maç bulunamadı. Bu, maç oynanmadığının veya programlanmadığının kesin kanıtı değildir.
+      {failures.length ? "Kaynak verisi geçici olarak okunamadı." : blocked && league==="tr.1"
+       ? "Seçili lig için bu sezonda onaylı veri yok." : "Bu tarihte doğrulanmış R2 fikstürü bulunmuyor."}
      </div>:
      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
       {selected.map(m=><article key={m.id} className="rounded-xl border border-slate-200 p-4">

@@ -124,3 +124,41 @@ def test_upcoming_turkish_license_block_does_not_call_r2(monkeypatch):
     result = bulletin.build_upcoming(today, league="tr.1", days=7, store_factory=FakeStore)
     assert result["matches"] == []
     assert result["blocked_leagues"][0]["league_id"] == "tr.1"
+
+
+def test_status_overview_distinguishes_zero_without_data_and_errors(monkeypatch):
+    today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+    def reader(_, league, __, day):
+        if league == "it.1":
+            raise ValueError("corrupted")
+        if league in {"de.bl1", "en.pl"} and day == today:
+            return [{"id": league, "home_team": "A", "away_team": "B", "date": day.isoformat(),
+                     "regulation": [1, 0] if league == "de.bl1" else None, "verification": "SOURCE_REPORTED"}]
+        return []
+    monkeypatch.setattr(bulletin, "read_day", reader)
+    result = bulletin.build_upcoming(today, days=14, overview=True, store_factory=FakeStore)
+    items = {row["league_id"]: (row["status"], row["fixtures"]) for row in result["coverage"]}
+    assert items["de.bl1"] == ("DOĞRULANDI", 0)
+    assert items["en.pl"] == ("DOĞRULANDI", 1)
+    assert items["es.1"] == ("VERİ_YOK", None)
+    assert items["it.1"] == ("R2_OKUMA_HATASI", None)
+    assert items["tr.1"] == ("KAYNAK_ENGELLİ", None)
+
+
+def test_public_workflow_metadata_does_not_infer_fixture_reports(monkeypatch):
+    class Response:
+        def raise_for_status(self):
+            pass
+        def json(self):
+            return {"workflow_runs": [
+                {"id": 2, "head_branch": "main", "event": "schedule", "conclusion": "success",
+                 "updated_at": "2026-12-01T04:26:00Z"},
+                {"id": 1, "head_branch": "main", "event": "schedule", "conclusion": "failure",
+                 "updated_at": "2026-11-30T04:26:00Z"},
+            ]}
+    monkeypatch.setattr(bulletin.httpx, "get", lambda *a, **k: Response())
+    report = bulletin.workflow_status()
+    assert report["last_success"]["url"].endswith("/2")
+    assert report["last_error"]["url"].endswith("/1")
+    assert report["verification"]["status"] == "NOT_CONFIGURED"
+    assert report["verification"]["verified_fixtures"] is None

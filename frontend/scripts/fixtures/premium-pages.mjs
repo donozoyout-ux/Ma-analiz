@@ -31,10 +31,17 @@ export function fixture(url, mode) {
   return {body:{league,season,source:'R2',published:true,total:matches.length,page:1,page_size:25,matches}};
  }
  if(path==='/api/v1/analysis/r2/teams')return {body:{teams:[match.home_team,match.away_team],fixtures:[{id:uid,date:'2026-11-25',home_team:match.home_team,away_team:match.away_team}]}};
+ if(path==='/api/v1/archive/r2/fixture-status')return {body:{start:'2026-11-25',end:'2026-12-08',
+  leagues:[{league_id:'de.bl1',league:'Bundesliga',source:'OpenFootball',status:'DOĞRULANDI',fixtures:0,verified_days:1},
+   {league_id:'tr.1',league:'Süper Lig',source:'OpenFootball',status:'KAYNAK_ENGELLİ',fixtures:null,verified_days:0}],
+  workflow:{status:'NOT_CONFIGURED',verification:{status:'NOT_CONFIGURED'}}}};
  if(path==='/api/v1/archive/r2/upcoming-fixtures'){
   const day=url.searchParams.get('day');
   const future=new Date(Date.parse(day+'T12:00:00Z')+4*86400000).toISOString().slice(0,10);
   return {body:{day,days:Number(url.searchParams.get('days')),failures:[],blocked_leagues:[],matches:mode==='empty'?[]:[
+   {id:'synthetic-duplicate-bundesliga',league_id:'de.bl1',league_name:'Bundesliga',
+    home_team:'Sentetik Ev Takımı',away_team:'Sentetik Konuk Takımı',date:day,
+    kickoff_time:null,score:null,status:'FIXTURE_ONLY'},
    {id:'synthetic-upcoming-la-liga',league_id:'es.1',league_name:'La Liga',
     home_team:'SENTETİK Madrid',away_team:'SENTETİK Sevilla',date:future,
     kickoff_time:null,score:null,status:'FIXTURE_ONLY'},
