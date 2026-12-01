@@ -20,8 +20,10 @@ def sources():
         "away_team":"VfB Stuttgart", "start_time":KICKOFF.isoformat(),
         "reported_score":[5,1], "final_confirmed":True, "observed_at":NOW.isoformat()}
     return ([{**shared,"provider":"openligadb","source_match_id":"83156",
+            "licence":"ODbL-1.0",
             "source_url":"https://api.openligadb.de/getmatchdata/bl1/2026/1"}],
             [{**shared,"provider":"football-data.org","source_match_id":"565776",
+              "reuse_policy":"FOOTBALL_DATA_TERMS_ATTRIBUTION_REQUIRED",
               "source_status":"FINISHED",
               "source_url":"https://api.football-data.org/v4/competitions/BL1/matches"}])
 

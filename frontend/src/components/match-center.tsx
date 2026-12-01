@@ -6,6 +6,7 @@ import { type Match, type MatchFilters, formatMatchTime, matchHref, matchQuery, 
 import { useMatchRead } from "@/lib/use-match-read";
 import { MatchCard } from "./match-card";
 import { SourceBulletin } from "./source-bulletin";
+import { LeaguePipelineStatus } from "./league-pipeline-status";
 
 type Page = {items:Match[]; next_cursor:string|null; as_of:string; history_status:string; warnings:string[];
  scope:{scanned:number; limit:number; start_utc:string; end_utc:string}};
@@ -22,6 +23,7 @@ export function MatchCenter({initialSource="all"}:{initialSource?:MatchFilters["
  return <div className="explorer-stack match-center">
   {initialSource !== "history" ? <>
     <SourceBulletin />
+    <LeaguePipelineStatus />
     <p className="scope-note">Kaynakta bugün, canlı ve yaklaşan karşılaşmalar üstte gösterilir. Önceki sonuçlar ve doğrulanmış SQL/R2 kayıtları için <Link href="/archive">geçmiş maç arşivine git</Link>. Oranlar ve istatistikler yalnız doğrulanmış kaynaklardan gösterilir.</p>
   </> : <p className="scope-note">Bu bölüm yalnız PostgreSQL ve doğrulanmış R2 arşivini gösterir. Güncel maçlar için <Link href="/matches">Maç Merkezi</Link> sayfasını kullan.</p>}
   {initialSource === "history" && <>

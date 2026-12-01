@@ -7,12 +7,15 @@ Never fetches unlicensed raw scores, updates result rows, or deletes SQL.
 from __future__ import annotations
 
 import argparse
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
+import re
 
 from sqlalchemy import select
 
 from app.models import ActiveMatch, ArchiveJob, MatchResult, SystemSetting
+from app.jobs.independent_result_persistence import PRIMARY_POLICY, SECONDARY_POLICY
+from app.providers.result_sources import utc
 from app.storage import lifecycle as lc
 from app.storage.archive import SQLArchiveTracker, _verify_object, archive_partition
 
@@ -21,7 +24,7 @@ class BatchArchiveBlocked(ValueError):
     pass
 
 
-def _receipt_for(session, store, match, result, day):
+def _receipt_for(session, store, match, result, day, *, now):
     """Find exactly one matching, verified and independently corroborated proof."""
     prefix = (f"verification-evidence/season=2026-2027/league=de.bl1/"
               f"date={day.isoformat()}/part=independent-")
@@ -29,11 +32,14 @@ def _receipt_for(session, store, match, result, day):
         ArchiveJob.dataset_type == "verification-evidence",
         ArchiveJob.r2_key.like(prefix + "%"),
         ArchiveJob.status == "VERIFIED",
-    ).limit(100)).all()
+        ArchiveJob.verified_at == result.verified_at,
+    ).limit(11)).all()
+    if len(jobs) > 10:
+        raise BatchArchiveBlocked("INDEPENDENT_EVIDENCE_SCOPE_OVERFLOW")
     found = []
     for job in jobs:
         if (job.row_count != 1 or job.file_size_bytes is None or
-                not job.checksum or job.verified_at is None):
+                not job.checksum or job.verified_at is None or lc.aware(job.verified_at) > now):
             continue
         try:
             rows = _verify_object(store, job.r2_key, expected_size=job.file_size_bytes,
@@ -43,17 +49,26 @@ def _receipt_for(session, store, match, result, day):
             raise BatchArchiveBlocked("INDEPENDENT_EVIDENCE_READBACK_FAILED") from None
         if (str(rows[0].get("match_id")) == str(match.id) and
                 str(rows[0].get("result_id")) == str(result.id)):
-            found.append(rows[0])
+            found.append((rows[0], job))
     if len(found) != 1:
         raise BatchArchiveBlocked("ONE_INDEPENDENT_EVIDENCE_REQUIRED")
-    proof = found[0]
+    proof, job = found[0]
+    kickoff = lc.aware(match.start_time)
+    verified = utc(proof.get("verified_at"))
+    observations = [utc(proof.get(key)) for key in
+                    ("openligadb_observed_at", "football_data_observed_at")]
     if (proof.get("decision") != "EXACT_IDENTITIES_AND_FINAL_SCORE_AGREE" or
+            proof.get("source_1") != PRIMARY_POLICY or proof.get("source_2") != SECONDARY_POLICY or
+            verified is None or verified != lc.aware(result.verified_at) or
+            verified != lc.aware(job.verified_at) or
+            any(observed is None or not kickoff < observed <= verified or
+                verified - observed > timedelta(minutes=15) for observed in observations) or
             proof.get("openligadb_match_id") != match.provider_match_id or
             proof.get("league") != "de.bl1" or proof.get("season") != "2026-2027" or
             proof.get("utc_kickoff") != lc.aware(match.start_time).isoformat() or
-            int(proof.get("home_score", -1)) != result.home_score or
-            int(proof.get("away_score", -1)) != result.away_score or
-            not proof.get("football_data_match_id")):
+            any(type(proof.get(field)) is not int or proof[field] != getattr(result, field)
+                for field in ("home_score", "away_score")) or
+            not re.fullmatch(r"[1-9][0-9]{0,18}", str(proof.get("football_data_match_id")))):
         raise BatchArchiveBlocked("INDEPENDENT_EVIDENCE_SQL_CONFLICT")
     return True
 
@@ -66,7 +81,7 @@ def archive_one(session, store, match, result, *, now, live):
             any(type(x) is not int or x < 0 for x in (result.home_score, result.away_score))):
         raise BatchArchiveBlocked("EXISTING_FINAL_SQL_NOT_ELIGIBLE")
     day = lc.aware(match.start_time).date()
-    _receipt_for(session, store, match, result, day)
+    _receipt_for(session, store, match, result, day, now=now)
     records = [lc.make_record(session, match, row, now=now, hours=32)
                for row in (match, result)]
     for rec in records:
@@ -119,7 +134,6 @@ def run(session, store, *, day: date, limit=10, live=False, approval="", now=Non
         raise BatchArchiveBlocked("R2_READBACK_REQUIRED_EVEN_FOR_DRY_RUN")
     if live and approval != "ARCHIVE_VERIFIED_BATCH_ONLY":
         raise BatchArchiveBlocked("EXPLICIT_BATCH_APPROVAL_REQUIRED")
-    from datetime import timedelta
     start = datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc)
     end = start + timedelta(days=1)
     # Full bounded scope: never silently truncate matched fixtures.

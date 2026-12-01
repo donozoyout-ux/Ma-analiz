@@ -23,8 +23,10 @@ def evidence(*, score=(5, 1), kickoff=KICKOFF, changed=False):
             "away_team": "VfB Stuttgart", "start_time": kickoff.isoformat(),
             "final_confirmed": True, "reported_score": list(score), "observed_at": observed}
     primary = {**base, "provider": "openligadb", "source_match_id": "83156",
+               "licence": "ODbL-1.0",
                "source_url": "https://api.openligadb.de/getmatchdata/bl1/2026/1"}
     secondary = {**base, "provider": "football-data.org", "source_match_id": "565776",
+                 "reuse_policy": "FOOTBALL_DATA_TERMS_ATTRIBUTION_REQUIRED",
                  "source_status": "FINISHED",
                  "source_url": "https://api.football-data.org/v4/competitions/BL1/matches"}
     if changed:
@@ -64,6 +66,23 @@ def test_dry_run_is_read_only(sql):
     assert outcome["status"] == "DRY_RUN_MATCHED"
     assert saved(db, uid).verified_at is None
     assert not db.scalars(select(ArchiveJob)).all()
+
+
+@pytest.mark.parametrize("field,value", [
+    ("reuse_policy", None),
+    ("source_match_id", "None"),
+    ("observed_at", (NOW + timedelta(seconds=1)).isoformat()),
+    ("reported_score", [5, True]),
+])
+def test_secondary_score_or_provenance_failure_writes_nothing(sql, field, value):
+    db, uid = sql
+    first, second = evidence()
+    second[0][field] = value
+    store = InMemoryObjectStore()
+    with pytest.raises(VerificationBlocked):
+        verify_bundesliga_result(db, store, first, second, now=NOW,
+                                 dry_run=False, live_approved=True)
+    assert store.list_objects() == [] and saved(db, uid).verified_at is None
 
 
 def test_explicit_live_approval_requires_r2(sql):
