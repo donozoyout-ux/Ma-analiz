@@ -169,7 +169,7 @@ def _league_fixture_status(league_id: str, season: str) -> dict:
         "independent_final": "NOT_VERIFIED",
         "r2_archived": "NOT_VERIFIED",
         "source_license": ("ODbL-1.0" if league_id == "de.bl1"
-                           else "BLOCKED_SOURCE_LICENSE" if league_id in {"tr.sl", "tr.1"}
+                           else "BLOCKED_SOURCE_LICENSE" if league_id == "tr.1"
                            else "NOT_VERIFIED"),
         "odds_blocked": league_id == "de.bl1",
     }
@@ -185,7 +185,7 @@ def fixture_status() -> dict:
         _league_fixture_status("it.1", "2026-2027"),
         _league_fixture_status("fr.1", "2026-2027"),
         _league_fixture_status("be.1", "2026-2027"),
-        _league_fixture_status("tr.sl", "2026-2027"),
+        _league_fixture_status("tr.1", "2026-2027"),
     ]
     return {
         "status": "OK",

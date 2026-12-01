@@ -9,7 +9,7 @@ def test_fixture_status_contract():
     assert report["status"] == "OK"
     assert report["count"] == 7
     league_ids = {l["league_id"] for l in report["leagues"]}
-    assert {"de.bl1", "en.pl", "es.1", "it.1", "fr.1", "be.1", "tr.sl"} <= league_ids
+    assert {"de.bl1", "en.pl", "es.1", "it.1", "fr.1", "be.1", "tr.1"} <= league_ids
     de = next(l for l in report["leagues"] if l["league_id"] == "de.bl1")
     assert de["season"] == "2026-2027"
     assert de["source_license"] == "ODbL-1.0"
@@ -19,7 +19,7 @@ def test_fixture_status_contract():
         assert l["independent_final"] == "NOT_VERIFIED"
         assert l["r2_archived"] == "NOT_VERIFIED"
         assert l["source_license"] in {"ODbL-1.0", "NOT_VERIFIED", "BLOCKED_SOURCE_LICENSE"}
-    assert next(l for l in report["leagues"] if l["league_id"] == "tr.sl")["source_license"] == "BLOCKED_SOURCE_LICENSE"
+    assert next(l for l in report["leagues"] if l["league_id"] == "tr.1")["source_license"] == "BLOCKED_SOURCE_LICENSE"
     assert "BLOCKED" in report["odds_blocked_note"]
 
 
