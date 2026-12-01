@@ -4,6 +4,8 @@ import { FormEvent, useEffect, useState } from "react";
 import { archiveLeagues, archiveSeasons } from "@/lib/archive-scope";
 import { dailyQuery, type DailyMatch } from "@/lib/daily-analysis-link";
 import Link from "next/link";
+import { ExperimentalProbabilities, type Preview } from "./daily-predictions";
+import { formatMatchTime } from "@/lib/matches";
 import styles from "./r2-learning.module.css";
 import advanced from "./advanced-match-analysis.module.css";
 
@@ -20,6 +22,7 @@ const messages: Record<string, string> = {
   ANALYSIS_CONFIGURATION_UNAVAILABLE: "Değerlendirme ağırlıkları şu anda kullanılamıyor.",
   INVALID_HISTORICAL_CUTOFF: "Bugünü veya geçmiş bir tarihi seçin.",
   VERIFIED_FIXTURE_NOT_FOUND: "Seçilen maç doğrulanmış arşivle eşleşmedi.",
+  UNKNOWN_ARCHIVE_TEAM: "Takım için doğrulanmış arşiv eşleşmesi bulunamadı.",
 };
 const number = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 1 });
@@ -37,6 +40,7 @@ type Team = { team: string; form: Form; windows: Record<string, Form>; home: For
     both_teams_score: { yes: Rate; no: Rate }; team_goals_over: Record<string, Rate>;
     half_time: Form & { status: string } } };
 type Report = { status: string; cutoff: string; mode: string; teams: [Team, Team];
+  match?: {kickoff_time?:string|null}; experimental?:Preview;
   assessment: { advantage: keyof typeof edgeLabels; scores: [number, number]; gap: number; edge_threshold: number;
     weights: Record<keyof typeof indicators, number>; components: Record<keyof typeof indicators, number>[];
     stronger_indicators: (keyof typeof indicators)[][] } | null };
@@ -58,6 +62,8 @@ function FormCard({ title, sample }: { title: string; sample: Form }) {
         {sample.form.map((value, index) => <li key={index} data-result={value}>{formLabels[value]}</li>)}
       </ol>
       <p>{sample.wins} G · {sample.draws} B · {sample.losses} M</p>
+      <p>G / B / M oranı · {[sample.wins,sample.draws,sample.losses].map(value=>
+        format(value===undefined?undefined:value/sample.matches,percent)).join(" / ")}</p>
       <dl className={advanced.facts}>
         <div><dt>Puan / maç</dt><dd>{format(sample.points_per_match)}</dd></div>
         <div><dt>Atılan / yenen gol ort.</dt><dd>{format(sample.goals_for)} / {format(sample.goals_against)}</dd></div>
@@ -181,7 +187,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
   }, [blocked, daily, dailyEnabled]);
 
   useEffect(() => {
-    if (blocked) return;
+    if (blocked || dailyEnabled) return;
     const controller = new AbortController();
     read<{ teams: string[] }>("r2/teams", new URLSearchParams({ league, season }), controller.signal)
       .then(data => { if (!controller.signal.aborted) {
@@ -190,7 +196,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       } })
       .catch(error => { if (!controller.signal.aborted) setCatalogError({ scope, message: error.message }); });
     return () => controller.abort();
-  }, [blocked, league, scope, season]);
+  }, [blocked, dailyEnabled, league, scope, season]);
 
   useEffect(() => {
     if (!active) return;
@@ -214,11 +220,14 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       <h1 id="analysis-v2-heading">Gelişmiş maç analizi</h1>
       <p>Doğrulanmış R2 skorlarıyla takım formu, gol eğilimleri ve maç karşılaştırması.</p>
     </header>
-    {daily && dailyEnabled && <p>{daily.day} · Kesin başlama saati arşivde yok.
+    {daily && dailyEnabled && <div className={styles.card}>
+      <h2>{report?.teams[0].team ?? daily.home} – {report?.teams[1].team ?? daily.away}</h2>
+      <p>{leagues[archiveLeagues.findIndex(key=>key===daily.league)]} · {daily.season} · {daily.day} · {report?.match?.kickoff_time
+        ? formatMatchTime(report.match.kickoff_time)+" · OpenLigaDB" : "Kesin başlama saati arşivde yok."}
       {report && <Link className="ml-2 font-semibold text-red-700 underline"
         href={`/predictions?${dailyQuery(daily)}`}>Model olasılıklarını incele</Link>}
-    </p>}
-    <form onSubmit={submit} onChange={() => setDailyEnabled(false)}>
+    </p></div>}
+    {dailyEnabled?<button type="button" onClick={()=>setDailyEnabled(false)}>Takımları elle seç</button>:<form onSubmit={submit}>
       <div className={styles.controls}>
         <label>Lig<select value={league} onChange={event => { setLeague(event.target.value); setHome(""); setAway(""); }}>
           {archiveLeagues.map((key, index) => <option key={key} value={key}>{leagues[index]}</option>)}
@@ -241,8 +250,8 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
         {mode === "historical" && <label>Maç tarihi<input type="date" value={before} onChange={event => setBefore(event.target.value)} required /></label>}
       </div>
       <button type="submit" disabled={!ready}>Analiz et</button>
-    </form>
-    {blocked ? <p role="status">{messages[blocked]}</p> : catalogError?.scope === scope
+    </form>}
+    {blocked ? <p role="status">{messages[blocked]}</p> : dailyEnabled ? null : catalogError?.scope === scope
       ? <p role="alert">{catalogError.message}</p> : names?.scope !== scope
         ? <p role="status">Takım listesi okunuyor…</p> : !teams.length
           ? <p role="status">Bu sezonda arşivlenmiş takım bulunamadı.</p> : null}
@@ -256,6 +265,8 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       {report.status !== "AVAILABLE" && <p role="status">{messages[report.status]}</p>}
       {tab === 0 && <>
         <Assessment report={report} />
+        {dailyEnabled && report.experimental && <article className={styles.card}><h2>Deneysel maç olasılıkları</h2>
+          <ExperimentalProbabilities report={report.experimental}/></article>}
         <div className={styles.comparison}>{report.teams.map((team, index) =>
           <Evidence key={team.team} team={team} venue={index === 0 ? team.home : team.away} />)}</div>
       </>}
