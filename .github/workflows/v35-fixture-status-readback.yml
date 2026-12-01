@@ -1,0 +1,41 @@
+name: V3.5 fixture status read-only R2 check
+on:
+  pull_request:
+    branches: [codex/render-single-service]
+    paths:
+      - 'backend/app/api/r2_daily_bulletin.py'
+      - '.github/workflows/v35-fixture-status-readback.yml'
+permissions:
+  contents: read
+jobs:
+  readback:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'feature/match-analysis-center-v35'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Read verified fixtures and source states
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          python -u - <<'PY'
+          import json
+          from app.api.r2_daily_bulletin import fixture_status
+          report = fixture_status()
+          assert len(report["leagues"]) == 7
+          assert not any(row["status"] == "R2_OKUMA_HATASI" for row in report["leagues"])
+          assert next(row for row in report["leagues"] if row["league_id"] == "tr.1")["status"] == "KAYNAK_ENGELLİ"
+          print(json.dumps(report, ensure_ascii=False))
+          PY
