@@ -1,0 +1,155 @@
+{
+  "report": {
+    "project": "MA-ANALIZ",
+    "version": "V4.0",
+    "title": "PostgreSQL, R2, Final Doğrulama ve Goaloo İstatistik Entegrasyonu",
+    "github_issue": 110,
+    "production_branch": "codex/render-single-service",
+    "default_branch": "main",
+    "working_branch": "feature/v40-archive-reconciliation",
+    "v37_pr": 108,
+    "v38_pr": 109,
+    "v39_branch": "feature/v39-goaloo-statistics-pilot",
+    "v39_commit": "29b1ad8",
+    "v39_pushed": true,
+    "assessment_date": "2026-12-01",
+    "mode": "read_only_synthetic_only",
+    "constraints": {
+      "production_postgres_write": false,
+      "production_r2_write": false,
+      "migration": false,
+      "render_deploy": false,
+      "cron_change": false,
+      "environment_change": false,
+      "auto_retention_delete_enabled": false,
+      "operational_delete_enabled": false,
+      "goaloo_odds_blocked": true,
+      "no_secret_logging": true
+    },
+    "github_control": {
+      "git_fetch_origin": "ok",
+      "v39_commit_verified": "29b1ad8",
+      "v39_branch_on_origin": true,
+      "v40_branch_exists_locally": true,
+      "draft_pr_opened": false,
+      "draft_pr_reason": "gh auth login not available; CLI cannot open PR or comment on Issue #110",
+      "other_prs_merged": false
+    },
+    "retention_watchdog": {
+      "archive_sql_audit_stale_cause": "scheduler_health.extend(): linked audit completed_at older than archive limit 45 min",
+      "auto_sql_audit_stale_cause": "scheduler_health.extend(): linked audit completed_at older than auto limit 120 min",
+      "storage_reconcile_required_cause": "incomplete_archive_ledgers > 0 or running_jobs_truncated or running job UNKNOWN_RECONCILE_REQUIRED, or R2 verification FAILED, or capacity CRITICAL",
+      "fail_closed_behavior": "no forced cleanup; SAFE_TO_DELETE = NO",
+      "auto_retention_delete_enabled": false,
+      "operational_delete_enabled": false,
+      "main_vs_render_schedule_difference": "retention-scheduler.yml push trigger only on branches [main]; schedule only on default branch main; PRs run secret-free tests only",
+      "retention_hours": 48
+    },
+    "nine_match_scope": {
+      "source": "OpenLigaDB getmatchdata/bl1/2026 (single request, 306 rows)",
+      "total_matches": 9,
+      "openligadb_side_confirmed": 9,
+      "matches": [
+        {"date":"2026-11-27","openligadb_id":"83253","home":"SV Werder Bremen","away":"Borussia Mönchengladbach","utc_kickoff":"2026-11-27T19:30:00Z","score":"3-3","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83247","home":"VfB Stuttgart","away":"Eintracht Frankfurt","utc_kickoff":"2026-11-28T17:30:00Z","score":"2-2","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83250","home":"1. FSV Mainz 05","away":"1. FC Union Berlin","utc_kickoff":"2026-11-28T14:30:00Z","score":"2-1","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83251","home":"Hamburger SV","away":"FC Bayern München","utc_kickoff":"2026-11-28T14:30:00Z","score":"0-0","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83252","home":"1. FC Köln","away":"SV 07 Elversberg","utc_kickoff":"2026-11-28T14:30:00Z","score":"5-0","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83254","home":"SC Paderborn 07","away":"FC Schalke 04","utc_kickoff":"2026-11-28T14:30:00Z","score":"8-1","finished":true},
+        {"date":"2026-11-29","openligadb_id":"83246","home":"Borussia Dortmund","away":"Bayer 04 Leverkusen","utc_kickoff":"2026-11-29T18:30:00Z","score":"1-2","finished":true},
+        {"date":"2026-11-29","openligadb_id":"83248","home":"TSG Hoffenheim","away":"FC Augsburg","utc_kickoff":"2026-11-29T16:30:00Z","score":"0-4","finished":true},
+        {"date":"2026-11-29","openligadb_id":"83249","home":"SC Freiburg","away":"RB Leipzig","utc_kickoff":"2026-11-29T14:30:00Z","score":"2-2","finished":true}
+      ],
+      "verification_status_by_column": {
+        "postgres_readonly_record_check": "NOT_VERIFIED",
+        "openligadb_second_source_identity": "PASS (9/9)",
+        "football_data_identity_match": "NOT_AVAILABLE",
+        "exact_utc_kickoff": "PASS (OpenLigaDB)",
+        "full_time_score": "PASS (OpenLigaDB resultTypeID=2)",
+        "source_observed_at": "NOT_VERIFIED",
+        "independent_final_proof": "NOT_VERIFIED",
+        "sql_verified_at": "NOT_VERIFIED",
+        "r2_verification_evidence_receipt": "NOT_VERIFIED",
+        "r2_result_parquet_sha256_row_count": "NOT_VERIFIED",
+        "source_retention_reuse_right": "OpenLigaDB ODbL-1.0 attribution required; Goaloo NOT_VERIFIED"
+      },
+      "fully_independently_verified_count": 0,
+      "conclusion": "NOT_VERIFIED for PG/Football-Data/verified_at/R2 components; OpenLigaDB source side PASS for all 9. Aday raporu only; none auto-archived."
+    },
+    "r2_archive_readiness": {
+      "read_methods": ["LIST list_objects", "HEAD head_object", "GET get_object"],
+      "production_r2_accessible": false,
+      "synthetic_store": "InMemoryObjectStore",
+      "fail_closed_tests_passed": [
+        "idempotent re-archive does not duplicate",
+        "conflicting content same key rejected",
+        "bad sha256/size readback rejected",
+        "wrong row count rejected",
+        "verified_at None FINAL not archived"
+      ],
+      "idempotent_rearchive_verified": true,
+      "production_r2_write_delete": false
+    },
+    "goaloo_corner_cards": {
+      "date": "2026-11-28",
+      "league": "Bundesliga ID 8",
+      "season": "2026-2027",
+      "matches_found": 5,
+      "openligadb_mapped": 5,
+      "mapping": [
+        {"goaloo_id":"3018879","openligadb_id":"83251","home":"Hamburger SV","away":"Bayern Munchen","score":"0-0"},
+        {"goaloo_id":"3018881","openligadb_id":"83250","home":"FSV Mainz 05","away":"Union Berlin","score":"2-1"},
+        {"goaloo_id":"3018882","openligadb_id":"83254","home":"SC Paderborn 07","away":"Schalke 04","score":"8-1"},
+        {"goaloo_id":"3018877","openligadb_id":"83252","home":"FC Koln","away":"SV Elversberg","score":"5-0"},
+        {"goaloo_id":"3018883","openligadb_id":"83247","home":"VfB Stuttgart","away":"Eintracht Frankfurt","score":"2-2"}
+      ],
+      "corners_verified": "5/5 PASS",
+      "yellow_cards_verified": "5/5 PASS",
+      "red_cards": "null when missing (never zero-filled)",
+      "odds_status": "BLOCKED (robots.txt Disallow /ajax/)",
+      "odds_opening": "NOT_AVAILABLE",
+      "odds_closing": "NOT_AVAILABLE",
+      "real_statistics_to_production_r2": false,
+      "synthetic_manifest_sha256_idempotency": true
+    },
+    "daily_automation_chain": {
+      "stages": ["Fixture Sync", "PostgreSQL Ingest", "Independent FINAL", "Verified R2 Archive", "History API", "Match Analysis"],
+      "components": {
+        "fixture_sync": "goaloo.get_matches_on_day / OpenLigaDB get_matches (read-only probe)",
+        "postgres_ingest": "ingestion.py / controlled_import.py (existing, no write in this task)",
+        "independent_final": "independent_result_persistence.verify_bundesliga_result (dry_run=True ready)",
+        "verified_r2_archive": "archive_partition / archive_early (synthetic test passed, production write no)",
+        "history_api": "match_center.py source=history (read-only)",
+        "match_analysis": "match_center.py / bundesliga_analysis.py (read-only)"
+      },
+      "stop_on": ["incorrect score", "missing source", "data access block (Goaloo odds BLOCKED)", "insufficient licence"],
+      "cron_enabled": false,
+      "postgres_auto_delete": false,
+      "r2_readback_required_for_success": true
+    },
+    "tests": {
+      "backend_pytest_passed": 177,
+      "backend_skipped": 17,
+      "v40_new_tests_passed": 7,
+      "v39_goaloo_tests_passed": 8,
+      "frontend_typescript": "workflow defined, not executed (no node environment)",
+      "isolated_pg_final_r2_history": "test_stage7h_postgres / test_stage7i6_match_center passed (synthetic PG 16)",
+      "retention_watchdog_fail_closed": "test_stage7g_scheduler / test_stage7h_readiness / test_retention_validation passed"
+    },
+    "decisions": {
+      "v37_merge_ready": true,
+      "v37_deploy_ready": false,
+      "v37_deploy_ready_reason": "production DATABASE_URL/R2 env missing; no deploy/cron; smoke not live",
+      "v40_archive_reconciliation_ready": "synthetic only; production requires live DB/R2/Football-Data"
+    },
+    "answers": {
+      "q1_independently_verified_of_9": "0 of 9 fully independently verified (OpenLigaDB source side 9/9 confirmed; PG + Football-Data + verified_at + R2 = NOT_VERIFIED due to no live access)",
+      "q2_r2_result_archive_missing_count": "9/9 NOT_VERIFIED (no live R2 access; not counted as missing, marked unverified). Synthetic archive test passed.",
+      "q3_retention_watchdog_failure_reason": "Local: env missing -> NOT_CONFIGURED. Live possible: ARCHIVE_SQL_AUDIT_STALE / AUTO_SQL_AUDIT_STALE (audit completed_at older than 45/120 min), STORAGE_RECONCILE_REQUIRED (incomplete ledgers / truncated jobs / R2 verification failed / CRITICAL capacity). All fail-closed, no deletion.",
+      "q4_goaloo_corner_cards_archive_blockers": "robots.txt Disallow /ajax/ blocks Goaloo odds endpoint; redistribution NOT_VERIFIED; no production R2 env; Goaloo odds stays BLOCKED.",
+      "q5_missing_for_automatic_final_to_r2_chain": "live DATABASE_URL + R2 env, Football-Data API access/key, OpenLigaDB+Football-Data match proof, verified_at SQL write permission (controlled import), production R2 bucket, live smoke test; auto delete stays off.",
+      "q6_v37_merge_and_deploy_ready": "MERGE_READY: yes. DEPLOY_READY: no (no production env/R2, no deploy/cron, no live smoke)."
+    },
+    "production_data_touched": false
+  }
+}
