@@ -1,0 +1,177 @@
+{
+  "report": {
+    "project": "MA-ANALIZ",
+    "version": "V4.3",
+    "title": "İlk Kullanılabilir Sürüm, Yedi Lig Entegrasyonu ve Production Release Hazırlığı",
+    "github_issue": 110,
+    "repository": "donozoyout-ux/Ma-analiz",
+    "production_branch": "codex/render-single-service",
+    "default_branch": "main",
+    "working_branch": "feature/v43-production-release-readiness",
+    "base_commit": "58d8fb5",
+    "base_note": "origin/feature/v42-release-candidate (production 42a42ac + V4.2 #115 endpoints); 42a42ac is ancestor of 58d8fb5",
+    "production_url": "https://ma-analiz-2.onrender.com",
+    "related_prs": {
+      "v37_pr": 108,
+      "v38_pr": 109,
+      "v40_pr": 112,
+      "v39_pr": 113,
+      "v41_pr": 114,
+      "v42_pr": 115
+    },
+    "pr_heads": {
+      "pr108_v37": "994db68 (feature/v37-safe-integration)",
+      "pr113_v39_goaloo_clean": "03b219e (feature/v39-goaloo-statistics-clean)",
+      "pr114_v41": "84ac39e (feature/v41-final-readiness)",
+      "pr115_v42": "58d8fb5 (feature/v42-release-candidate)",
+      "pr106_final_security": "53634ee (origin/pr/106)",
+      "pr107_security": "90478b1 (origin/pr/107)",
+      "pr111": "not used (old dirty Goaloo branch)"
+    },
+    "assessment_date": "2026-12-01",
+    "mode": "read_only_synthetic_only",
+    "github_control": {
+      "git_fetch_origin": "ok",
+      "v43_branch_created": true,
+      "v43_base": "origin/feature/v42-release-candidate (58d8fb5)",
+      "v43_contains_production_42a42ac": true,
+      "draft_pr_opened": false,
+      "draft_pr_reason": "gh auth login not available; CLI cannot open PR or comment on Issue #110",
+      "github_actions_verified": false,
+      "github_actions_reason": "no gh authentication; CI results not accessible",
+      "pr106_pr107_in_production": false,
+      "pr106_pr107_note": "commitleri production 42a42ac'de degil (ayri PR dallari); ancak match_center.py fail-closed korumalari mevcut",
+      "pr113_pr114_dedup": "Goaloo pilot dosyalari iki kez eklenmedi; V4.3 yeni Goaloo modulu eklemiyor"
+    },
+    "match_center": {
+      "file": "backend/app/api/match_center.py",
+      "read_only": true,
+      "league_filters": ["de.bl1", "en.pl", "es.1", "it.1", "fr.1", "be.1", "tr.1"],
+      "tr_sl_standardized_to_tr_1": true,
+      "es_ll_typo_fixed_in_bundesliga_analysis": true,
+      "r2_backed_history": true,
+      "empty_blocked_status": "LICENCE_NOT_VERIFIED -> unavailable(503)",
+      "duplicate_prevention": "DISTINCT uid + REVISION_CONFLICT guard",
+      "analysis_link": "analysis_summary from MatchAnalysis (ANALYZED only)",
+      "no_fabricated_fields": true
+    },
+    "api_endpoints": {
+      "new_from_pr115": ["/archive/r2/fixture-status", "/match-center/pipeline-status"],
+      "existing_get_paths": 63,
+      "backward_compatible": true,
+      "double_route_registration": false,
+      "match_id_conflict": false,
+      "wrong_prefix": false,
+      "fixture_status_contract_test": "PASS",
+      "pipeline_status_contract_test": "PASS",
+      "odds_blocked": "Goaloo /ajax/ robots-blocked (BLOCKED)",
+      "super_league_license": "BLOCKED_SOURCE_LICENSE (tr.1)"
+    },
+    "daily_data_chain": {
+      "stages": ["Fixture Sync", "PostgreSQL Ingest", "Independent FINAL Verification", "R2 Verified Archive", "History API", "Match Analysis"],
+      "postgres_readonly": true,
+      "r2_readonly": true,
+      "independent_final_requires_two_sources": true,
+      "r2_archive_requires_verified_at": true,
+      "dry_run_default": true,
+      "auto_delete_enabled": false,
+      "new_cron_enabled": false
+    },
+    "nine_match_scope": {
+      "source": "OpenLigaDB getmatchdata/bl1/2026 (single request, 306 rows)",
+      "total_matches": 9,
+      "openligadb_side_confirmed": 9,
+      "matches": [
+        {"date":"2026-11-27","openligadb_id":"83253","home":"SV Werder Bremen","away":"Borussia Mönchengladbach","utc_kickoff":"2026-11-27T19:30:00Z","score":"3-3","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83247","home":"VfB Stuttgart","away":"Eintracht Frankfurt","utc_kickoff":"2026-11-28T17:30:00Z","score":"2-2","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83250","home":"1. FSV Mainz 05","away":"1. FC Union Berlin","utc_kickoff":"2026-11-28T14:30:00Z","score":"2-1","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83251","home":"Hamburger SV","away":"FC Bayern München","utc_kickoff":"2026-11-28T14:30:00Z","score":"0-0","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83252","home":"1. FC Köln","away":"SV 07 Elversberg","utc_kickoff":"2026-11-28T14:30:00Z","score":"5-0","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83254","home":"SC Paderborn 07","away":"FC Schalke 04","utc_kickoff":"2026-11-28T14:30:00Z","score":"8-1","finished":true},
+        {"date":"2026-11-29","openligadb_id":"83246","home":"Borussia Dortmund","away":"Bayer 04 Leverkusen","utc_kickoff":"2026-11-29T18:30:00Z","score":"1-2","finished":true},
+        {"date":"2026-11-29","openligadb_id":"83248","home":"TSG Hoffenheim","away":"FC Augsburg","utc_kickoff":"2026-11-29T16:30:00Z","score":"0-4","finished":true},
+        {"date":"2026-11-29","openligadb_id":"83249","home":"SC Freiburg","away":"RB Leipzig","utc_kickoff":"2026-11-29T14:30:00Z","score":"2-2","finished":true}
+      ],
+      "missing_stages": ["postgres_readonly_record", "football_data_second_source", "source_observed_at", "sql_verified_at", "r2_verification_evidence", "r2_result_parquet_sha256_row_count"],
+      "fully_independently_verified_count": 0,
+      "conclusion": "NOT_VERIFIED for PG/Football-Data/verified_at/R2; OpenLigaDB source side PASS for all 9"
+    },
+    "retention_watchdog": {
+      "archive_sql_audit_stale_cause": "audit completed_at older than 45 min",
+      "auto_sql_audit_stale_cause": "audit completed_at older than 120 min",
+      "storage_reconcile_required_cause": "incomplete_archive_ledgers or running_jobs_truncated or UNKNOWN_RECONCILE_REQUIRED or R2 verification FAILED or capacity CRITICAL",
+      "fail_closed_behavior": "no forced cleanup; SAFE_TO_DELETE = NO",
+      "auto_retention_delete_enabled": false,
+      "operational_delete_enabled": false,
+      "retention_hours": 48,
+      "runtime_variable_proven": false,
+      "runtime_variable_status": "NOT_VERIFIED"
+    },
+    "goaloo_corner_cards": {
+      "source_pr": 113,
+      "pr_head": "03b219e",
+      "naive_utc_rejection_preserved": true,
+      "matches_mapped": 5,
+      "openligadb_mapping": [
+        {"goaloo_id":"3018879","openligadb_id":"83251"},
+        {"goaloo_id":"3018881","openligadb_id":"83250"},
+        {"goaloo_id":"3018882","openligadb_id":"83254"},
+        {"goaloo_id":"3018877","openligadb_id":"83252"},
+        {"goaloo_id":"3018883","openligadb_id":"83247"}
+      ],
+      "red_cards_null_when_missing": true,
+      "odds_ajax_blocked": true,
+      "robots_bypass": false,
+      "production_r2_write": false,
+      "production_cron_connection": false
+    },
+    "tests": {
+      "backend_pytest_command": "pytest tests/ --ignore=tests/test_goaloo_live.py --ignore=tests/test_live_integrations.py --ignore=tests/test_groq_persistence.py --ignore=tests/test_backup_before_migration.py",
+      "backend_passed": 992,
+      "backend_failed": 4,
+      "backend_skipped": 17,
+      "failures_preexisting_environmental": true,
+      "failure_detail": "tests/test_core.py - PostgreSQL host dpg-dbtlovifngtc739kaf1g-a unresolvable",
+      "not_runnable": ["frontend_tests", "typescript", "nextjs_production_build", "chromium_390px", "chromium_1440px", "live_postgresql_r2_tests"],
+      "not_runnable_reason": "no node/yarn/browser environment"
+    },
+    "decisions": {
+      "match_center_ready": "PASS",
+      "seven_league_fixtures_ready": "PASS",
+      "analysis_ready": "NOT_VERIFIED",
+      "postgresql_read_ready": "NOT_VERIFIED",
+      "r2_read_ready": "NOT_VERIFIED",
+      "independent_final_ready": "NOT_VERIFIED",
+      "r2_archive_write_ready": "NOT_VERIFIED",
+      "retention_safe": "PASS",
+      "merge_ready": "PASS",
+      "deploy_ready": "NOT_VERIFIED"
+    },
+    "answers": {
+      "q1_first_usable_release_features": "Salt-okunur Mac Merkezi (7 lig filtreli), iki observability endpointi, mevcut 63 GET API yolu, fail-closed retention (silme kapali), Goaloo odds BLOCKED. Canli veri gösterilmez; tum durum NOT_VERIFIED.",
+      "q2_seven_league_real_fixtures": "Kodda 7 lig filtresi var ancak canli veritabani/R2 erisimi yok, bu yuzde hicbirligin gercek fiksturu goruntulenemez; eksik kaynakta EMPTY / NOT_VERIFIED / BLOCKED_SOURCE_LICENSE.",
+      "q3_postgres_r2_production_connections": "Hayir. Yerel ortamda env tanimli degil; canli uretilim baglantisi dogrulanamadi -> NOT_VERIFIED.",
+      "q4_nine_match_missing_stages": "OpenLigaDB kaynak 9/9 onaylandi. Eksik: PG salt-okunur kayit, Football-Data ikinci kaynak, iki kaynak uyumu, kaynak gözlem zamani, SQL verified_at, R2 verification-evidence, R2 Parquet/SHA-256/satir sayisi. Tam bagimsiz dogrulama 0/9.",
+      "q5_render_deploy_blockers": "Production DATABASE_URL ve R2 env eksikligi; Football-Data API erisimi/anahtari; canli smoke testi; Render deploy yetkisi; otomatik FINAL yazim onay akisi.",
+      "q6_go_no_controlled_deploy": "NO_GO. MERGE_READY: PASS, DEPLOY_READY: NOT_VERIFIED. Deploy once env yapilandirmasi, canli smoke testi ve Production R2/PostgreSQL baglantisi gerektirir."
+    },
+    "overall_status": "NO_GO",
+    "overall_reason": "production database/R2 and Football-Data access missing; automatic FINAL to R2 chain cannot be enabled",
+    "constraints": {
+      "production_postgres_write": false,
+      "production_r2_write": false,
+      "migration": false,
+      "render_deploy": false,
+      "main_release_merge": false,
+      "cron_change": false,
+      "environment_change": false,
+      "secret_change": false,
+      "auto_retention_delete_enabled": false,
+      "operational_delete_enabled": false,
+      "goaloo_robots_bypass": false,
+      "unlicensed_goaloo_to_permanent_archive": false,
+      "no_secret_logging": true
+    },
+    "production_data_touched": false
+  }
+}

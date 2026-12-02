@@ -26,7 +26,7 @@ from app.storage.r2 import R2ObjectStore
 router = APIRouter(prefix="/match-center", tags=["match-center"])
 ISTANBUL = ZoneInfo("Europe/Istanbul")
 HISTORY_SLOTS = threading.BoundedSemaphore(2)
-ALIASES = {"de.bl1": ("de.bl1", "bl1", "8"), "en.pl": ("en.pl", "pl", "pl1", "36"), "tr.sl": ("tr.sl",)}
+ALIASES = {"de.bl1": ("de.bl1", "bl1", "8"), "en.pl": ("en.pl", "pl", "pl1", "36"), "es.1": ("es.1",), "it.1": ("it.1",), "fr.1": ("fr.1",), "be.1": ("be.1",), "tr.1": ("tr.1",)}
 GROUPS = {"scheduled": {"SCHEDULED", "NS", "POSTPONED"},
     "in_progress": {"LIVE", "IN_PLAY", "IN_PROGRESS", "PAUSED", "HT"},
     "finished": {"FINISHED", "FT", "COMPLETED", "FINAL", "CANCELLED"}}
@@ -362,7 +362,7 @@ def detail_view(session, match_id, *, source="all", now=None, store=None):
 
 @router.get("")
 def matches(response:Response, source:str=Query("all",pattern="^(all|active|history)$"), day:date|None=None,
-            league:str|None=Query(None,pattern="^(de.bl1|en.pl|tr.sl)$"), team:str=Query("",max_length=80),
+            league:str|None=Query(None,pattern="^(de.bl1|en.pl|es.1|it.1|fr.1|be.1|tr.1)$"), team:str=Query("",max_length=80),
             status:str|None=Query(None,pattern="^(scheduled|in_progress|finished)$"), cursor:UUID|None=None,
             limit:int=Query(12,ge=1,le=12), db:Session=Depends(read_db)):
     response.headers["Cache-Control"]="no-store"

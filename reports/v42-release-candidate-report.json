@@ -1,0 +1,141 @@
+{
+  "report": {
+    "project": "MA-ANALIZ",
+    "version": "V4.2",
+    "title": "Release Candidate (İlk Kullanılabilir Üretim Sürümü)",
+    "github_issue": 110,
+    "repository": "donozoyout-ux/Ma-analiz",
+    "production_branch": "codex/render-single-service",
+    "default_branch": "main",
+    "working_branch": "feature/v42-release-candidate",
+    "base_commit": "42a42ac",
+    "production_url": "https://ma-analiz-2.onrender.com",
+    "related_prs": {
+      "v37_pr": 108,
+      "v38_pr": 109,
+      "v40_pr": 112,
+      "v39_pr": 113,
+      "v41_pr": 114
+    },
+    "assessment_date": "2026-12-01",
+    "mode": "read_only_synthetic_only",
+    "github_control": {
+      "git_fetch_origin": "ok",
+      "pr108_head": "994db68",
+      "pr108_status": "NOT_MERGED_TO_PRODUCTION",
+      "pr113_head": "03b219e",
+      "pr113_branch": "feature/v39-goaloo-statistics-clean",
+      "pr114_head": "84ac39e",
+      "pr114_branch": "feature/v41-final-readiness",
+      "pr111": "not_used_old_dirty_goaloo_branch",
+      "v42_branch": "feature/v42-release-candidate",
+      "v42_base": "origin/codex/render-single_service (42a42ac)",
+      "draft_pr_opened": false,
+      "draft_pr_reason": "gh auth login not available; CLI cannot open PR or comment on Issue #110",
+      "github_actions_verified": false,
+      "github_actions_reason": "no gh authentication; CI results not accessible"
+    },
+    "pr113_vs_pr114_dedup": {
+      "shared_files": [
+        "backend/app/jobs/goaloo_statistics_pilot.py",
+        "backend/tests/test_goaloo_statistics_pilot.py"
+      ],
+      "decision": "NOT_ADDED_AS_NEW_MODULE",
+      "reason": "V4.2 ana hedefi 'Yeni modül eklemeyi durdur'. Goaloo pilotu PR #113/#114 üzerinden bağımsız merge edilecek; V4.2 yalnızca mevcut üretim kodunu durdurur ve iki durum endpointi ekler.",
+      "goaloo_pilot_read_only": true,
+      "goaloo_not_connected_to_production_writes": true
+    },
+    "match_center": {
+      "file": "backend/app/api/match_center.py",
+      "read_only": true,
+      "league_filters": ["de.bl1", "en.pl", "tr.sl"],
+      "r2_backed_history": true,
+      "empty_blocked_status": "LICENCE_NOT_VERIFIED -> unavailable(503)",
+      "duplicate_prevention": "DISTINCT uid + REVISION_CONFLICT guard",
+      "analysis_link": "analysis_summary from MatchAnalysis (ANALYZED only)",
+      "no_fabricated_fields": true
+    },
+    "api_endpoints": {
+      "new": [
+        "/archive/r2/fixture-status",
+        "/match-center/pipeline-status"
+      ],
+      "existing_get_paths": 63,
+      "backward_compatible": true,
+      "fixture_status_contract_test": "PASS",
+      "pipeline_status_contract_test": "PASS",
+      "odds_blocked": "Goaloo /ajax/ robots-blocked (BLOCKED)"
+    },
+    "daily_data_chain": {
+      "stages": ["Fixture Sync", "PostgreSQL Ingest", "Independent FINAL", "R2 Verified Archive", "History API", "Match Analysis"],
+      "dry_run_default": true,
+      "auto_delete_enabled": false,
+      "postgres_uuid_preserved": true,
+      "no_resurrect_scheduled_to_finished": true,
+      "independent_final_requires_two_sources": true,
+      "r2_archive_requires_verified_at": true,
+      "new_cron_enabled": false
+    },
+    "retention_security": {
+      "auto_retention_delete_enabled": false,
+      "operational_delete_enabled": false,
+      "automatic_delete_enabled": false,
+      "permanent_r2_readback_required": true,
+      "retention_hours": 48,
+      "fail_closed": true,
+      "main_vs_render_schedule": "retention-scheduler.yml push only on [main]; schedule only on default branch main; PRs secret-free tests only"
+    },
+    "tests": {
+      "backend_pytest_command": "pytest tests/ --ignore=tests/test_goaloo_live.py --ignore=tests/test_live_integrations.py --ignore=tests/test_groq_persistence.py --ignore=tests/test_backup_before_migration.py",
+      "backend_passed": 990,
+      "backend_failed": 4,
+      "backend_skipped": 17,
+      "failures_preexisting_environmental": true,
+      "failure_detail": "tests/test_core.py::test_api_status_aliases_and_unconfigured_storage_are_real etc. - PostgreSQL host dpg-dbtlovifngtc739kaf1g-a unresolvable",
+      "new_endpoint_tests": {
+        "file": "tests/test_v42_status_endpoints.py",
+        "passed": 2
+      },
+      "not_runnable": [
+        "frontend_157_regression",
+        "typescript",
+        "nextjs_production_build",
+        "chromium_390px",
+        "chromium_1440px",
+        "live_postgresql_r2_tests"
+      ],
+      "not_runnable_reason": "no node/yarn/browser environment"
+    },
+    "decisions": {
+      "v42_merge_ready": "PASS",
+      "v42_deploy_ready": "NOT_VERIFIED",
+      "v42_deploy_ready_reason": "production DATABASE_URL/R2 env missing; no live smoke; no Render deploy",
+      "first_usable_release": "NOT_VERIFIED"
+    },
+    "answers": {
+      "q1_first_usable_release_works": "Salt-okunur Maç Merkezi (lig filtreli), iki observability endpointi, mevcut 63 GET API yolu, fail-closed retention. Canlı veri gösterilmez; tüm durum NOT_VERIFIED.",
+      "q2_release_blockers": "Production DATABASE_URL ve R2 env eksik; Football-Data API erişimi yok; canlı PostgreSQL/R2 bağlantısı yok; Render deploy yapılamıyor.",
+      "q3_code_vs_env": "Kod: eşleşen (salt-okunur match center, endpointler, testler). Ortam/izin: DATABASE_URL, R2_ENDPOINT/R2_BUCKET env eksikliği; Football-Data API anahtarı/erişimi; production R2 bucket'ı; Goaloo REDISTRIBUTION izni (NOT_VERIFIED).",
+      "q4_ready_for_merge_deploy": "Hayır. MERGE_READY: PASS, DEPLOY_READY: NOT_VERIFIED. Deploy önce env yapılandırması, canlı smoke testi ve Production R2/PostgreSQL bağlantısı gerektirir.",
+      "q5_automatic_final_to_r2_missing": "Canlı DATABASE_URL, üretim R2 bucket/env, Football-Data API erişimi/anahtarı, iki-kaynak eşleşme kanıtı, verified_at SQL yazma izni (controlled import), production smoke testi, otomatik FINAL yazım onay akışı. AUTO_RETENTION_DELETE_ENABLED kalıcı olarak false."
+    },
+    "production_sha": "42a42ac",
+    "candidate_sha": "e8e2eeb",
+    "constraints": {
+      "production_postgres_write": false,
+      "production_r2_write": false,
+      "migration": false,
+      "render_deploy": false,
+      "main_release_merge": false,
+      "cron_change": false,
+      "environment_change": false,
+      "secret_change": false,
+      "auto_retention_delete_enabled": false,
+      "operational_delete_enabled": false,
+      "goaloo_robots_bypass": false,
+      "unlicensed_goaloo_to_permanent_archive": false,
+      "no_secret_logging": true
+    },
+    "production_data_touched": false
+  }
+}

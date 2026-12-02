@@ -38,7 +38,7 @@ def bundesliga_team_performance(
 @multi_router.get("/team-performance")
 def team_performance(
     team: str = Query(min_length=1, max_length=150),
-    league: str = Query("de.bl1", pattern=r"^(de\.bl1|en\.pl|es\.ll)$"),
+    league: str = Query("de.bl1", pattern=r"^(de\.bl1|en\.pl|es\.1|it\.1|fr\.1|be\.1|tr\.1)$"),
     season: str = Query("2026-2027", pattern=r"^(2024-2025|2025-2026|2026-2027)$"),
     session: Session = Depends(read_db),
 ):
