@@ -1,155 +1,574 @@
 {
-  "report": {
-    "project": "MA-ANALIZ",
-    "version": "V4.0",
-    "title": "PostgreSQL, R2, Final Doğrulama ve Goaloo İstatistik Entegrasyonu",
-    "github_issue": 110,
-    "production_branch": "codex/render-single-service",
-    "default_branch": "main",
-    "working_branch": "feature/v40-archive-reconciliation",
-    "v37_pr": 108,
-    "v38_pr": 109,
-    "v39_branch": "feature/v39-goaloo-statistics-pilot",
-    "v39_commit": "29b1ad8",
-    "v39_pushed": true,
-    "assessment_date": "2026-12-01",
-    "mode": "read_only_synthetic_only",
-    "constraints": {
-      "production_postgres_write": false,
-      "production_r2_write": false,
-      "migration": false,
-      "render_deploy": false,
-      "cron_change": false,
-      "environment_change": false,
-      "auto_retention_delete_enabled": false,
-      "operational_delete_enabled": false,
-      "goaloo_odds_blocked": true,
-      "no_secret_logging": true
-    },
-    "github_control": {
-      "git_fetch_origin": "ok",
-      "v39_commit_verified": "29b1ad8",
-      "v39_branch_on_origin": true,
-      "v40_branch_exists_locally": true,
-      "draft_pr_opened": false,
-      "draft_pr_reason": "gh auth login not available; CLI cannot open PR or comment on Issue #110",
-      "other_prs_merged": false
-    },
-    "retention_watchdog": {
-      "archive_sql_audit_stale_cause": "scheduler_health.extend(): linked audit completed_at older than archive limit 45 min",
-      "auto_sql_audit_stale_cause": "scheduler_health.extend(): linked audit completed_at older than auto limit 120 min",
-      "storage_reconcile_required_cause": "incomplete_archive_ledgers > 0 or running_jobs_truncated or running job UNKNOWN_RECONCILE_REQUIRED, or R2 verification FAILED, or capacity CRITICAL",
-      "fail_closed_behavior": "no forced cleanup; SAFE_TO_DELETE = NO",
-      "auto_retention_delete_enabled": false,
-      "operational_delete_enabled": false,
-      "main_vs_render_schedule_difference": "retention-scheduler.yml push trigger only on branches [main]; schedule only on default branch main; PRs run secret-free tests only",
-      "retention_hours": 48
-    },
-    "nine_match_scope": {
-      "source": "OpenLigaDB getmatchdata/bl1/2026 (single request, 306 rows)",
-      "total_matches": 9,
-      "openligadb_side_confirmed": 9,
-      "matches": [
-        {"date":"2026-11-27","openligadb_id":"83253","home":"SV Werder Bremen","away":"Borussia Mönchengladbach","utc_kickoff":"2026-11-27T19:30:00Z","score":"3-3","finished":true},
-        {"date":"2026-11-28","openligadb_id":"83247","home":"VfB Stuttgart","away":"Eintracht Frankfurt","utc_kickoff":"2026-11-28T17:30:00Z","score":"2-2","finished":true},
-        {"date":"2026-11-28","openligadb_id":"83250","home":"1. FSV Mainz 05","away":"1. FC Union Berlin","utc_kickoff":"2026-11-28T14:30:00Z","score":"2-1","finished":true},
-        {"date":"2026-11-28","openligadb_id":"83251","home":"Hamburger SV","away":"FC Bayern München","utc_kickoff":"2026-11-28T14:30:00Z","score":"0-0","finished":true},
-        {"date":"2026-11-28","openligadb_id":"83252","home":"1. FC Köln","away":"SV 07 Elversberg","utc_kickoff":"2026-11-28T14:30:00Z","score":"5-0","finished":true},
-        {"date":"2026-11-28","openligadb_id":"83254","home":"SC Paderborn 07","away":"FC Schalke 04","utc_kickoff":"2026-11-28T14:30:00Z","score":"8-1","finished":true},
-        {"date":"2026-11-29","openligadb_id":"83246","home":"Borussia Dortmund","away":"Bayer 04 Leverkusen","utc_kickoff":"2026-11-29T18:30:00Z","score":"1-2","finished":true},
-        {"date":"2026-11-29","openligadb_id":"83248","home":"TSG Hoffenheim","away":"FC Augsburg","utc_kickoff":"2026-11-29T16:30:00Z","score":"0-4","finished":true},
-        {"date":"2026-11-29","openligadb_id":"83249","home":"SC Freiburg","away":"RB Leipzig","utc_kickoff":"2026-11-29T14:30:00Z","score":"2-2","finished":true}
+  "audit_date": "2026-12-02",
+  "timezone": "Europe/Istanbul",
+  "mode": "READ_ONLY",
+  "issue": 110,
+  "prs": {
+    "v37": 108,
+    "v38": 109,
+    "goaloo_original": 111,
+    "goaloo_clean": 113,
+    "v40": 112
+  },
+  "branch": "feature/v40-archive-reconciliation",
+  "base": "codex/render-single-service",
+  "matches": [
+    {
+      "openligadb_id": "83253",
+      "home": "SV Werder Bremen",
+      "away": "Borussia Mönchengladbach",
+      "kickoff_utc": "2026-11-27T19:30:00+00:00",
+      "score": [
+        3,
+        3
       ],
-      "verification_status_by_column": {
-        "postgres_readonly_record_check": "NOT_VERIFIED",
-        "openligadb_second_source_identity": "PASS (9/9)",
-        "football_data_identity_match": "NOT_AVAILABLE",
-        "exact_utc_kickoff": "PASS (OpenLigaDB)",
-        "full_time_score": "PASS (OpenLigaDB resultTypeID=2)",
-        "source_observed_at": "NOT_VERIFIED",
-        "independent_final_proof": "NOT_VERIFIED",
-        "sql_verified_at": "NOT_VERIFIED",
-        "r2_verification_evidence_receipt": "NOT_VERIFIED",
-        "r2_result_parquet_sha256_row_count": "NOT_VERIFIED",
-        "source_retention_reuse_right": "OpenLigaDB ODbL-1.0 attribution required; Goaloo NOT_VERIFIED"
+      "sql_status": "PASS",
+      "sql_match_status": "FINISHED",
+      "sql_result_status": "FINAL",
+      "verified_at": null,
+      "finished_at": "2026-11-27T21:15:00+00:00",
+      "openligadb": {
+        "status": "PASS",
+        "observed_at": "2026-12-02T19:22:14.230128+00:00",
+        "score": [
+          3,
+          3
+        ],
+        "kickoff": "2026-11-27T19:30:00+00:00"
       },
-      "fully_independently_verified_count": 0,
-      "conclusion": "NOT_VERIFIED for PG/Football-Data/verified_at/R2 components; OpenLigaDB source side PASS for all 9. Aday raporu only; none auto-archived."
-    },
-    "r2_archive_readiness": {
-      "read_methods": ["LIST list_objects", "HEAD head_object", "GET get_object"],
-      "production_r2_accessible": false,
-      "synthetic_store": "InMemoryObjectStore",
-      "fail_closed_tests_passed": [
-        "idempotent re-archive does not duplicate",
-        "conflicting content same key rejected",
-        "bad sha256/size readback rejected",
-        "wrong row count rejected",
-        "verified_at None FINAL not archived"
-      ],
-      "idempotent_rearchive_verified": true,
-      "production_r2_write_delete": false
-    },
-    "goaloo_corner_cards": {
-      "date": "2026-11-28",
-      "league": "Bundesliga ID 8",
-      "season": "2026-2027",
-      "matches_found": 5,
-      "openligadb_mapped": 5,
-      "mapping": [
-        {"goaloo_id":"3018879","openligadb_id":"83251","home":"Hamburger SV","away":"Bayern Munchen","score":"0-0"},
-        {"goaloo_id":"3018881","openligadb_id":"83250","home":"FSV Mainz 05","away":"Union Berlin","score":"2-1"},
-        {"goaloo_id":"3018882","openligadb_id":"83254","home":"SC Paderborn 07","away":"Schalke 04","score":"8-1"},
-        {"goaloo_id":"3018877","openligadb_id":"83252","home":"FC Koln","away":"SV Elversberg","score":"5-0"},
-        {"goaloo_id":"3018883","openligadb_id":"83247","home":"VfB Stuttgart","away":"Eintracht Frankfurt","score":"2-2"}
-      ],
-      "corners_verified": "5/5 PASS",
-      "yellow_cards_verified": "5/5 PASS",
-      "red_cards": "null when missing (never zero-filled)",
-      "odds_status": "BLOCKED (robots.txt Disallow /ajax/)",
-      "odds_opening": "NOT_AVAILABLE",
-      "odds_closing": "NOT_AVAILABLE",
-      "real_statistics_to_production_r2": false,
-      "synthetic_manifest_sha256_idempotency": true
-    },
-    "daily_automation_chain": {
-      "stages": ["Fixture Sync", "PostgreSQL Ingest", "Independent FINAL", "Verified R2 Archive", "History API", "Match Analysis"],
-      "components": {
-        "fixture_sync": "goaloo.get_matches_on_day / OpenLigaDB get_matches (read-only probe)",
-        "postgres_ingest": "ingestion.py / controlled_import.py (existing, no write in this task)",
-        "independent_final": "independent_result_persistence.verify_bundesliga_result (dry_run=True ready)",
-        "verified_r2_archive": "archive_partition / archive_early (synthetic test passed, production write no)",
-        "history_api": "match_center.py source=history (read-only)",
-        "match_analysis": "match_center.py / bundesliga_analysis.py (read-only)"
+      "football_data": {
+        "status": "NOT_VERIFIED",
+        "source_id": null,
+        "observed_at": null,
+        "score": null,
+        "reason": "FOOTBALL_DATA_TOKEN_NOT_CONFIGURED"
       },
-      "stop_on": ["incorrect score", "missing source", "data access block (Goaloo odds BLOCKED)", "insufficient licence"],
-      "cron_enabled": false,
-      "postgres_auto_delete": false,
-      "r2_readback_required_for_success": true
+      "independent_final": "NOT_VERIFIED",
+      "source_reuse": {
+        "openligadb": "ODbL-1.0",
+        "football_data_storage": "NOT_VERIFIED"
+      },
+      "r2": {
+        "fixture_revisions": 3,
+        "evidence_objects": 0,
+        "result_objects": 0,
+        "result_archive": "NOT_AVAILABLE",
+        "result_sha256": null,
+        "result_row_count": null
+      },
+      "archive_candidate": "BLOCKED"
     },
-    "tests": {
-      "backend_pytest_passed": 177,
-      "backend_skipped": 17,
-      "v40_new_tests_passed": 7,
-      "v39_goaloo_tests_passed": 8,
-      "frontend_typescript": "workflow defined, not executed (no node environment)",
-      "isolated_pg_final_r2_history": "test_stage7h_postgres / test_stage7i6_match_center passed (synthetic PG 16)",
-      "retention_watchdog_fail_closed": "test_stage7g_scheduler / test_stage7h_readiness / test_retention_validation passed"
+    {
+      "openligadb_id": "83250",
+      "home": "1. FSV Mainz 05",
+      "away": "1. FC Union Berlin",
+      "kickoff_utc": "2026-11-28T14:30:00+00:00",
+      "score": [
+        2,
+        1
+      ],
+      "sql_status": "PASS",
+      "sql_match_status": "FINISHED",
+      "sql_result_status": "FINAL",
+      "verified_at": null,
+      "finished_at": "2026-11-28T16:15:00+00:00",
+      "openligadb": {
+        "status": "PASS",
+        "observed_at": "2026-12-02T19:22:14.230128+00:00",
+        "score": [
+          2,
+          1
+        ],
+        "kickoff": "2026-11-28T14:30:00+00:00"
+      },
+      "football_data": {
+        "status": "NOT_VERIFIED",
+        "source_id": null,
+        "observed_at": null,
+        "score": null,
+        "reason": "FOOTBALL_DATA_TOKEN_NOT_CONFIGURED"
+      },
+      "independent_final": "NOT_VERIFIED",
+      "source_reuse": {
+        "openligadb": "ODbL-1.0",
+        "football_data_storage": "NOT_VERIFIED"
+      },
+      "r2": {
+        "fixture_revisions": 4,
+        "evidence_objects": 0,
+        "result_objects": 0,
+        "result_archive": "NOT_AVAILABLE",
+        "result_sha256": null,
+        "result_row_count": null
+      },
+      "archive_candidate": "BLOCKED"
     },
-    "decisions": {
-      "v37_merge_ready": true,
-      "v37_deploy_ready": false,
-      "v37_deploy_ready_reason": "production DATABASE_URL/R2 env missing; no deploy/cron; smoke not live",
-      "v40_archive_reconciliation_ready": "synthetic only; production requires live DB/R2/Football-Data"
+    {
+      "openligadb_id": "83251",
+      "home": "Hamburger SV",
+      "away": "FC Bayern München",
+      "kickoff_utc": "2026-11-28T14:30:00+00:00",
+      "score": [
+        0,
+        0
+      ],
+      "sql_status": "PASS",
+      "sql_match_status": "FINISHED",
+      "sql_result_status": "FINAL",
+      "verified_at": null,
+      "finished_at": "2026-11-28T16:15:00+00:00",
+      "openligadb": {
+        "status": "PASS",
+        "observed_at": "2026-12-02T19:22:14.230128+00:00",
+        "score": [
+          0,
+          0
+        ],
+        "kickoff": "2026-11-28T14:30:00+00:00"
+      },
+      "football_data": {
+        "status": "NOT_VERIFIED",
+        "source_id": null,
+        "observed_at": null,
+        "score": null,
+        "reason": "FOOTBALL_DATA_TOKEN_NOT_CONFIGURED"
+      },
+      "independent_final": "NOT_VERIFIED",
+      "source_reuse": {
+        "openligadb": "ODbL-1.0",
+        "football_data_storage": "NOT_VERIFIED"
+      },
+      "r2": {
+        "fixture_revisions": 4,
+        "evidence_objects": 0,
+        "result_objects": 0,
+        "result_archive": "NOT_AVAILABLE",
+        "result_sha256": null,
+        "result_row_count": null
+      },
+      "archive_candidate": "BLOCKED"
     },
-    "answers": {
-      "q1_independently_verified_of_9": "0 of 9 fully independently verified (OpenLigaDB source side 9/9 confirmed; PG + Football-Data + verified_at + R2 = NOT_VERIFIED due to no live access)",
-      "q2_r2_result_archive_missing_count": "9/9 NOT_VERIFIED (no live R2 access; not counted as missing, marked unverified). Synthetic archive test passed.",
-      "q3_retention_watchdog_failure_reason": "Local: env missing -> NOT_CONFIGURED. Live possible: ARCHIVE_SQL_AUDIT_STALE / AUTO_SQL_AUDIT_STALE (audit completed_at older than 45/120 min), STORAGE_RECONCILE_REQUIRED (incomplete ledgers / truncated jobs / R2 verification failed / CRITICAL capacity). All fail-closed, no deletion.",
-      "q4_goaloo_corner_cards_archive_blockers": "robots.txt Disallow /ajax/ blocks Goaloo odds endpoint; redistribution NOT_VERIFIED; no production R2 env; Goaloo odds stays BLOCKED.",
-      "q5_missing_for_automatic_final_to_r2_chain": "live DATABASE_URL + R2 env, Football-Data API access/key, OpenLigaDB+Football-Data match proof, verified_at SQL write permission (controlled import), production R2 bucket, live smoke test; auto delete stays off.",
-      "q6_v37_merge_and_deploy_ready": "MERGE_READY: yes. DEPLOY_READY: no (no production env/R2, no deploy/cron, no live smoke)."
+    {
+      "openligadb_id": "83252",
+      "home": "1. FC Köln",
+      "away": "SV 07 Elversberg",
+      "kickoff_utc": "2026-11-28T14:30:00+00:00",
+      "score": [
+        5,
+        0
+      ],
+      "sql_status": "PASS",
+      "sql_match_status": "FINISHED",
+      "sql_result_status": "FINAL",
+      "verified_at": null,
+      "finished_at": "2026-11-28T16:15:00+00:00",
+      "openligadb": {
+        "status": "PASS",
+        "observed_at": "2026-12-02T19:22:14.230128+00:00",
+        "score": [
+          5,
+          0
+        ],
+        "kickoff": "2026-11-28T14:30:00+00:00"
+      },
+      "football_data": {
+        "status": "NOT_VERIFIED",
+        "source_id": null,
+        "observed_at": null,
+        "score": null,
+        "reason": "FOOTBALL_DATA_TOKEN_NOT_CONFIGURED"
+      },
+      "independent_final": "NOT_VERIFIED",
+      "source_reuse": {
+        "openligadb": "ODbL-1.0",
+        "football_data_storage": "NOT_VERIFIED"
+      },
+      "r2": {
+        "fixture_revisions": 4,
+        "evidence_objects": 0,
+        "result_objects": 0,
+        "result_archive": "NOT_AVAILABLE",
+        "result_sha256": null,
+        "result_row_count": null
+      },
+      "archive_candidate": "BLOCKED"
     },
-    "production_data_touched": false
+    {
+      "openligadb_id": "83254",
+      "home": "SC Paderborn 07",
+      "away": "FC Schalke 04",
+      "kickoff_utc": "2026-11-28T14:30:00+00:00",
+      "score": [
+        8,
+        1
+      ],
+      "sql_status": "PASS",
+      "sql_match_status": "FINISHED",
+      "sql_result_status": "FINAL",
+      "verified_at": null,
+      "finished_at": "2026-11-28T16:15:00+00:00",
+      "openligadb": {
+        "status": "PASS",
+        "observed_at": "2026-12-02T19:22:14.230128+00:00",
+        "score": [
+          8,
+          1
+        ],
+        "kickoff": "2026-11-28T14:30:00+00:00"
+      },
+      "football_data": {
+        "status": "NOT_VERIFIED",
+        "source_id": null,
+        "observed_at": null,
+        "score": null,
+        "reason": "FOOTBALL_DATA_TOKEN_NOT_CONFIGURED"
+      },
+      "independent_final": "NOT_VERIFIED",
+      "source_reuse": {
+        "openligadb": "ODbL-1.0",
+        "football_data_storage": "NOT_VERIFIED"
+      },
+      "r2": {
+        "fixture_revisions": 4,
+        "evidence_objects": 0,
+        "result_objects": 0,
+        "result_archive": "NOT_AVAILABLE",
+        "result_sha256": null,
+        "result_row_count": null
+      },
+      "archive_candidate": "BLOCKED"
+    },
+    {
+      "openligadb_id": "83247",
+      "home": "VfB Stuttgart",
+      "away": "Eintracht Frankfurt",
+      "kickoff_utc": "2026-11-28T17:30:00+00:00",
+      "score": [
+        2,
+        2
+      ],
+      "sql_status": "PASS",
+      "sql_match_status": "FINISHED",
+      "sql_result_status": "FINAL",
+      "verified_at": null,
+      "finished_at": "2026-11-28T19:15:00+00:00",
+      "openligadb": {
+        "status": "PASS",
+        "observed_at": "2026-12-02T19:22:14.230128+00:00",
+        "score": [
+          2,
+          2
+        ],
+        "kickoff": "2026-11-28T17:30:00+00:00"
+      },
+      "football_data": {
+        "status": "NOT_VERIFIED",
+        "source_id": null,
+        "observed_at": null,
+        "score": null,
+        "reason": "FOOTBALL_DATA_TOKEN_NOT_CONFIGURED"
+      },
+      "independent_final": "NOT_VERIFIED",
+      "source_reuse": {
+        "openligadb": "ODbL-1.0",
+        "football_data_storage": "NOT_VERIFIED"
+      },
+      "r2": {
+        "fixture_revisions": 4,
+        "evidence_objects": 0,
+        "result_objects": 0,
+        "result_archive": "NOT_AVAILABLE",
+        "result_sha256": null,
+        "result_row_count": null
+      },
+      "archive_candidate": "BLOCKED"
+    },
+    {
+      "openligadb_id": "83249",
+      "home": "SC Freiburg",
+      "away": "RB Leipzig",
+      "kickoff_utc": "2026-11-29T14:30:00+00:00",
+      "score": [
+        2,
+        2
+      ],
+      "sql_status": "PASS",
+      "sql_match_status": "FINISHED",
+      "sql_result_status": "FINAL",
+      "verified_at": null,
+      "finished_at": "2026-11-29T16:15:00+00:00",
+      "openligadb": {
+        "status": "PASS",
+        "observed_at": "2026-12-02T19:22:14.230128+00:00",
+        "score": [
+          2,
+          2
+        ],
+        "kickoff": "2026-11-29T14:30:00+00:00"
+      },
+      "football_data": {
+        "status": "NOT_VERIFIED",
+        "source_id": null,
+        "observed_at": null,
+        "score": null,
+        "reason": "FOOTBALL_DATA_TOKEN_NOT_CONFIGURED"
+      },
+      "independent_final": "NOT_VERIFIED",
+      "source_reuse": {
+        "openligadb": "ODbL-1.0",
+        "football_data_storage": "NOT_VERIFIED"
+      },
+      "r2": {
+        "fixture_revisions": 3,
+        "evidence_objects": 0,
+        "result_objects": 0,
+        "result_archive": "NOT_AVAILABLE",
+        "result_sha256": null,
+        "result_row_count": null
+      },
+      "archive_candidate": "BLOCKED"
+    },
+    {
+      "openligadb_id": "83248",
+      "home": "TSG Hoffenheim",
+      "away": "FC Augsburg",
+      "kickoff_utc": "2026-11-29T16:30:00+00:00",
+      "score": [
+        0,
+        4
+      ],
+      "sql_status": "PASS",
+      "sql_match_status": "FINISHED",
+      "sql_result_status": "FINAL",
+      "verified_at": null,
+      "finished_at": "2026-11-29T18:15:00+00:00",
+      "openligadb": {
+        "status": "PASS",
+        "observed_at": "2026-12-02T19:22:14.230128+00:00",
+        "score": [
+          0,
+          4
+        ],
+        "kickoff": "2026-11-29T16:30:00+00:00"
+      },
+      "football_data": {
+        "status": "NOT_VERIFIED",
+        "source_id": null,
+        "observed_at": null,
+        "score": null,
+        "reason": "FOOTBALL_DATA_TOKEN_NOT_CONFIGURED"
+      },
+      "independent_final": "NOT_VERIFIED",
+      "source_reuse": {
+        "openligadb": "ODbL-1.0",
+        "football_data_storage": "NOT_VERIFIED"
+      },
+      "r2": {
+        "fixture_revisions": 3,
+        "evidence_objects": 0,
+        "result_objects": 0,
+        "result_archive": "NOT_AVAILABLE",
+        "result_sha256": null,
+        "result_row_count": null
+      },
+      "archive_candidate": "BLOCKED"
+    },
+    {
+      "openligadb_id": "83246",
+      "home": "Borussia Dortmund",
+      "away": "Bayer 04 Leverkusen",
+      "kickoff_utc": "2026-11-29T18:30:00+00:00",
+      "score": [
+        1,
+        2
+      ],
+      "sql_status": "PASS",
+      "sql_match_status": "FINISHED",
+      "sql_result_status": "FINAL",
+      "verified_at": null,
+      "finished_at": "2026-11-29T20:15:00+00:00",
+      "openligadb": {
+        "status": "PASS",
+        "observed_at": "2026-12-02T19:22:14.230128+00:00",
+        "score": [
+          1,
+          2
+        ],
+        "kickoff": "2026-11-29T18:30:00+00:00"
+      },
+      "football_data": {
+        "status": "NOT_VERIFIED",
+        "source_id": null,
+        "observed_at": null,
+        "score": null,
+        "reason": "FOOTBALL_DATA_TOKEN_NOT_CONFIGURED"
+      },
+      "independent_final": "NOT_VERIFIED",
+      "source_reuse": {
+        "openligadb": "ODbL-1.0",
+        "football_data_storage": "NOT_VERIFIED"
+      },
+      "r2": {
+        "fixture_revisions": 3,
+        "evidence_objects": 0,
+        "result_objects": 0,
+        "result_archive": "NOT_AVAILABLE",
+        "result_sha256": null,
+        "result_row_count": null
+      },
+      "archive_candidate": "BLOCKED"
+    }
+  ],
+  "counts": {
+    "sql_final": 9,
+    "openligadb_matched": 9,
+    "independently_verified": 0,
+    "r2_result_missing": 9,
+    "verification_proofs_missing": 9,
+    "r2_fixture_objects_checked": 16
+  },
+  "r2": {
+    "status": "PASS",
+    "scope": {
+      "2026-11-27/matches": 3,
+      "2026-11-27/results": 0,
+      "2026-11-27/verification-evidence": 0,
+      "2026-11-28/matches": 8,
+      "2026-11-28/results": 0,
+      "2026-11-28/verification-evidence": 0,
+      "2026-11-29/matches": 5,
+      "2026-11-29/results": 0,
+      "2026-11-29/verification-evidence": 0
+    },
+    "integrity_warnings": []
+  },
+  "retention": {
+    "old_test_failure_run": 46644916368,
+    "main_ref": "4dc074a8b63437c4f7bc3b5e79c392fba2d0e992",
+    "current_archive": {
+      "run": 46866617128,
+      "job": 143410236041,
+      "status": "FAILED",
+      "storage_status": "PARTIAL",
+      "new_fixtures": 9,
+      "blocked_results": 9,
+      "live_delete": "NOT_RUN",
+      "deleted": 0
+    },
+    "current_auto": {
+      "run": 46788701509,
+      "job": 143145810951,
+      "status": "SKIPPED",
+      "storage_status": "DRY_RUN",
+      "live_delete": "NOT_RUN",
+      "deleted": 0
+    },
+    "latest_watchdog": {
+      "run": 46777233438,
+      "job": 143105808982,
+      "status": "BLOCKED",
+      "state": "STORAGE_RECONCILE_REQUIRED",
+      "archive_last_linked_run": 45908446700,
+      "auto_last_linked_run": 45907499743,
+      "incomplete_ledgers": 0,
+      "running_jobs": 0,
+      "r2_readback": "NOT_VERIFIED",
+      "archive_audit_threshold_minutes": 45,
+      "auto_audit_threshold_minutes": 120
+    },
+    "main_hours": 32,
+    "release_candidate_hours": 48,
+    "observed_workflow_flags": {
+      "AUTO_RETENTION_DELETE_ENABLED": false,
+      "OPERATIONAL_DELETE_ENABLED": false
+    },
+    "main_repository_variable_current": "NOT_VERIFIED",
+    "render_runtime_flags": "NOT_VERIFIED"
+  },
+  "goaloo": {
+    "date": "2026-11-28",
+    "league_id": "8",
+    "reported_mapping": [
+      [
+        "3018879",
+        "83251"
+      ],
+      [
+        "3018881",
+        "83250"
+      ],
+      [
+        "3018882",
+        "83254"
+      ],
+      [
+        "3018877",
+        "83252"
+      ],
+      [
+        "3018883",
+        "83247"
+      ]
+    ],
+    "reported_pairs_checked_against_openligadb": 5,
+    "recorded_team_and_score_agreement": "PASS",
+    "goaloo_live_data": "NOT_VERIFIED",
+    "pilot_kickoff_exactness": "NOT_VERIFIED",
+    "source_redistribution": "NOT_VERIFIED",
+    "source_persistence": "NOT_VERIFIED",
+    "production_archive": "BLOCKED",
+    "odds": "BLOCKED",
+    "synthetic_normalization_and_manifest": "PASS"
+  },
+  "automation": {
+    "fixture_sync": "PASS",
+    "postgres_ingest": "PASS",
+    "independent_final": "BLOCKED",
+    "verified_r2_archive": "BLOCKED",
+    "history_api_nine": "NOT_AVAILABLE",
+    "match_analysis_regression": "PASS",
+    "cron_enabled_by_this_task": false
+  },
+  "tests": {
+    "backend": {
+      "passed": 1064,
+      "skipped": 22
+    },
+    "frontend": {
+      "passed": 157
+    },
+    "postgres_in_memory_r2_e2e": {
+      "passed": 5
+    },
+    "typescript": "PASS",
+    "next_build": "PASS",
+    "goaloo_synthetic": {
+      "passed": 11
+    },
+    "final_archive_and_identity": {
+      "passed": 25
+    },
+    "chromium": {
+      "checks_passed": 335,
+      "required_viewports_px": [
+        390,
+        1440
+      ]
+    }
+  },
+  "readiness": {
+    "v37_merge": "MERGE_READY",
+    "v37_deploy": "BLOCKED",
+    "v40_production_archive": "BLOCKED",
+    "render_active_commit": "5f927b2f7e574047ca086416380b0d3ff7899762"
+  },
+  "changes": {
+    "production_sql_writes": 0,
+    "production_r2_writes": 0,
+    "production_deletes": 0,
+    "deploy": 0,
+    "merge": 0,
+    "migration": 0,
+    "environment_changes": 0
   }
 }

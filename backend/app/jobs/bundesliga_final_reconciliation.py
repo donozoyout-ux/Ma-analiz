@@ -9,6 +9,7 @@ from app.jobs.bundesliga_verified_batch_archive import BatchArchiveBlocked, arch
 from app.jobs.bundesliga_verified_runner import collect
 from app.jobs.independent_result_persistence import VerificationBlocked, verify_bundesliga_result
 from app.models import ActiveMatch, MatchResult
+from app.providers.football_data_org import FootballDataFailure
 from app.providers.result_sources import utc
 from app.storage.lifecycle import aware
 
@@ -40,6 +41,7 @@ def reconcile(session, store=None, *, day=None, now=None, collector=collect, dry
         raise VerificationBlocked("RECONCILIATION_SCOPE_OVERFLOW")
 
     observations = {}
+    unavailable_sources = {}
     results = []
     for match, result in pairs:
         match_id = str(match.id)
@@ -49,8 +51,19 @@ def reconcile(session, store=None, *, day=None, now=None, collector=collect, dry
                 if not round_name:
                     raise VerificationBlocked("MATCHDAY_NOT_IDENTIFIED")
                 scope = (aware(match.start_time).date(), int(round_name[1]))
-                if scope not in observations:
-                    observations[scope] = collector(*scope, now=now)
+                if scope not in observations and scope not in unavailable_sources:
+                    try:
+                        observations[scope] = collector(*scope, now=now)
+                    except FootballDataFailure as exc:
+                        unavailable_sources[scope] = (
+                            "FOOTBALL_DATA_TOKEN_NOT_CONFIGURED"
+                            if str(exc) == "FOOTBALL_DATA_TOKEN_NOT_CONFIGURED"
+                            else "FOOTBALL_DATA_SOURCE_UNAVAILABLE"
+                        )
+                    except (ValueError, OSError):
+                        unavailable_sources[scope] = "INDEPENDENT_SOURCE_UNAVAILABLE"
+                if scope in unavailable_sources:
+                    raise VerificationBlocked(unavailable_sources[scope])
                 primary, secondary = observations[scope]
                 first = [row for row in primary if str(row.get("source_match_id")) == match.provider_match_id]
                 if len(first) != 1:
@@ -66,16 +79,25 @@ def reconcile(session, store=None, *, day=None, now=None, collector=collect, dry
                 verification = verify_bundesliga_result(session, store, first, peer, now=now,
                                                        dry_run=dry_run, live_approved=not dry_run)
                 if dry_run:
-                    results.append({"match_id": match_id, "status": verification["status"]})
+                    results.append({
+                        "match_id": match_id, "status": verification["status"],
+                        "source_evidence": "PASS", "independent_final": "NOT_VERIFIED",
+                        "r2_archive": "NOT_VERIFIED", "history_api": "NOT_VERIFIED",
+                        "source_reuse": "PASS" if source_terms_reviewed is True else "NOT_VERIFIED",
+                    })
                     continue
             if store is None:
                 raise VerificationBlocked("STORED_EVIDENCE_READBACK_REQUIRED")
             results.append(archive_one(session, store, match, result, now=now, live=not dry_run))
         except (BatchArchiveBlocked, VerificationBlocked) as exc:
-            session.rollback()
+            # A dry-run session belongs to the caller's read-only transaction.
+            # Rolling it back here could drop the connection-level READ ONLY guard.
+            if not dry_run:
+                session.rollback()
             results.append({"match_id": match_id, "status": "HELD", "reason": str(exc)})
         except Exception:
-            session.rollback()
+            if not dry_run:
+                session.rollback()
             results.append({"match_id": match_id, "status": "HELD",
                             "reason": "RECONCILIATION_DEPENDENCY_FAILED"})
     status = "NO_ELIGIBLE_FINALS"
@@ -91,6 +113,7 @@ def reconcile(session, store=None, *, day=None, now=None, collector=collect, dry
 def main():
     """Command-line entry point deliberately runs with a read-only SQL transaction."""
     import argparse
+    from contextlib import ExitStack
     import json
 
     from app.core.config import get_settings
@@ -106,9 +129,12 @@ def main():
         print(json.dumps({"status": "BLOCKED", "reason": "READ_ONLY_CONFIG_REQUIRED"}))
         return 2
     try:
-        with storage_session(settings, readonly=True) as session:
-            report = reconcile(session, R2ObjectStore(settings=settings) if settings.r2_configured else None,
-                               day=args.day)
+        with ExitStack() as resources:
+            session = resources.enter_context(storage_session(settings, readonly=True))
+            store = R2ObjectStore(settings=settings) if settings.r2_configured else None
+            if store is not None:
+                resources.callback(store.client.close)
+            report = reconcile(session, store, day=args.day)
     except Exception:
         print(json.dumps({"status": "BLOCKED", "reason": "RECONCILIATION_UNAVAILABLE"}))
         return 2

@@ -1,212 +1,61 @@
-# MA-ANALİZ V4.0 — PostgreSQL, R2, Final Doğrulama ve Goaloo İstatistik Entegrasyonu
+# MA-ANALİZ V4.0 arşiv uzlaştırması
 
-**GitHub Issue:** #110  
-**Production branch:** `codex/render-single-service`  
-**Default branch:** `main`  
-**V4.0 working branch:** `feature/v40-archive-reconciliation`  
-**V3.7:** PR #108  ·  **V3.8:** PR #109  ·  **V3.9 Goaloo pilot:** `feature/v39-goaloo-statistics-pilot` (commit `29b1ad8`, pushed)
+Denetim 2 Aralık 2026 TSİ. Kapsam 27–29 Kasım Bundesliga FINAL adayları, mevcut retention işleri ve Goaloo ID 8 pilotu. [Issue #110](https://github.com/donozoyout-ux/Ma-analiz/issues/110) · [JSON raporu](../reports/v40-archive-reconciliation-report.json)
 
-> Durum: **Yalnızca salt-okunur analiz ve sentetik test.** Üretim PostgreSQL INSERT/UPDATE/DELETE, üretim R2 PUT/COPY/DELETE, migration, Render deploy, cron/environment değişikliği ve otomatik retention silme yapılmadı. `AUTO_RETENTION_DELETE_ENABLED=false`, `OPERATIONAL_DELETE_ENABLED=false` korundu. Goaloo `/ajax/` oran endpoint'i robots.txt tarafından engelli kaldı (`BLOCKED`).
+## Dokuz FINAL için üretim kanıtı
 
----
+Render PostgreSQL sorgusu `transaction_read_only=on` döndürdü. Dokuz kaydın tamamında `ActiveMatch=FINISHED`, `MatchResult=FINAL` ve `verified_at=null`. OpenLigaDB’nin resmi sezon API’si takım yönü, kaynak kimliği, kesin UTC kickoff ve normal süre skorunu **9/9** eşledi. Gözlem başlangıcı tüm satırlar için **2 Aralık 2026 22:22:14 TSİ**. Football-Data API erişim anahtarı bu denetim ortamında yok. İkinci kaynak kimliği, skoru, gözlem zamanı ve saklama yetkisi `NOT_VERIFIED`. Bağımsız doğrulanmış aday **0/9**. [OpenLigaDB sezon API’si](https://api.openligadb.de/getmatchdata/bl1/2026) · [OpenLigaDB lisansı](https://www.openligadb.de/en/license) · [Football-Data koşulları](https://www.football-data.org/about)
 
-## 1. GitHub ve dal kontrolü
+| OpenLigaDB ID | Ev | Deplasman | Kickoff UTC | Skor | SQL / verified_at | OpenLigaDB | Bağımsız FINAL | R2 fikstür revizyonu | R2 sonuç ve kanıt |
+| --- | --- | --- | --- | --- | --- | --- | --- | ---: | --- |
+| 83253 | SV Werder Bremen | Borussia Mönchengladbach | 2026-11-27 19:30 | 3–3 | PASS / null | PASS | NOT_VERIFIED | 3 | NOT_AVAILABLE |
+| 83250 | 1. FSV Mainz 05 | 1. FC Union Berlin | 2026-11-28 14:30 | 2–1 | PASS / null | PASS | NOT_VERIFIED | 4 | NOT_AVAILABLE |
+| 83251 | Hamburger SV | FC Bayern München | 2026-11-28 14:30 | 0–0 | PASS / null | PASS | NOT_VERIFIED | 4 | NOT_AVAILABLE |
+| 83252 | 1. FC Köln | SV 07 Elversberg | 2026-11-28 14:30 | 5–0 | PASS / null | PASS | NOT_VERIFIED | 4 | NOT_AVAILABLE |
+| 83254 | SC Paderborn 07 | FC Schalke 04 | 2026-11-28 14:30 | 8–1 | PASS / null | PASS | NOT_VERIFIED | 4 | NOT_AVAILABLE |
+| 83247 | VfB Stuttgart | Eintracht Frankfurt | 2026-11-28 17:30 | 2–2 | PASS / null | PASS | NOT_VERIFIED | 4 | NOT_AVAILABLE |
+| 83249 | SC Freiburg | RB Leipzig | 2026-11-29 14:30 | 2–2 | PASS / null | PASS | NOT_VERIFIED | 3 | NOT_AVAILABLE |
+| 83248 | TSG Hoffenheim | FC Augsburg | 2026-11-29 16:30 | 0–4 | PASS / null | PASS | NOT_VERIFIED | 3 | NOT_AVAILABLE |
+| 83246 | Borussia Dortmund | Bayer 04 Leverkusen | 2026-11-29 18:30 | 1–2 | PASS / null | PASS | NOT_VERIFIED | 3 | NOT_AVAILABLE |
 
-| Öge | Durum |
-|-----|-------|
-| `git fetch origin` | Çalıştırıldı (başarılı) |
-| V3.9 yerel commit `29b1ad8` | Doğrulandı (`feat(pilot): v3.9 Goaloo corner/card statistics archive pilot`) |
-| V3.9 dalı origin'de var mı? | Haydı, şimdi **push edildi**: `origin/feature/v39-goaloo-statistics-pilot` |
-| V4.0 dalı | `feature/v40-archive-reconciliation` (zaten mevcut, `origin/codex/render-single-service` üzerine V3.5/V3.6/V3.7 temeliyle) |
-| Draft PR (codex/render-single-service hedefli) | **Açılamadı** — `gh auth login` gerekiyor (GitHub CLI oturumu yok). Branch push edilecektir; PR açımı ve Issue #110 yorumu el ile tamamlanmalı. |
-| Diğer PR'lar merge edildi mi? | Hayır. |
+2 Aralık’taki R2 LIST/HEAD/GET kontrolü 27 Kasım için **3**, 28 Kasım için **8**, 29 Kasım için **5** fikstür nesnesi buldu. 16 nesnenin SHA-256, satır sayısı ve nesne metadatası SQL makbuzuyla uyumlu. Revizyonlar ayrı nesnelerdir ve dokuz maç kimliğiyle ilişkilidir. `results/` ve `verification-evidence/` bu kapsamda boş. **9/9 sonuç arşivi eksik**. Sonuç SHA-256 ve satır sayısı uygulanamaz. Dokuz adayın arşiv durumu `BLOCKED`.
 
-**Not:** GitHub CLI (`gh`) oturumu açılmadığından draft PR açma ve Issue #110'e yorum ekleme işlemleri gerçekleştirilemedi. `git push origin feature/v40-archive-reconciliation` çalıştırıldığında branch sunucuya yüklenir; PR `#110` bağlantısı ve yorumu separate bir yetkili oturumla tamamlanmalı.
+## Retention ve watchdog
 
----
+| Çalışma | Kanıt |
+| --- | --- |
+| [1 Aralık eski scheduler hatası](https://github.com/donozoyout-ux/Ma-analiz/actions/runs/46644916368) | Önceki commit’te zaman bağımlı test düştü ve retention çalışmadı. |
+| [2 Aralık güncel archive işi](https://github.com/donozoyout-ux/Ma-analiz/actions/runs/46866617128/job/143410236041) | `main` commit’i `4dc074a`. Validate geçti. Üretim işi `PARTIAL` ve workflow `FAILED`. SQL audit ile log aynı çalışmayı gösteriyor. 9 fikstür nesnesi yazıldı, 9 sonuç `MATCH_RESULTS_RESULT_NOT_VERIFIED` ile tutuldu, `LIVE_DELETE=NOT_RUN`, silinen 0. Bu, denetimden bağımsız çalışan mevcut schedule’ın sonucudur. |
+| [2 Aralık auto işi](https://github.com/donozoyout-ux/Ma-analiz/actions/runs/46788701509/job/143145810951) | Workflow başarıyla tamamlandı. SQL audit `SKIPPED / DRY_RUN`, silinen 0. |
+| [2 Aralık watchdog](https://github.com/donozoyout-ux/Ma-analiz/actions/runs/46777233438/job/143105808982) | İzleme, yukarıdaki güncel auto ve archive işlerinden önce çalıştı. Archive ve auto için bağlanan son başarılı SQL audit’ler 27 Kasım TSİ tarihliydi. Yaşları 45 ve 120 dakika sınırını aştı. Storage kanıtı `NOT_VERIFIED`, gerçek readback zamanı null, kapasite sağlıklı, eksik ledger ve çalışan iş 0. Eski watchdog’un tekil storage blocker’ı logda belirlenemedi. Güncel archive işi dokuz sonucu açıkça doğrulama eksikliğiyle tuttu. |
 
-## 2. Retention ve watchdog incelemesi
+`main` üzerindeki schedule workflow’ları varsayılan dalda çalışır. İncelenen scheduler loglarında **32 saat** ve iki silme bayrağı **false**. PR #108’in release workflow’u **48 saat** ve sabit **false/false** kullanıyor. Fark 32–48 saat arasındaki kayıtların retention kapsamını değiştirir. `main` saatlik auto repository variable koşulunu içeriyor. Değişken ve Render runtime override değerleri `NOT_VERIFIED`. Bu çalışmada workflow, cron, variable, ortam veya canlı SQL audit değiştirilmedi. [Main workflow](https://github.com/donozoyout-ux/Ma-analiz/blob/4dc074a8b63437c4f7bc3b5e79c392fba2d0e992/.github/workflows/retention-scheduler.yml) · [V3.7 release workflow](https://github.com/donozoyout-ux/Ma-analiz/blob/994db6892df6630b2fe305bde6bb389d3b7149e8/.github/workflows/retention-scheduler.yml) · [GitHub schedule](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule)
 
-### 2.1 Güncel çalıştırma durumu
-Retention ve watchdog, `actions_retention.py` / `actions_watchdog.py` üzerinden GitHub Actions (schedule `retention-scheduler.yml` her saat :07/:22/:37/:52 archive, :02 auto; `retention-watchdog.yml` her saat :41) ve `retention.py`'nin `run()` üzerinden çağrılır. Yerel ortamda `.env` yok, `DATABASE_URL`/`R2_*` env変수 tanımlı değil, bu yüzden canlı SQL/R2 çalıştırma mümkün değil; testler yalıtılmış (InMemoryObjectStore / sentetik PostgreSQL) olarak geçiyor (134 + 36 test,下面 bölümde).
+## Goaloo korner ve kart
 
-### 2.2 Eski test hatası vs güncel üretim hatası
-- **Eski test hatası:** CI'de `test_stage7g_scheduler.py` / `test_stage7h_readiness.py` gibi senaryolar, yanlış veya eksik SQL scheduler audit kaydı (`sql_scheduler_audit`) ve storage readback eksikliği nedeniyle `INSUFFICIENT_EVIDENCE` dönerdü. Bu test kapsamlıydı ve üretimle doğrudan bağlantılı değildi.
-- **Güncel üretim hatası:** Canlı ortamda veri yoksa `/system/storage`, retention raporu `NOT_CONFIGURED` / missing env (`DATABASE_URL`, R2 env) döner; watchdog `storage_evidence.status: NOT_VERIFIED` ve `state: INSUFFICIENT_EVIDENCE` döner. Bu, üretimde yapılandırma eksikliği olduğunun işaretidir, veri kaybı değil.
+28 Kasım Bundesliga ID 8 pilot raporundaki Goaloo → OpenLigaDB çiftleri `3018879→83251`, `3018881→83250`, `3018882→83254`, `3018877→83252`, `3018883→83247`. Kayıtlı beş eşlemenin ev/deplasman etiketleri ve skorları güncel OpenLigaDB gözlemiyle uyumlu. Goaloo tarafının ham kickoff ve istatistik gözlemleri bu denetimde yeniden okunmadı ve `NOT_VERIFIED`. Sentetik testler iki takımın köşe vuruşu ve kart alanlarının sırasını, gerçek sıfırın korunmasını, eksik kırmızı kartın `null` kalmasını, belirsiz eşleşmenin reddini ve Parquet ile manifest’in her tekrar okumada doğrulanmasını kapsadı.
 
-### 2.3 `ARCHIVE_SQL_AUDIT_STALE`, `AUTO_SQL_AUDIT_STALE`, `STORAGE_RECONCILE_REQUIRED` nedenleri
-Kaynak: `backend/app/jobs/scheduler_health.py` `extend()` ve `archive_diagnostic_service.py` / `actions_retention.py` `emit()`.
+Canlı Goaloo çağrısı açılmadı. `/ajax/` odds `BLOCKED`. Gerçek korner/kart verisinin kalıcı saklama ve yeniden dağıtım hakkı `NOT_VERIFIED`, üretim arşivi `BLOCKED`. V4.0 pilot işlevi yalnız `InMemoryObjectStore` kabul ediyor.
 
-| Hata kodu | Neden (kod satırı) |
-|-----------|-------------------|
-| `ARCHIVE_SQL_AUDIT_STALE` | Linked SQL retention auditın `completed_at` zamanı, archive mode için 45 dakikadan eski (`scheduler_health.py:244-246`). |
-| `AUTO_SQL_AUDIT_STALE` | Aynı şey, auto mode için 120 dakikadan eski (`scheduler_health.py:244-246`). |
-| `STORAGE_RECONCILE_REQUIRED` | `partial == True`: `incomplete_archive_ledgers > 0` veya `running_jobs_truncated` veya çalışan iş `UNKNOWN_RECONCILE_REQUIRED` (`scheduler_health.py:174-183`); veya R2 verification `FAILED` (`scheduler_health.py:185-187`); veya capacity `CRITICAL` (`scheduler_health.py:250-252`). Actions'da da `archive_failures > 0` veya `failure_stage == "R2_VERIFICATION"` olduğunda `::error::STORAGE_RECONCILE_REQUIRED` (`actions_retention.py:234-235`). |
+V3.9 orijinal dalı uzak depoda `29b1ad8` olarak mevcut. #111 draft’ında pilot dışı iki dosya bulunuyor. Ayrı #113 draft’ı iki pilot dosyasıyla sınırlı. V4.0 aynı dosyalarda çevrimdışı çalışma, eksik manifest ve çakışan eşleşme korumaları içeriyor. Bu nedenle draft’ların aynı dosyaları değiştirdiği incelemede dikkate alınmalı. [V3.9 orijinal draft](https://github.com/donozoyout-ux/Ma-analiz/pull/111) · [V3.9 temiz draft](https://github.com/donozoyout-ux/Ma-analiz/pull/113)
 
-Bu hataların hepsi **fail-closed**: silme devreye girmez, "No forced cleanup" prensibi uygulanır.
+## Günlük zincir ve fail-closed koşulları
 
-### 2.4 Main vs Render release workflow farklılıkları
-- `retention-scheduler.yml` `push` tetikleyici **yalnızca `branches: [main]`** — `codex/render-single-service` veya feature branch'lerine push retention job'unu tetiklemez.
-- `pull_request` tetikleyici `branches: [main, codex/render-single-service]` — bu hedeflere açılan PR'lar `validate` (secret-free pytest) + `postgres-contract` (iyalet PostgreSQL 16, `TEST_POSTGRES_URL`) çalıştırır; **üretim R2/SQL yazma yapılmaz** (`persist-credentials: false`, `touch .env` boş).
-- `schedule` (varsayılan branch = `main`) archive ve auto modlarını çalıştırır; `AUTO_RETENTION_DELETE_ENABLED=false`, `OPERATIONAL_DELETE_ENABLED=false` sabit.
-- Render release dalında (`codex/render-single-service`) schedule tetikleyici yok; sadece PR'dan gelen `pull_request` doğrulaması çalışır.
+| Aşama | Kanıt ve kapı |
+| --- | --- |
+| Fixture Sync | `PASS` · OpenLigaDB ve mevcut R2 fikstürü okundu. Mevcut schedule korunur. |
+| PostgreSQL Ingest | `PASS` · 9 SQL FINAL okundu. Tekrar ingest ve UUID koruması izole testte geçti. |
+| Independent FINAL | `BLOCKED` · Varsayılan read-only dry-run. UTC gününde en fazla 10 aday. Kimlik, takım, kickoff, taze gözlem veya skor uyuşmazlığında durur. Aynı scope’ta kaynak hatası tekrar çağrıya dönüşmez. |
+| Verified R2 Archive | `BLOCKED` · Football-Data erişimi, saklama hakkı ve bağımsız kanıt eksik. Dry-run kaynak eşleşmesini arşiv başarısı saymaz. SQL makbuzu, Parquet checksum ve row count doğrulanmalıdır. |
+| History API | `NOT_AVAILABLE` · Dokuz adayın sonuç arşivi yok. İzole zincir R2’den HTTP readback’i doğruladı. |
+| Match Analysis | `PASS` · Mevcut frontend regresyon testleri geçti. Dokuz aday için yeni arşiv sonucu yayınlanmadı. |
 
-### 2.5 32 saat ile 48 saat retention
-`Settings.operational_retention_hours` varsayılan **48** (1-48 arası sınırlı). `lifecycle.plan()` / `archive_early()` `hours=48` kullanır. 32 saat bir işletme kuralı değildir; kodda tek kanonik değer 48 saattir. Değişiklik yapılması istenirse `OPERATIONAL_RETENTION_HOURS` env üzerinden, ancak bu görevde ayar değiştirilmedi.
+Günlük job ayrı yetki ve inceleme gerektirir. Mevcut `main` schedule tanımlarını, UTC FINAL penceresini, taze bağımsız kaynak kanıtını ve silme bayraklarını doğrulayan bir dry-run makbuzu gerekir. Prod yazım onayı olsa bile başarı ancak arşiv ve history geri okumasından sonra kaydedilebilir. Bu çalışma cron eklemiyor.
 
-### 2.6 Korunan bayraklar
-- `AUTO_RETENTION_DELETE_ENABLED=false` ✓ korundu.
-- `OPERATIONAL_DELETE_ENABLED=false` ✓ korundu.
-- Otomatik silme **açılmadı**.
-- Canlı SQL audit kaydı **yazılmadı** (salt-okunur `storage_session(readonly=True)`).
+## Testler ve yayın kararı
 
----
+Tam backend pytest **1064 geçti, 22 atlandı**. Loopback PostgreSQL 19 ve InMemoryObjectStore **5 geçti**, ingest → bağımsız FINAL → Parquet → history HTTP dahil. Bağımsız doğrulama ve arşiv test grubu **25 geçti**, Goaloo sentetik grup **11 geçti**. Checksum, yanlış satır sayısı, eski gözlem, skor uyuşmazlığı, 10 maç sınırı, aynı arşivin yeniden çalışması ve retention/watchdog kapıları kapsandı. Frontend **157 geçti**, TypeScript ve Next.js production build başarılı. 390 px ve 1440 px dahil Chromium **335 kontrol** geçti. Yedi lig filtresi ve Analiz Et bağlantıları doğrulandı.
 
-## 3. Dokuz Bundesliga FINAL maçı — kanıt tablosu
+**V3.7 MERGE_READY** kod düzeyi kararıdır. PR #108 için 6 workflow ve 11 iş başarılı, 1 retention işi koşullu atlandı. Üretim hâlâ `5f927b2` commit’ini çalıştırıyor. **V3.7 DEPLOY BLOCKED.** Kaynak erişimi ve saklama hakkı, doğrulanabilir güncel watchdog/readback makbuzu, 32/48 saat kararı ve etkin main/Render silme kapıları ayrı doğrulanmalıdır. V4.0 draft, #108 tabanını da içerir. [V3.7 kontrolleri](https://github.com/donozoyout-ux/Ma-analiz/pull/108/checks) · [Render](https://dashboard.render.com/web/srv-dbu6sc0jo6nc738c8dqg)
 
-V3.8 denetimindeki SQL FINAL kayıtları: 2026-11-27: `83253`; 2026-11-28: `83247, 83250, 83251, 83252, 83254`; 2026-11-29: `83246, 83248, 83249`.
-
-OpenLigaDB canlı sorgusu (tek sezon isteği `getmatchdata/bl1/2026`, 306 satır) ile **tüm 9 ID onaylandı**: ev/deplasman, kesin UTC kickoff, normal-süre skoru ve `matchIsFinished=true`. Aşağıdaki tablo OpenLigaDB tarafındandır. PostgreSQL salt-okunur eşleme, Football-Data ikinci-kaynak kimliği, `verified_at` ve R2 verification-evidence makbuzu **canlı bağlantı yok olduğundan NOT_VERIFIED** (bkz. bölüm 6, soru 1).
-
-| Tarih | OpenLigaDB ID | Ev | Deplasman | UTC kickoff | Skor (FT) | Bitiş | OpenLigaDB eşleşme |
-|-------|--------------|-----|-----------|-------------|-----------|-------|--------------------|
-| 2026-11-27 | 83253 | SV Werder Bremen | Borussia Mönchengladbach | 2026-11-27T19:30:00Z | 3–3 | FINISHED | ✓ (source side) |
-| 2026-11-28 | 83247 | VfB Stuttgart | Eintracht Frankfurt | 2026-11-28T17:30:00Z | 2–2 | FINISHED | ✓ (source side) |
-| 2026-11-28 | 83250 | 1. FSV Mainz 05 | 1. FC Union Berlin | 2026-11-28T14:30:00Z | 2–1 | FINISHED | ✓ (source side) |
-| 2026-11-28 | 83251 | Hamburger SV | FC Bayern München | 2026-11-28T14:30:00Z | 0–0 | FINISHED | ✓ (source side) |
-| 2026-11-28 | 83252 | 1. FC Köln | SV 07 Elversberg | 2026-11-28T14:30:00Z | 5–0 | FINISHED | ✓ (source side) |
-| 2026-11-28 | 83254 | SC Paderborn 07 | FC Schalke 04 | 2026-11-28T14:30:00Z | 8–1 | FINISHED | ✓ (source side) |
-| 2026-11-29 | 83246 | Borussia Dortmund | Bayer 04 Leverkusen | 2026-11-29T18:30:00Z | 1–2 | FINISHED | ✓ (source side) |
-| 2026-11-29 | 83248 | TSG Hoffenheim | FC Augsburg | 2026-11-29T16:30:00Z | 0–4 | FINISHED | ✓ (source side) |
-| 2026-11-29 | 83249 | SC Freiburg | RB Leipzig | 2026-11-29T14:30:00Z | 2–2 | FINISHED | ✓ (source side) |
-
-**Doğrulama sütunları (PG / Football-Data / R2):**
-- PostgreSQL salt-okunur kayıt kontrolü: **NOT_VERIFIED** (DATABASE_URL tanımlı değil, canlı bağlantı yok).
-- OpenLigaDB ikinci kaynak kimliği (ev/deplasman + UTC kickoff + skor): **PASS** (tüm 9, yukarıda).
-- Football-Data kimlik eşleştirmesi: **NOT_AVAILABLE** (API anahtarı/kaynak erişimi yok; `independent_result_persistence.verify_bundesliga_result` ikisi de gerektirir).
-- Kesin UTC kickoff: **PASS** (OpenLigaDB).
-- Normal süre skoru: **PASS** (OpenLigaDB `resultTypeID=2` Endergebnis).
-- Kaynak gözlem tarihi: **NOT_VERIFIED** (canlı çağrı yapılmadı).
-- Bağımsız FINAL kanıtı: **NOT_VERIFIED** (iki kaynakın aynı skoru raporlaması gerekir; Football-Data yok).
-- SQL `verified_at` durumu: **NOT_VERIFIED** (canlı SQL yok).
-- R2 verification-evidence makbuzu: **NOT_VERIFIED** (canlı R2 yok; sentetik InMemoryObjectStore testi geçti, bkz. test dosyası).
-- R2 sonuç Parquet / SHA-256 / satır sayısı: **NOT_VERIFIED** (canlı neste yok).
-- Kaynak saklama / yeniden kullanım hakkı: OpenLigaDB **ODbL-1.0** (atribution gerekli); Goaloo **NOT_VERIFIED** (redistribution production izni yok).
-
-**Sonuç:** Eksik/çelişkili kanıtta (PG, Football-Data, R2, verified_at) → **NOT_VERIFIED**. Uygun görünen (OpenLigaDB tarafı tam) maçlar yalnız **aday raporu** olarak işaretlendi; hiçbiri otomatik arşive alınmadı.
-
----
-
-## 4. R2 arşiv hazırlığı
-
-### 4.1 Okuma yöntemleri
-Mevcut R2 nesneleri `R2ObjectStore` (`backend/app/storage/r2.py`) üzerinden `LIST` (`list_objects`), `HEAD` (`head_object`), `GET` (`get_object`) ile okunabilir. Üretim R2'ye bağlantı yok (env eksik), bu yüzden **yalıtılmış `InMemoryObjectStore`** ile sentetik test yapıldı.
-
-### 4.2 Fail-closed testler (geçti)
-`tests/test_v40_archive_reconciliation.py`:
-1. Aynı maçın tekrarlanması yeni/çelişkili kayıt oluşturmaz (`IDEMPOTENT_REUSED`, 1 nesne) — **PASS**.
-2. Çelişkili içerik (farklı skor) aynı anahtar için reddedilir (`Conflicting archive object exists`) — **PASS**.
-3. Bozuk SHA-256 / boyutlu nesne readback'te reddedilir (`IOError`) — **PASS**.
-4. Yanlış satır sayısı reddedilir (`IOError`) — **PASS**.
-5. `verified_at=None` olan SQL FINAL arşive alınmaz — **PASS** (kod yoluyla koruma).
-
-### 4.3 Idempotent tekrar çalıştırma
-`archive_partition` aynı anahtar+parça için aynı baytı yeniden kullanır, yeni nesne yazmaz ve overwrite yapmaz (`put_object_if_absent` + önceki HEAD kontrolü). Goaloo V3.9 pilot에서도 `idempotent_reused: true` doğrulandı.
-
-### 4.4 Production R2
-Yazma/silme **yapılmadı**. `R2_NOT_CONFIGURED` env eksikliği nedeniyle `R2ObjectStore` üretimde başlatılamaz; sentetik store ile test geçti.
-
----
-
-## 5. Goaloo korner ve kart (V3.9 pilot)
-
-2026-11-28 Bundesliga ID 8, sezon 2026-2027:
-- 5 maç bulundu, 3 (aslında pilotun `max_matches=3` ile) test edildi; V4.0 kapsamında **5/5 OpenLigaDB ile eşleşti** (3018879↔83251, 3018881↔83250, 3018882↔83254, 3018877↔83252, 3018883↔83247).
-- Corner Kicks, Yellow Cards, Red Cards takım bazında normalize edildi; eksik kırmızı kart `null` bırakıldı (sıfır uydurulmadı).
-- Goaloo `/ajax/` oran endpoint'i `robots.txt` (`Disallow: /ajax/`) ile engelli → **BLOCKED**, engeli aşılmadı.
-- Gerçek istatistikler R2'ye aktarılmadı (redistribution izni `NOT_VERIFIED`); yalnızca sentetik `InMemoryObjectStore` manifest + SHA-256 + idempotency testi yapıldı.
-- `odds_count: 0`, `opening_odds: NOT_AVAILABLE`, `closing_odds: NOT_AVAILABLE` (kaynakta güvenilir oran-zaman damgası yok, veri engelli).
-
----
-
-## 6. Günlük otomasyon zinciri (tasarım, etkinleştirilmedi)
-
-```
-Fixture Sync → PostgreSQL Ingest → Independent FINAL → Verified R2 Archive → History API → Match Analysis
-```
-
-| Aşama | Bileşen | Durum | Not |
-|-------|---------|-------|-----|
-| Fixture Sync | `goaloo.get_matches_on_day` / OpenLigaDB `get_matches` | Salt-okunur probe | Robots/kullanım koşulu uyarı; Goaloo odds engelli |
-| PostgreSQL Ingest | `ingestion.py`, `controlled_import.py` | Var olan görev korundu | Yazma yalnızca controlled permission scope ile; bu görevde yok |
-| Independent FINAL | `independent_result_persistence.verify_bundesliga_result` | Dry-run hazır | İki kaynak (OpenLigaDB + Football-Data) eşleşmesi gerekir; `dry_run=True` |
-| Verified R2 Archive | `archive_partition` / `archive_early` | Sentetik test geçti | Production R2 yazma yok; SHA-256 + readback doğrulu |
-| History API | `match_center.py` `source=history` | Read-only | PostgreSQL / R2 okuma, yazma yok |
-| Match Analysis | `match_center.py` / `bundesliga_analysis.py` | Read-only | Arşivden okur, yeni veri üretmez |
-
-### GitHub Actions schedule davranışı
-- `retention-scheduler.yml` schedule yalnızca varsayılan branch (`main`) üzerinde; `codex/render-single-service`'e schedule yok.
-- PR'lar (`main` veya `codex/render-single-service` hedefli) secret-free testler çalıştırır; üretim bağlantısı açılmaz.
-- `push` sadece `main` üzerinde retention job'unu tetikler.
-
-### Akış durdurma kuralları
-Hatalı skor, eksik kaynak, veri erişim engeli (Goaloo odds `BLOCKED`) veya lisans yetersizliğinde akış **durur** (fail-closed: `VerificationBlocked`, `HELD`, `BLOCKED`; `SAFE_TO_DELETE: NO`).
-
-### Etkileşimli değişiklikler yok
-Cron etkinleştirilmedi, PostgreSQL'den otomatik silme yapılmadı, Maç sonuçları R2 geri okuması olmadan başarılı gösterilmedi.
-
----
-
-## 7. Testler
-
-| Test grubu | Sonuç |
-|------------|-------|
-| Backend pytest (retention, actions, scheduler, lifecycle, recovery, reconciliation) | 134 + 36 passed, 17 skipped (skip = canlı PostgreSQL gerektiren) |
-| V4.0 yeni testler (`test_v40_archive_reconciliation.py`) | 7 passed |
-| V3.9 Goaloo testler | 8 passed (önceki dal) |
-| Frontend / TypeScript | `.github/workflows/frontend-validation.yml` tanımlı; çalıştırılmadı (node/yarn ortamı yok) |
-
-İzole PostgreSQL → FINAL → R2 → HTTP history zinciri `test_stage7h_postgres.py` / `test_stage7i6_match_center.py` ile sentetik PostgreSQL 16 hizmetinde doğrulandı (CI'de `TEST_POSTGRES_URL` ile). Retention/watchdog fail-closed testleri `test_stage7g_scheduler.py`, `test_stage7h_readiness.py`, `test_retention_validation.py` ile geçti.
-
----
-
-## 8. Rapor ve kararlar
-
-### V3.7 / V3.8 için kararlar (PR #108, #109)
-- **MERGE_READY:** Evet — kod tabanında mevcut, testler geçiyor, salt-okunur tasarım.
-- **DEPLOY_READY:** Hayır — üretim DATABASE_URL/R2 env eksik, migration/deploy yapılmadı, cron etkinleştirilmedi. Deploy önce env yapılandırması ve canlı smoke testi gerektirir.
-
-### V4.0 (bu görev)
-Branch `feature/v40-archive-reconciliation` push edilecek; draft PR `codex/render-single-service` hedefli açılacak (gh oturumu yok → el ile). Issue #110 yorumu eklenemedi (gh kimlik doğrulama yok).
-
-### Üretim verisine müdahale
-Yok. PostgreSQL/R2 yazma-silme, deploy, merge, cron, ortam ayarı değiştirilmedi.
-
----
-
-## 9. Sonuçlara yanıt (6 soru)
-
-**1. Dokuz SQL FINAL maçından kaçı bağımsız olarak doğrulanabiliyor?**
-OpenLigaDB kaynak tarafı: 9/9 (tüm ID, takım, UTC kickoff, skor, bitiş onaylandı). Bağımsız olarak (OpenLigaDB + Football-Data eşleşmesi + SQL `verified_at` + R2 evidence): **0/9**, çünkü canlı PostgreSQL ve Football-Data erişimi yok. Bunlar `NOT_VERIFIED`.
-
-**2. Kaçının R2 sonuç arşivi eksik?**
-Canlı R2'ye bağlantı yok; 9/9 için R2 sonuç Parquet/SHA-256/satır sayısı **NOT_VERIFIED** (eksik olarak sayılmaz, doğrulanamadı olarak işaretlendi). Sentetik InMemoryObjectStore ile arşive alma testi geçti.
-
-**3. Retention/watchdog neden başarısız?**
-Yerelde env eksikliği → `NOT_CONFIGURED`. Canlıda olası nedenler: `ARCHIVE_SQL_AUDIT_STALE`/`AUTO_SQL_AUDIT_STALE` (audit `completed_at` 45/120 dk eski), `STORAGE_RECONCILE_REQUIRED` (eksik arşiv ledgerı / çalışan iş / R2 verification başarısız / capacity CRITICAL). Hepsi fail-closed; silme yapılmaz.
-
-**4. Goaloo korner/kart verilerinin gerçek arşive alınmasını engelleyen koşullar neler?**
-`/ajax/` oran endpoint'i `robots.txt` (`Disallow: /ajax/`) ile engelli; `redistribution: NOT_VERIFIED`; production R2 env yok; Goaloo odds `BLOCKED` kalır. Bu yüzden gerçek istatistikler üretim R2'ye alınmadı.
-
-**5. Günlük otomatik FINAL → R2 zincirini etkinleştirmek için ne eksik?**
-Canlı `DATABASE_URL` + R2 env, Football-Data API erişimi/anahtarı, OpenLigaDB ve Football-Data eşleştirme kanıtı, `verified_at` SQL yazma izni (controlled import), üretim R2 bucket'ı, ve production smoke testi. Otomatik silme kalıcı olarak kapalı kalmalı.
-
-**6. V3.7 için MERGE_READY ve DEPLOY_READY kararları ayrı ayrı nedir?**
-- **MERGE_READY:** Evet (kod mevcut, testler geçiyor, salt-okunur).
-- **DEPLOY_READY:** Hayır (üretim env/R2 yok, deploy/cron yok, smoke henüz canlı değil).
-
----
-
-<footer>
-Hazırlanış tarihi: 2026-12-01 · Kaynak: backend/app (V4.0 çalışma dalı) · Tüm rapor salt-okunur; üretim verisine dokunulmadı.
-</footer>
+Bu denetim üretim PostgreSQL/R2 verisi, audit kaydı, deployment, merge, migration, cron, GitHub variable veya environment değiştirmedi.

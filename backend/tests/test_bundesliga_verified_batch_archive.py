@@ -232,3 +232,48 @@ def test_reconciliation_requires_agreement_and_replays_without_new_objects(setup
     assert failed["independent_final"] == "VERIFIED_SAMPLE"
     assert failed["r2_archived"] == "NOT_OBSERVED"
     assert failed["blocked"] == "EVIDENCE_OR_ARCHIVE_UNAVAILABLE"
+
+def test_reconciliation_source_failure_is_cached_and_keeps_read_only_transaction(setup, monkeypatch):
+    from datetime import timedelta
+    from unittest.mock import Mock
+
+    from app.jobs.bundesliga_final_reconciliation import reconcile
+    from app.providers.football_data_org import FootballDataFailure
+
+    db, store, match, result = setup
+    result.verified_at = None
+    match.round = "1. Spieltag"
+    other = ActiveMatch(provider="openligadb", provider_match_id="83157",
+                        league_id=match.league_id, league_name=match.league_name, season=match.season,
+                        home_team="Other Home", away_team="Other Away", start_time=match.start_time,
+                        status="FINISHED", round=match.round,
+                        expires_at=NOW + timedelta(hours=1))
+    db.add(other)
+    db.flush()
+    db.add(MatchResult(match_id=other.id, provider="openligadb", status="FINAL",
+                       result_source="OpenLigaDB", home_score=1, away_score=0))
+    db.commit()
+    rollback = Mock(side_effect=AssertionError("Dry-run must preserve the caller transaction"))
+    monkeypatch.setattr(db, "rollback", rollback)
+    collector = Mock(side_effect=FootballDataFailure("FOOTBALL_DATA_TOKEN_NOT_CONFIGURED"))
+
+    report = reconcile(db, store, now=NOW, day=DAY, collector=collector)
+
+    assert report["status"] == "PARTIAL"
+    assert [row["reason"] for row in report["results"]] == ["FOOTBALL_DATA_TOKEN_NOT_CONFIGURED"] * 2
+    collector.assert_called_once()
+    rollback.assert_not_called()
+
+
+def test_reconciliation_rejects_more_than_ten_candidates_before_source_access():
+    from unittest.mock import Mock
+
+    from app.jobs.bundesliga_final_reconciliation import reconcile
+    from app.jobs.independent_result_persistence import VerificationBlocked
+
+    db = Mock()
+    db.execute.return_value.all.return_value = [None] * 11
+    collector = Mock()
+    with pytest.raises(VerificationBlocked, match="RECONCILIATION_SCOPE_OVERFLOW"):
+        reconcile(db, now=NOW, day=DAY, collector=collector)
+    collector.assert_not_called()
