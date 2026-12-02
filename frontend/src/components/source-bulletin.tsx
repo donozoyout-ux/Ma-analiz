@@ -5,6 +5,8 @@ import Link from "next/link";
 import { CalendarDays, Clock3, Grid2X2, List, RefreshCw, Search, ShieldCheck, Trophy } from "lucide-react";
 import { formatMatchTime, istanbulDay, statusLabel } from "@/lib/matches";
 import { R2DailyBulletin } from "./r2-daily-bulletin";
+import { archiveLeagues, archiveSeasons } from "@/lib/archive-scope";
+import { dailyAnalysisHref, validDay } from "@/lib/daily-analysis-link";
 
 type Fixture = {
  id:string; provider_match_id:string; league_id:string; league_name:string;
@@ -40,6 +42,18 @@ const matchDate=(match:Fixture)=>match.date??(match.start_time?istanbulDay(match
 const fixtureOnly=(match:Fixture)=>match.status==="FIXTURE_ONLY" || !match.start_time;
 const leagueTone=(id:string)=>LEAGUES.find(x=>x.id===id)?.tone??"other";
 const scoreText=(score:unknown)=>Array.isArray(score)&&score.length===2&&score.every(x=>Number.isSafeInteger(x)&&x>=0)?score[0]+" – "+score[1]:"—";
+// Only reviewed domestic archive scopes get an analysis link. Source kickoff and R2
+// date-only fixtures are distinct; no score, clock time or analysis is fabricated.
+export function bulletinAnalysisHref(match: Pick<Fixture,"league_id"|"date"|"start_time"|"home_team"|"away_team">): string | null {
+ const day=match.date??(match.start_time?istanbulDay(match.start_time):"");
+ if(!validDay(day)||!archiveLeagues.some(id=>id===match.league_id))return null;
+ const year=Number(day.slice(0,4));
+ const seasonStart=Number(day.slice(5,7))>=7?year:year-1;
+ const season=seasonStart+"-"+(seasonStart+1);
+ if(!archiveSeasons.some(id=>id===season))return null;
+ return dailyAnalysisHref({league:match.league_id,season,day,home:match.home_team,away:match.away_team});
+}
+
 
 export type SourceBulletinMode = "live" | "scheduled" | "finished";
 export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"home";statusMode?:SourceBulletinMode}) {
@@ -219,7 +233,9 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
        const finished=isFinished(match.status);
        const live=isLive(match.status);
        const kickoff=match.start_time&&Number.isFinite(Date.parse(match.start_time))?formatMatchTime(match.start_time):match.date+" · Kesin saat yok (R2)";
-       return <article className={"fixture-match-card fixture-tone-"+tone} key={match.id}>
+       const href=bulletinAnalysisHref(match);
+       return <article className={"fixture-match-card fixture-tone-"+tone+" relative"} key={match.id}>
+        {href&&<Link href={href} className="absolute inset-0 z-10 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400" aria-label={match.home_team+" – "+match.away_team+" maç analizini aç"} title="Maç analizini aç"/>}
         <div className="fixture-card-top">
          <span className="fixture-league-tag"><span className="fixture-league-dot" aria-hidden="true"/>{match.league_name}</span>
          <span className={"fixture-match-status"+(live?" is-live":finished?" is-finished":"")}>{live?<span className="fixture-status-pulse" aria-hidden="true"/>:null}{match.status==="FIXTURE_ONLY"?"Tarihli fikstür":statusLabel(match.status)}</span>
@@ -229,7 +245,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
          <div className="fixture-team-names"><strong>{match.home_team}</strong><span>VS</span><strong>{match.away_team}</strong></div>
          <div className="fixture-score" aria-label={finished||live?"Kaynak skoru":"Maç skoru henüz yok"}>{scoreText(match.score)}</div>
         </div>
-        <div className="fixture-card-footer"><span><ShieldCheck size={13} aria-hidden="true"/>{match.source==="R2_SOURCE_REPORTED"?"R2 kaynak arşivi":"OpenLigaDB"}</span><span>{finished?"Kaynak sonucu":fixtureOnly(match)?"Saat doğrulanmadı":"Oran verisi yok"}</span></div>
+        <div className="fixture-card-footer"><span><ShieldCheck size={13} aria-hidden="true"/>{match.source==="R2_SOURCE_REPORTED"?"R2 kaynak arşivi":"OpenLigaDB"}</span><span>{href?"Analiz için maça dokun":finished?"Kaynak sonucu":fixtureOnly(match)?"Saat doğrulanmadı":"Oran verisi yok"}</span></div>
        </article>;
       })}
      </div>:
@@ -237,7 +253,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
       <table className="records-table source-fixtures-table"><thead><tr><th>Tarih · TSİ</th><th>Turnuva</th><th>Karşılaşma</th><th>Durum</th><th>Skor</th></tr></thead>
        <tbody>{shown.map(match=><tr key={match.id}>
         <td data-label="Tarih · TSİ">{match.start_time?formatMatchTime(match.start_time):match.date+" · Saat yok"}</td><td data-label="Turnuva">{match.league_name}</td>
-        <td data-label="Karşılaşma">{match.home_team} – {match.away_team}</td>
+        <td data-label="Karşılaşma">{bulletinAnalysisHref(match)?<Link href={bulletinAnalysisHref(match)!} className="font-semibold underline underline-offset-2">{match.home_team} – {match.away_team} · Analiz Et</Link>:<>{match.home_team} – {match.away_team}</>}</td>
         <td data-label="Durum">{match.status==="FIXTURE_ONLY"?"Tarihli fikstür":statusLabel(match.status)}</td><td data-label="Skor">{scoreText(match.score)}</td>
        </tr>)}</tbody>
       </table>
