@@ -1,0 +1,30 @@
+name: Verified analysis read-cache contract
+on:
+  pull_request:
+    branches: [codex/render-single-service]
+    paths:
+      - "backend/app/analysis/verified_read_cache.py"
+      - "backend/app/api/r2_match_analysis.py"
+      - "backend/tests/test_verified_read_cache.py"
+      - ".github/workflows/verified-analysis-read-cache.yml"
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      AUTO_RETENTION_DELETE_ENABLED: "false"
+      OPERATIONAL_DELETE_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - run: python -m pytest -q tests/test_verified_read_cache.py tests/test_advanced_match_analysis.py
