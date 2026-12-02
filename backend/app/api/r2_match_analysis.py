@@ -4,8 +4,9 @@ from datetime import date, datetime
 from botocore.config import Config
 from fastapi import APIRouter, HTTPException, Query
 
+from app.api.analysis_technical import attach_team_metrics
 from app.analysis.r2_match_analysis import (
-    ISTANBUL, LEAGUES, available_seasons, compare, deduplicate, evaluate, read_snapshot, team_key,
+    ISTANBUL, LEAGUES, available_seasons, compare, cutoff_at, deduplicate, evaluate, read_snapshot, team_key,
 )
 from app.api.bundesliga_r2_archive import BUCKET
 from app.storage.r2 import R2ObjectStore
@@ -39,7 +40,7 @@ def teams(league: str, season: str):
 @router.get("/compare")
 def match_comparison(league: str, season: str, day: date,
                      home: str = Query(min_length=1, max_length=150),
-                     away: str = Query(min_length=1, max_length=150)):
+                     away: str = Query(min_length=1, max_length=150), include_technical: bool = False):
     now = datetime.now(ISTANBUL)
     if not team_key(home) or not team_key(away) or team_key(home) == team_key(away):
         raise HTTPException(422, detail="INVALID_COMPARISON_SCOPE")
@@ -50,7 +51,10 @@ def match_comparison(league: str, season: str, day: date,
     history, unavailable = history_for(league, season, rows)
     fixture = any(row["date"] == day.isoformat() and team_key(row["home_team"]) == team_key(home)
                   and team_key(row["away_team"]) == team_key(away) for row in rows)
-    return {**compare(history, names[team_key(home)], names[team_key(away)], day, as_of=now),
+    report = compare(history, names[team_key(home)], names[team_key(away)], day, as_of=now)
+    if include_technical:
+        attach_team_metrics(report.get("teams", report.get("profiles", [])), league, season, min(now, cutoff_at(day)))
+    return {**report,
             "fixture_in_archive": fixture, "unavailable_seasons": unavailable}
 
 

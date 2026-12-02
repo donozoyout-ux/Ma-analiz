@@ -6,6 +6,7 @@ import { dailyQuery, type DailyMatch } from "@/lib/daily-analysis-link";
 import Link from "next/link";
 import styles from "./r2-learning.module.css";
 import advanced from "./advanced-match-analysis.module.css";
+import { AnalysisNotice, TeamAnalysisCard, WindowCard, formWindows, type Technical } from "./team-analysis-card";
 
 const leagues = ["Bundesliga", "Premier League", "La Liga", "Ligue 1", "Serie A", "Belçika Pro League", "Süper Lig"];
 const tabs = ["Genel Analiz", "Takım Formu", "Gol İstatistikleri", "Ev / Deplasman", "Takım Karşılaştırması"] as const;
@@ -26,12 +27,12 @@ const percent = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFracti
 const formLabels: Record<string, string> = { W: "G", D: "B", L: "M" };
 
 type Sample = { matches: number; first_date: string | null; last_date: string | null;
-  latest_observation: string | null; source_urls: string[] };
+  latest_observation?: string | null; source_urls?: string[] };
 type Form = Sample & { wins?: number; draws?: number; losses?: number; points_per_match?: number;
   goals_for?: number; goals_against?: number; total_goals_per_match?: number; goal_difference?: number;
   clean_sheet_rate?: number; scoreless_rate?: number; form?: string[] };
 type Rate = { hits: number; matches: number; rate: number | null };
-type Team = { team: string; form: Form; windows: Record<string, Form>; home: Form; away: Form;
+type Team = { team: string; technical?: Technical; form: Form; windows: Record<string, Form>; home: Form; away: Form;
   coverage: { unscored: number; unproven: number; requested: number; used: number };
   goal_trends: Sample & { total_goals: Record<string, { over: Rate; under: Rate }>;
     both_teams_score: { yes: Rate; no: Rate }; team_goals_over: Record<string, Rate>;
@@ -78,7 +79,7 @@ function Goals({ team }: { team: Team }) {
   const trend = team.goal_trends;
   return <article className={styles.card}>
     <h3>{team.team}</h3><p className={styles.muted}>{evidence(trend)}</p>
-    <ul className={advanced.rates}>
+    {trend.matches < team.coverage.requested ? <p className={styles.insufficient}>Yetersiz veri · {trend.matches} doğrulanmış maç bulundu.</p> : <ul className={advanced.rates}>
       {Object.entries(trend.total_goals).flatMap(([threshold, item]) => [
         <RateLine key={`${threshold}+`} label={`${threshold} Üst`} item={item.over} />,
         <RateLine key={`${threshold}-`} label={`${threshold} Alt`} item={item.under} />,
@@ -87,7 +88,7 @@ function Goals({ team }: { team: Team }) {
       <RateLine label="Karşılıklı gol yok" item={trend.both_teams_score.no} />
       {Object.entries(trend.team_goals_over).map(([threshold, item]) =>
         <RateLine key={threshold} label={`Takım ${threshold} Üst`} item={item} />)}
-    </ul>
+    </ul>}
     {trend.half_time.status === "AVAILABLE"
       ? <p>İlk yarı · {trend.half_time.wins} G · {trend.half_time.draws} B · {trend.half_time.losses} M · {evidence(trend.half_time)}</p>
       : <p>Doğrulanmış devre skoru bulunamadı.</p>}
@@ -96,7 +97,7 @@ function Goals({ team }: { team: Team }) {
 
 function Evidence({ team, venue }: { team: Team; venue: Form }) {
   const samples = [team.form, team.windows["5"], venue];
-  const sources = [...new Set(samples.flatMap(sample => sample.source_urls))];
+  const sources = [...new Set(samples.flatMap(sample => sample.source_urls ?? []))];
   return <article className={styles.card}>
     <h3>{team.team}</h3>
     <p>{evidence(team.form)} · {team.coverage.requested} maç istendi</p>
@@ -159,7 +160,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
   const teams = names?.scope === scope ? names.teams : [];
   const ready = teams.includes(home) && teams.includes(away) && home !== away &&
     (mode !== "historical" || Boolean(before));
-  const query = new URLSearchParams({ league, season, home_team: home, away_team: away, mode, last });
+  const query = new URLSearchParams({ league, season, home_team: home, away_team: away, mode, last, include_technical: "true" });
   if (mode === "historical") query.set("before", before);
   const current = query.toString();
   const active = submitted.query === current && ready;
@@ -169,7 +170,9 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
   useEffect(() => {
     if (!daily || !dailyEnabled || blocked) return;
     const controller = new AbortController();
-    read<Report>("v3/daily-match", dailyQuery(daily), controller.signal)
+    const query = dailyQuery(daily);
+    query.set("include_technical", "true");
+    read<Report>("v3/daily-match", query, controller.signal)
       .then(report => {
         if (controller.signal.aborted) return;
         setHome(report.teams[0].team);
@@ -214,8 +217,9 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       <h1 id="analysis-v2-heading">Gelişmiş maç analizi</h1>
       <p>Doğrulanmış R2 skorlarıyla takım formu, gol eğilimleri ve maç karşılaştırması.</p>
     </header>
+    <AnalysisNotice />
     {daily && dailyEnabled && <p>{daily.day} · Kesin başlama saati arşivde yok.
-      {report && <Link className="ml-2 font-semibold text-red-700 underline"
+      {report && <Link className="ml-2 text-link"
         href={`/predictions?${dailyQuery(daily)}`}>Model olasılıklarını incele</Link>}
     </p>}
     <form onSubmit={submit} onChange={() => setDailyEnabled(false)}>
@@ -255,13 +259,14 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       <p className={styles.muted}>Kesim {report.cutoff} · {report.mode === "historical" ? "Tarihsel maç öncesi" : "Güncel betimleyici"}</p>
       {report.status !== "AVAILABLE" && <p role="status">{messages[report.status]}</p>}
       {tab === 0 && <>
+        <div className={styles.comparison}>{report.teams.map(team => <TeamAnalysisCard key={team.team} team={team} />)}</div>
         <Assessment report={report} />
         <div className={styles.comparison}>{report.teams.map((team, index) =>
           <Evidence key={team.team} team={team} venue={index === 0 ? team.home : team.away} />)}</div>
       </>}
       {tab === 1 && <div className={styles.comparison}>{report.teams.map(team =>
         <section className={styles.stack} key={team.team}><h2>{team.team}</h2>
-          {[5, 10, 20].map(size => <FormCard key={size} title={`Son ${size} maç`} sample={team.windows[size]} />)}</section>)}</div>}
+          {formWindows.map(size => <WindowCard key={size} size={size} sample={team.windows[size]} />)}</section>)}</div>}
       {tab === 2 && <>
         <p>Geçmiş gerçekleşme oranları · normal süre skorları</p>
         <div className={styles.comparison}>{report.teams.map(team => <Goals key={team.team} team={team} />)}</div>
@@ -277,7 +282,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       {tab === 4 && <>
         <Assessment report={report} />
         <div className={styles.comparison}>{report.teams.map(team =>
-          <FormCard key={team.team} title={team.team} sample={team.form} />)}</div>
+          <section key={team.team}><h3>{team.team}</h3><WindowCard size={team.coverage.requested} sample={team.form} /></section>)}</div>
       </>}
     </>}
   </section>;

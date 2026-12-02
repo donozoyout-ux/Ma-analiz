@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.analysis import advanced_match_analysis as descriptive
 from app.analysis import daily_prediction as model
+from app.api.analysis_technical import attach_team_metrics
 from app.analysis.r2_match_analysis import ISTANBUL, LEAGUES, cutoff_at, team_key
 from app.api.r2_match_analysis import load
 from app.jobs.european_league_r2 import SEASONS, source_block
@@ -65,12 +66,14 @@ def context(league, season, match, cutoff, *, history=()):
 
 
 @router.get("/daily-match")
-def daily_match(selected: MatchScope):
+def daily_match(selected: MatchScope, include_technical: bool = False):
     league, season, rows, match = selected
     now = datetime.now(ISTANBUL)
     history = [row for row in rows if row["date"] < match["date"] and row["id"] != match["id"]]
     used = model.known_before(history, match, now, require_evidence=False)
     report = descriptive.compare(history, match["home_team"], match["away_team"], now, False, 10)
+    if include_technical:
+        attach_team_metrics(report["teams"], league, season, min(now, cutoff_at(date.fromisoformat(match["date"]))))
     return {**context(league, season, match, now, history=used), **report,
             "cutoff": now.isoformat(), "mode": "current", "sample_size": len(used),
             "limitations": ["DESCRIPTIVE_CURRENT_SNAPSHOT", "KICKOFF_UNKNOWN", "SELECTED_SEASON_ONLY"]}

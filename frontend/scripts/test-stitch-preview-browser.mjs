@@ -328,6 +328,11 @@ try {
    await wait(`${section}.textContent.includes(${JSON.stringify(content)})`);
    await check('v2_section_'+index+'_'+width,`${section}.querySelectorAll('nav button')[${index}].getAttribute('aria-pressed')==='true'`);
   }
+  await evaluate(`${section}.querySelectorAll('nav button')[1].click()`);
+  await wait(`${section}.querySelector('[data-form-window="5"]')?.dataset.complete==='true'`);
+  await check('v2_incomplete_windows_hide_statistics_'+width,
+   `[10,20].every(size=>Array.from(${section}.querySelectorAll('[data-form-window="'+size+'"]')).every(card=>card.dataset.complete==='false' && !card.querySelector('dl') && card.textContent.includes('yalnızca 5')))`);
+  await shot('analysis-advanced-'+width+'.png',true);
   path.searchParams.set('day','2025-05-01');
   await call('Page.navigate',{url:path.href});
   await wait(`!!${submit} && !${submit}.disabled && !!${section}.querySelector('input[type=date]')`);
@@ -346,7 +351,26 @@ try {
   await wait("!!document.querySelector('#prediction-v3-title') && document.querySelector('main').textContent.includes('Maç öncesi zaman kanıtı yetersiz')");
   await check('v3_prediction_no_overflow_'+width,"document.documentElement.scrollWidth<=innerWidth");
   await check('v3_no_false_history_'+width,"document.querySelector('main').textContent.includes('Doğrulanmış V3 maç öncesi yayın kaydı bulunmuyor')");
+  await call('Page.navigate',{url:new URL('/matches/'+uid+'?source=history',base).href});
+  await wait("document.querySelector('#match-team-analysis-heading') && document.querySelectorAll('[data-team-analysis]').length===2");
+  const fourWindows="Array.from(document.querySelectorAll('[data-form-window]'))";
+  await check('match_analysis_four_matches_'+width,`${fourWindows}.length===6 && ${fourWindows}.every(card=>card.dataset.complete==='false' && !card.querySelector('dl') && card.textContent.includes('Kullanılan örnek: 4') && card.textContent.includes('2026-08-22 – 2026-09-19'))`);
+  await check('match_analysis_real_zero_and_missing_cards_'+width,"document.querySelector('[data-team-analysis]').textContent.includes('0 · 2 maç') && document.querySelector('[data-team-analysis]').textContent.includes('Kırmızı kart ortalamasıVeri yok') && Array.from(document.querySelectorAll('[data-team-analysis]'))[1].textContent.includes('Henüz kart verisi yok')");
+  await check('match_analysis_dark_no_overflow_'+width,"getComputedStyle(document.querySelector('[data-team-analysis]')).backgroundColor==='rgb(24, 28, 33)' && document.documentElement.scrollWidth<=innerWidth");
+  await shot('analysis-match-detail-'+width+'.png',true);
+
+  const comparePath=new URL('/analysis',base);
+  comparePath.searchParams.set('home','SENTETİK Ev Takımı');
+  comparePath.searchParams.set('away','SENTETİK Konuk Takımı');
+  await call('Page.navigate',{url:comparePath.href});
+  const compareForm="document.querySelector('[aria-label=\"R2 maç analizi\"] button[type=submit]')";
+  await wait(`!!${compareForm} && !${compareForm}.disabled`);
+  await evaluate(`${compareForm}.click()`);
+  await wait("document.querySelectorAll('[data-team-analysis]').length===2");
+  await check('r2_analysis_four_matches_'+width,`${fourWindows}.length===6 && ${fourWindows}.every(card=>card.dataset.complete==='false' && !card.querySelector('dl')) && document.documentElement.scrollWidth<=innerWidth`);
+  await shot('analysis-comparison-'+width+'.png',true);
+
  }
  assert.equal(errors.length,0,errors.join(','));
- console.log(`STITCH_BROWSER_PASS ${checks.length} checks; 36 screenshots (12 preview + 12 live + 3 match center + 9 Phase 3 responsive)`);
+ console.log(`STITCH_BROWSER_PASS ${checks.length} checks; 42 screenshots including six analysis screens`);
 } finally { if(socket) socket.close(); child.kill(); await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{}); }

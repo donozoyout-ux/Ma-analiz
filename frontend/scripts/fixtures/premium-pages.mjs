@@ -51,6 +51,17 @@ export function fixture(url, mode) {
    {id:'synthetic-la-liga-fixture',league_id:'es.1',league_name:'La Liga',home_team:'SENTETİK Madrid',
     away_team:'SENTETİK Sevilla',date:day,kickoff_time:null,score:null,status:'FIXTURE_ONLY'}]}};
  }
+ if(path==='/api/v1/analysis/r2/compare'){
+  const coverage=[match.home_team,match.away_team].map(team=>({team,sample:4,unscored:1,not_available_at_cutoff:0}));
+  const window={matches:4,first_date:'2026-08-22',last_date:'2026-09-19',
+   status:'INSUFFICIENT_DATA',form:['W','L','D','W'],goals_for:3,goals_against:1};
+  const profiles=coverage.map((team,index)=>({...team,windows:{5:window,10:window,20:window},
+   home:{matches:2,points_per_match:2},away:{matches:2,points_per_match:1},
+   technical:index===0?{status:'AVAILABLE',metrics:{corners_for:{average:6,matches:2},corners_against:{average:0,matches:2},
+    yellow_cards:{average:1,matches:1}}}:{status:'NOT_AVAILABLE'}}));
+  return {body:{status:'INSUFFICIENT_DATA',cutoff:clock,reference_cutoff:clock,coverage,profiles,
+   rule_version:'form-points-v1',minimum_matches:5,unavailable_seasons:[],fixture_in_archive:true}};
+ }
  if(path==='/api/v1/analysis/v2/match-comparison'||path==='/api/v1/analysis/v3/daily-match'){
   const historical=url.searchParams.get('mode')==='historical';
   const sample={matches:5,first_date:'2025-04-01',last_date:'2025-05-01',latest_observation:clock,

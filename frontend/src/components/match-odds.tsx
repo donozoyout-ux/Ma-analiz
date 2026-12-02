@@ -28,7 +28,7 @@ function EvidenceTile({ title, evidence }: { title: string; evidence: Evidence }
   return <div className="evidence-tile"><span>{title}</span><strong>{percent(evidence.score)}</strong><small>{evidence.sample_size} maçlık örnek</small></div>;
 }
 
-export function MatchOdds({ matchId }: { matchId: string }) {
+export function MatchOdds({ matchId, showStatistics = true }: { matchId: string; showStatistics?: boolean }) {
   const [match, setMatch] = useState<MatchDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statistics, setStatistics] = useState<Statistics | null>(null);
@@ -47,10 +47,10 @@ export function MatchOdds({ matchId }: { matchId: string }) {
       })
       .then(setMatch)
       .catch((reason: unknown) => { if (reason instanceof Error && reason.name !== "AbortError") setError(reason.message); });
-    fetch(`/api/v1/analysis/${matchId}/statistics`, { signal: controller.signal }).then((response) => response.ok ? response.json() : null).then(setStatistics).catch(() => setStatistics(null));
+    if (showStatistics) fetch(`/api/v1/analysis/${matchId}/statistics`, { signal: controller.signal }).then((response) => response.ok ? response.json() : null).then(setStatistics).catch(() => setStatistics(null));
     fetch(`/api/v1/analysis/${matchId}`, { signal: controller.signal }).then((response) => response.ok ? response.json() : null).then(setAnalysis).catch(() => setAnalysis(null));
     return () => controller.abort();
-  }, [matchId]);
+  }, [matchId, showStatistics]);
 
   if (error) return <div className="card empty">{apiErrorMessage(error)}</div>;
   if (!match) return <div className="card empty" aria-live="polite">Maç ve oran kayıtları yükleniyor…</div>;
@@ -78,7 +78,7 @@ export function MatchOdds({ matchId }: { matchId: string }) {
       <div className="records-scroll" tabIndex={0} role="region" aria-label="Maç ve oran tablosu"><table className="records-table"><thead><tr>{["Sağlayıcı", "Pazar", "Seçim", "Çizgi", "Fiyat", "Kayıt zamanı"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{match.live_odds.map((row, index) => <tr key={`${row.bookmaker}-${row.market}-${row.selection}-${index}`}><td>{row.bookmaker}</td><td>{marketLabel(row.market)}</td><td>{marketLabel(row.selection)}</td><td>{row.line ?? "—"}</td><td>{Number(row.price).toLocaleString("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 3 })}</td><td>{formatDate(row.captured_at)}</td></tr>)}</tbody></table></div>
     </section>}
 
-    <section className="card">
+    {showStatistics && <section className="card">
       <div className="section-head"><div><div className="section-kicker">DOĞRULANMIŞ GEÇMİŞ</div><div className="section-title">Takım istatistikleri</div></div><span className="badge">{statistics ? label(statistics.status) : "VERİ BEKLENİYOR"}</span></div>
       {!statistics ? <div className="empty">İstatistik için PostgreSQL veya R2 tarihsel verisi bekleniyor.</div> : <>
         <div className="form-columns">
@@ -87,7 +87,7 @@ export function MatchOdds({ matchId }: { matchId: string }) {
         </div>
         <div className="h2h-note">İkili rekabet · {statistics.h2h.sample_size} doğrulanmış maç <span>{displayStatus(statistics.h2h.evidence)}</span></div>
       </>}
-    </section>
+    </section>}
 
     <section className="card analysis-summary">
       <div className="section-head"><div><div className="section-kicker">GROQ + İSTATİSTİKSEL KANIT</div><div className="section-title">Analiz kararı</div></div><span className={`badge ${analysis?.final.signal === "SIGNAL" ? "ok" : ""}`}>{analysis ? displayStatus(analysis.final.signal) : "BEKLENİYOR"}</span></div>

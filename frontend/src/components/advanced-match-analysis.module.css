@@ -1,15 +1,15 @@
-.tabs { display: flex; flex-wrap: wrap; gap: 8px; border-block: 1px solid #e3e5e8; padding-block: 8px; }
-.tabs button { margin: 0; background: #fff; color: #182640; border-color: #bdc7d4; }
-.tabs button[aria-pressed="true"] { background: #182640; color: #fff; border-color: #182640; }
+.tabs { display: flex; flex-wrap: wrap; gap: 8px; border-block: 1px solid var(--navy-border); padding-block: 8px; }
+.tabs button { margin: 0; background: var(--navy-panel); color: var(--navy-text-primary); border-color: #46534b; }
+.tabs button[aria-pressed="true"] { background: var(--navy-accent-cyan); color: var(--navy-bg-primary); border-color: var(--navy-accent-cyan); }
 .form { display: flex; flex-wrap: wrap; gap: 5px; padding: 0; list-style: none; }
-.form li { display: grid; place-items: center; min-width: 27px; min-height: 27px; border-radius: 5px; background: #edf1f7; color: #182640; font-weight: 700; }
-.form li[data-result="L"] { background: #fae8eb; color: #a30e23; }
-.form li[data-result="W"] { background: #182640; color: #fff; }
+.form li { display: grid; place-items: center; min-width: 27px; min-height: 27px; border-radius: 5px; background: var(--navy-card); color: var(--navy-text-primary); font-weight: 700; }
+.form li[data-result="L"] { background: var(--navy-card); color: var(--navy-danger); }
+.form li[data-result="W"] { background: var(--navy-card); color: var(--navy-accent-cyan); }
 .facts { display: grid; gap: 8px; margin: 0; }
 .facts > div, .rates li { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .facts dd { margin: 0; font-weight: 650; }
 .facts small { display: block; font-weight: 400; }
 .rates { padding: 0; list-style: none; }
-.rates li { padding-block: 6px; border-bottom: 1px solid #e3e5e8; }
+.rates li { padding-block: 6px; border-bottom: 1px solid var(--navy-border); }
 .meter { display: grid; gap: 6px; margin-block: 10px; }
-.meter meter { width: 100%; accent-color: #b8122b; }
+.meter meter { width: 100%; accent-color: var(--navy-accent-cyan); }
