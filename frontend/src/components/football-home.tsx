@@ -56,8 +56,8 @@ export function FootballHome() {
  const dateLabel=today ? new Date(today+"T12:00:00+03:00").toLocaleDateString("tr-TR",{day:"numeric",month:"short",year:"numeric"}) : "Türkiye saati";
  const refresh=()=>{matches.refresh();predictions.refresh();};
  const tabs: {id:HomeTab;label:string}[]=[
-  {id:"fixtures",label:"Yaklaşan Bülten"},
   {id:"predictions",label:"Öne Çıkan AI Tahminleri"},
+  {id:"fixtures",label:"Yaklaşan Bülten"},
   {id:"results",label:"Sonuçlananlar"},
  ];
  return <div className="premium-dashboard stitch-home" data-testid="stitch-home">
