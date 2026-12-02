@@ -5,6 +5,8 @@ from botocore.config import Config
 from fastapi import APIRouter, HTTPException, Query
 
 from app.api.analysis_technical import attach_team_metrics
+from app.analysis.verified_read_cache import VerifiedReadCache
+from app.core.config import get_settings
 from app.analysis.r2_match_analysis import (
     ISTANBUL, LEAGUES, available_seasons, compare, cutoff_at, deduplicate, evaluate, read_snapshot, team_key,
 )
@@ -12,6 +14,8 @@ from app.api.bundesliga_r2_archive import BUCKET
 from app.storage.r2 import R2ObjectStore
 
 router = APIRouter(prefix="/analysis/r2", tags=["R2 match analysis"])
+# Production-only 30-second cache. No errors or unverified archive reads cached.
+_VERIFIED_SEASONS = VerifiedReadCache(ttl_seconds=30, max_entries=12)
 
 
 def load(league: str, season: str):
@@ -22,7 +26,9 @@ def load(league: str, season: str):
         try:
             if store.bucket != BUCKET:
                 raise ValueError("ARCHIVE_BUCKET_MISMATCH")
-            return read_snapshot(store, league, season)
+            return (_VERIFIED_SEASONS.get((store.bucket, league, season), lambda: read_snapshot(store, league, season))
+                    if get_settings().app_env.strip().lower() == "production"
+                    else read_snapshot(store, league, season))
         finally:
             store.client.close()
     except Exception as exc:
