@@ -141,3 +141,9 @@
 @media(prefers-reduced-motion:reduce) {
  .shell.stitch-live.navy-premium .navy-phase3-page :is(.stitch-prediction-card,.section-tab) {transition:none;transform:none}
 }
+
+.shell.stitch-live.navy-premium .navy-p3-analysis [aria-label="R2 günlük lig seçimi"] button[aria-pressed="true"] {
+  color: var(--navy-accent-cyan);
+  background: var(--navy-card);
+  border-color: var(--navy-accent-cyan);
+}

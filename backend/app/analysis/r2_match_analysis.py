@@ -73,12 +73,28 @@ def stats(scores):
     }
 
 
+FORM_WINDOWS = (5, 10, 20)
+
+
+def form_window(rows, required, calculate):
+    """Expose coverage for incomplete windows and metrics for complete windows."""
+    window = rows[:required]
+    return {
+        **(calculate(window) if len(window) == required else {}),
+        "matches": len(window), "required_matches": required,
+        "status": "AVAILABLE" if len(window) == required else "INSUFFICIENT_DATA",
+        "first_date": window[-1]["date"] if window else None,
+        "last_date": window[0]["date"] if window else None,
+    }
+
+
 def team_profile(rows, team, cutoff):
     played = team_games(rows, team)
     valid = [row for row in played if row["regulation"] is not None]
     eligible = [row for row in valid if row["observed_at"] is not None and row["observed_at"] < cutoff]
+    recent = sorted(eligible, key=lambda row: (row["date"], row["id"]), reverse=True)
     home, away, overall = [], [], []
-    for row in reversed(eligible):
+    for row in recent:
         is_home = team_key(row["home_team"]) == team_key(team)
         score = row["regulation"] if is_home else row["regulation"][::-1]
         overall.append(score)
@@ -87,6 +103,8 @@ def team_profile(rows, team, cutoff):
         "team": team, "sample": len(eligible), "unscored": len(played) - len(valid),
         "not_available_at_cutoff": len(valid) - len(eligible),
         "last5": stats(overall[:5]), "last10": stats(overall[:10]),
+        "windows": {str(size): form_window(recent, size, lambda window: stats(overall[:len(window)]))
+                    for size in FORM_WINDOWS},
         "home": stats(home), "away": stats(away),
     }
 
@@ -110,7 +128,7 @@ def compare(rows, home, away, day, *, reference_before=None, as_of=None):
                      for p in profiles],
     }
     if any(p["sample"] < MIN_MATCHES for p in profiles):
-        return {**response, "status": "INSUFFICIENT_DATA",
+        return {**response, "status": "INSUFFICIENT_DATA", "profiles": profiles,
                 "reason": ("AVAILABILITY_UNPROVEN" if any(
                     p["sample"] < MIN_MATCHES <= p["sample"] + p["not_available_at_cutoff"]
                     for p in profiles) else "MINIMUM_MATCHES_NOT_MET")}

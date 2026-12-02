@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import styles from "./r2-learning.module.css";
+import { AnalysisNotice, TeamAnalysisCard, type TeamProfile } from "./team-analysis-card";
 
 const leagues = [
   ["de.bl1", "Bundesliga"], ["en.pl", "Premier League"], ["es.1", "La Liga"], ["tr.1", "Süper Lig"],
@@ -13,26 +14,20 @@ const trTime = new Intl.DateTimeFormat("tr-TR", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Istanbul",
 });
 const number = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 2 });
-const percent = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 1 });
 const labels: Record<string, string> = {
   HOME_EDGE: "Ev sahibi formda önde", AWAY_EDGE: "Deplasman takımı formda önde",
   NO_EDGE: "Belirgin form farkı yok", HOME_WIN: "Ev sahibi kazandı",
   AWAY_WIN: "Deplasman takımı kazandı", DRAW: "Beraberlik",
   ALIGNED: "Uyumlu", DIVERGED: "Sonuçla ayrıştı", ABSTAINED: "Yön sinyali yok",
 };
-const formLabels: Record<string, string> = { W: "G", D: "B", L: "M" };
 
-type Stats = {
-  matches: number; wins?: number; draws?: number; goals_for?: number; goals_against?: number;
-  win_rate?: number; draw_rate?: number; clean_sheets?: number; points_per_match?: number; form?: string[];
-};
 type Coverage = { team: string; sample: number; unscored: number; not_available_at_cutoff: number };
-type Profile = Coverage & { last5: Stats; last10: Stats; home: Stats; away: Stats };
+type Profile = Coverage & TeamProfile;
 type Fixture = { id: string; date: string; home_team: string; away_team: string };
 type Comparison = {
   status: string; reason?: string; cutoff: string; reference_cutoff: string; coverage: Coverage[];
   rule_version: string; evidence_timestamps: string[]; minimum_matches: number;
-  teams?: Profile[]; expected?: string; points_gap?: number; edge_threshold?: number;
+  teams?: Profile[]; profiles?: Profile[]; expected?: string; points_gap?: number; edge_threshold?: number;
   unavailable_seasons: string[];
   fixture_in_archive: boolean;
 };
@@ -74,40 +69,8 @@ function CoverageList({ rows }: { rows: Coverage[] }) {
   </li>)}</ul>;
 }
 
-function ProfileCard({ team }: { team: Profile }) {
-  const samples = [["Son 5", team.last5], ["Son 10", team.last10], ["İç saha", team.home], ["Deplasman", team.away]] as const;
-  const show = (value: number | undefined, format = number) => value === undefined ? "—" : format.format(value);
-  const attack = team.last5.goals_for ?? 0;
-  const defense = team.last5.goals_against ?? 0;
-  return <article className={styles.card}>
-    <h3>{team.team}</h3>
-    <p className={styles.form}><strong>Son 5</strong> {team.last5.form?.map(item => formLabels[item]).join(" · ")} <small>Yeniden eskiye</small></p>
-    <p className={styles.form}><strong>Son 10</strong> {team.last10.form?.map(item => formLabels[item]).join(" · ")}</p>
-    <div className={styles.tableScroll} tabIndex={0} role="region" aria-label={`${team.team} performans tablosu`}>
-      <table><thead><tr><th scope="col">Ölçüm</th>{samples.map(([label]) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
-        <tbody>
-          <tr><th scope="row">Maç</th>{samples.map(([label, s]) => <td key={label}>{s.matches}</td>)}</tr>
-          <tr><th scope="row">Atılan / yenen gol ort.</th>{samples.map(([label, s]) =>
-            <td key={label}>{show(s.goals_for)} / {show(s.goals_against)}</td>)}</tr>
-          <tr><th scope="row">Galibiyet / beraberlik oranı</th>{samples.map(([label, s]) =>
-            <td key={label}>{show(s.win_rate, percent)} / {show(s.draw_rate, percent)}</td>)}</tr>
-          <tr><th scope="row">Gol yemeden</th>{samples.map(([label, s]) => <td key={label}>{show(s.clean_sheets)}</td>)}</tr>
-          <tr><th scope="row">Puan / maç</th>{samples.map(([label, s]) => <td key={label}>{show(s.points_per_match)}</td>)}</tr>
-        </tbody>
-      </table>
-    </div>
-    <p>{attack > defense ? "Son beş maçta pozitif gol dengesi güçlü yön." :
-      attack < defense ? "Son beş maçta yenen gol ortalaması daha yüksek. Savunma dengesi zayıf." :
-      "Son beş maçta atılan ve yenen gol ortalamaları eşit."}
-      {team.last10.matches < 10 && " Son 10 için örneklem eksik."}
-    </p>
-    <p className={styles.muted}>{team.home.points_per_match !== undefined && team.away.points_per_match !== undefined
-      ? `İç saha ve deplasman farkı maç başına ${number.format(Math.abs(team.home.points_per_match - team.away.points_per_match))} puan. ${team.home.points_per_match > team.away.points_per_match ? "İç saha daha yüksek." : team.home.points_per_match < team.away.points_per_match ? "Deplasman daha yüksek." : "Puan ortalamaları eşit."}`
-      : "Saha farkı için iki tarafta da skor örneklemi gerekiyor."}</p>
-  </article>;
-}
-
 function ComparisonResult({ report }: { report: Comparison }) {
+  const profiles = report.teams ?? report.profiles;
   return <div className={styles.stack} aria-live="polite">
     <section className={styles.card}>
       <h2>{report.expected ? labels[report.expected] : "Veri yetersiz"}</h2>
@@ -119,7 +82,7 @@ function ComparisonResult({ report }: { report: Comparison }) {
       {report.unavailable_seasons.length > 0 && <p>Okunamayan sezonlar {report.unavailable_seasons.join(", ")}.</p>}
       <p className={styles.muted}>OpenFootball · SHA-256 doğrulamalı R2 · Kaynak bildirimi · {report.rule_version}</p>
     </section>
-    {report.teams && <div className={styles.comparison}>{report.teams.map(team => <ProfileCard key={team.team} team={team} />)}</div>}
+    {profiles && <div className={styles.comparison}>{profiles.map(team => <TeamAnalysisCard key={team.team} team={team} />)}</div>}
   </div>;
 }
 
@@ -234,7 +197,7 @@ export function R2Learning({ lessons = false, initial }: { lessons?: boolean;
     event.preventDefault();
     reset();
     setPending(true);
-    setRequest(lessons ? { league, season } : { league, season, home, away, day });
+    setRequest(lessons ? { league, season } : { league, season, home, away, day, include_technical: "true" });
   }
 
   const fixture = fixtures.find(item => item.home_team === home && item.away_team === away && item.date === day);
@@ -246,6 +209,7 @@ export function R2Learning({ lessons = false, initial }: { lessons?: boolean;
         ? "Kural tabanlı geçmiş değerlendirme. Makine öğrenimi eğitimi yapılmaz."
         : "İki takımı aynı tarih sınırında form, gol dengesi ve saha performansıyla karşılaştırın."}</p>
     </header>
+    {!lessons && <AnalysisNotice />}
     <form className={styles.card} onSubmit={submit}>
       <div className={styles.controls}>
         <label>Lig<select value={league} onChange={event => changeScope(event.target.value,

@@ -185,3 +185,46 @@ def test_historical_part_limits_reject_before_any_download():
         def head_object(self,*a):pytest.fail("oversized ledger accepted")
     with pytest.raises(IOError,match="PART_LIMIT"):
         HistoricalRepository(Forbidden()).read_verified_part("part",checksum="a"*64,size=1_048_577)
+
+def test_permitted_team_metrics_use_latest_revision_and_do_not_impute_red_cards(session):
+    from app.api.analysis_technical import team_metrics
+    from app.models import ActiveStatistic
+
+    match, result = fixture(session)
+    provider = match.provider
+    licence = "Test statistics grant"
+    reference = "https://example.com/test-grant"
+    expires = NOW + timedelta(hours=1)
+    permission = SystemSetting(key=f"source-reuse-policy:{provider}", value={
+        "approved": True, "provider": provider, "datasets": ["statistics"],
+        "licence": licence, "reference": reference, "attribution": "Test data",
+    })
+    session.add(permission)
+    for index, (metric, home, away, verified, row_licence) in enumerate([
+        ("Corner Kicks", 3, 4, NOW - timedelta(minutes=30), licence),
+        ("Corner Kicks", 6, 0, NOW - timedelta(minutes=10), licence),
+        ("Yellow Cards", 2, 1, NOW - timedelta(minutes=10), licence),
+        ("Red Cards", 2, 2, NOW - timedelta(minutes=10), "Unknown"),
+        ("Yellow Cards", 9, 9, NOW + timedelta(minutes=10), licence),
+    ]):
+        session.add(ActiveStatistic(
+            match_id=match.id, provider=provider, provider_match_id=match.provider_match_id,
+            provider_statistic_id=str(index), name=metric, unit="count", period="ftstat",
+            home_value=home, away_value=away, observed_at=verified, verified_at=verified,
+            source_url="https://example.com/statistics", licence=row_licence,
+            permission_reference=reference, expires_at=expires,
+        ))
+    session.commit()
+    home, away = match.home_team, match.away_team
+    metrics = team_metrics(session, "de.bl1", match.season, [home, away], NOW)
+    assert metrics[home]["metrics"] == {
+        "corners_for": {"average": 6, "matches": 1},
+        "corners_against": {"average": 0, "matches": 1},
+        "yellow_cards": {"average": 2, "matches": 1},
+    }
+    assert metrics[away]["metrics"]["corners_for"] == {"average": 0, "matches": 1}
+    session.delete(permission)
+    session.commit()
+    assert team_metrics(session, "de.bl1", match.season, [home, away], NOW)[home] == {
+        "status": "NOT_AVAILABLE", "metrics": {},
+    }

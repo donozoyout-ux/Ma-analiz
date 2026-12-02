@@ -116,3 +116,22 @@ def test_v2_fails_closed_on_corrupt_verified_archive(monkeypatch, corrupt):
     store.put_object(key, b"corrupt", content_type="application/octet-stream")
     response = client.get(f"{BASE}/team-form", params=params)
     assert (response.status_code, response.json()["detail"]) == (503, "VERIFIED_ARCHIVE_UNAVAILABLE")
+
+def test_incomplete_form_windows_only_return_coverage():
+    from app.analysis.r2_match_analysis import compare
+
+    rows = [row(str(day), day, "A", "B", [day, 0]) for day in range(1, 5)]
+    advanced = engine.profile(rows, "A", at(15), True, 20)
+    basic = compare(rows, "A", "B", date(2025, 1, 15))["profiles"][0]
+    for profile in (advanced, basic):
+        for size in (5, 10, 20):
+            assert profile["windows"][str(size)] == {
+                "status": "INSUFFICIENT_DATA", "required_matches": size, "matches": 4,
+                "first_date": "2025-01-01", "last_date": "2025-01-04",
+            }
+
+    rows = [row(str(day), day, "A", "B", [day, 0]) for day in range(1, 13)]
+    windows = engine.profile(rows, "A", at(15), True, 20)["windows"]
+    assert windows["5"]["goals_for"] == 10
+    assert windows["10"]["goals_for"] == 7.5
+    assert windows["20"]["matches"] == 12 and "goals_for" not in windows["20"]

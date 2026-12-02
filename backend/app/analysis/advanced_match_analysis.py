@@ -1,9 +1,9 @@
 """Descriptive and point-in-time statistics from verified regulation scores."""
 from math import isclose, isfinite
 
-from app.analysis.r2_match_analysis import cutoff_at, stats, team_games, team_key
+from app.analysis.r2_match_analysis import FORM_WINDOWS, cutoff_at, form_window, stats, team_games, team_key
 
-WINDOWS = (5, 10, 20)
+WINDOWS = FORM_WINDOWS
 MINIMUM = 5
 DEFAULT_WEIGHTS = {"form": .30, "venue": .30, "attack": .20, "defense": .20}
 EDGE_THRESHOLD = 5
@@ -114,7 +114,8 @@ def profile(rows, team, cutoff, historical, last):
         "status": status_for(len(scored), len(eligible), MINIMUM, historical),
         "coverage": {**coverage, "eligible": len(eligible), "requested": last, "used": len(window)},
         "form": form(window, team),
-        "windows": {str(size): form(eligible[:size], team) for size in WINDOWS},
+        "windows": {str(size): form_window(eligible, size, lambda rows: form(rows, team))
+                    for size in WINDOWS},
         "goal_trends": trends(window, team),
         **venues,
     }

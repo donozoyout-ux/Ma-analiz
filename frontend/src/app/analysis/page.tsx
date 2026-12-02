@@ -1,5 +1,6 @@
 import { selectedTab } from "@/lib/navigation";
 import Link from "next/link";
+import styles from "@/components/r2-learning.module.css";
 import { SectionTabs } from "@/components/section-tabs";
 import View0 from "@/components/section-views/performance";
 import View1 from "@/components/section-views/lessons";
@@ -31,10 +32,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
       {invalidDaily && <p role="alert">Günlük maç bağlantısının lig, sezon, tarih veya takım bilgisi geçersiz.</p>}
       <AdvancedMatchAnalysis key={JSON.stringify([initial, daily])} daily={daily} initial={{...initial, season: scope.season}} />
     </> : <>
-      <Link className="quiet-button" href="/team-performance">Takım performansı</Link>
-      <Link className="quiet-button" href={`/analysis?${advancedQuery}`}>Gelişmiş analiz</Link>
-      <R2DailyBulletin initialLeague={typeof params.league === "string" ? scope.league : undefined} initialDay={day} />
+      <nav className={styles.actions} aria-label="Analiz görünümleri">
+        <Link className="quiet-button" href="/team-performance">Takım performansı</Link>
+        <Link className="quiet-button" href={`/analysis?${advancedQuery}`}>Gelişmiş analiz</Link>
+      </nav>
       <R2Learning key={JSON.stringify(initial)} initial={initial} />
+      <R2DailyBulletin initialLeague={typeof params.league === "string" ? scope.league : undefined} initialDay={day} />
       <details className="stitch-analysis-technical">
         <summary>Önceki performans ve model kayıtları</summary>
         <div className="stitch-analysis-technical-content"><View0 strictResponse stitchTitle /></div>

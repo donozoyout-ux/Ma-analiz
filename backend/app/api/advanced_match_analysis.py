@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.analysis import advanced_match_analysis as engine
+from app.api.analysis_technical import attach_team_metrics
 from app.analysis.r2_match_analysis import ISTANBUL, LEAGUES, team_key
 from app.api.r2_match_analysis import load
 from app.core.config import get_settings
@@ -68,7 +69,8 @@ def goal_trends(team: Team, scope: Annotated[Scope, Depends(analysis_scope)]):
 
 
 @router.get("/match-comparison")
-def match_comparison(home_team: Team, away_team: Team, scope: Annotated[Scope, Depends(analysis_scope)]):
+def match_comparison(home_team: Team, away_team: Team, scope: Annotated[Scope, Depends(analysis_scope)],
+                     include_technical: bool = False):
     if team_key(home_team) == team_key(away_team):
         raise HTTPException(422, detail="INVALID_COMPARISON_SCOPE")
     home, away = scope.resolve_team(home_team), scope.resolve_team(away_team)
@@ -81,4 +83,6 @@ def match_comparison(home_team: Team, away_team: Team, scope: Annotated[Scope, D
                                 scope.last, weights=weights)
     except ValueError as exc:
         raise HTTPException(503, detail="ANALYSIS_CONFIGURATION_UNAVAILABLE") from exc
+    if include_technical:
+        attach_team_metrics(result["teams"], scope.league, scope.season, scope.cutoff)
     return {**scope.metadata(), **result}
