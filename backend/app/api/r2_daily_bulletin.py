@@ -3,6 +3,7 @@
 Archive dates are not live kickoff times. No fabricated timestamps, odds or scores.
 """
 from __future__ import annotations
+from concurrent.futures import Future, ThreadPoolExecutor
 
 from datetime import date, datetime, timedelta
 from threading import Lock
@@ -11,6 +12,7 @@ import re
 import time
 from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import APIRouter, HTTPException, Query
 
 from app.api.european_league_r2 import verify_metadata
@@ -122,7 +124,8 @@ def build_daily(day: date, *, store_factory=R2ObjectStore) -> dict:
                 blocked.append({"league_id": league, "reason": reason})
                 continue
             try:
-                rows = read_day(store, league, season, day)
+                rows = (read_cached_day if season >= "2026-2027" and store_factory is R2ObjectStore else read_day)(
+                    store, league, season, day)
                 if season < "2026-2027":
                     legacy = [row for row in read_legacy(store, league, season) if row["date"] == day.isoformat()]
                     rows = merge_archives(legacy, rows)
@@ -180,17 +183,47 @@ def daily_fixtures(day: date = Query(...)):
 UPCOMING_TTL_SECONDS = 900
 _UPCOMING_CACHE: dict[tuple[str, int, str], tuple[float, dict]] = {}
 DOMESTIC_LEAGUES = {**LEAGUES, "tr.1": "Süper Lig"}
+_PARTITIONS = {}
+_PENDING = {}
+
+
+def read_cached_day(store, league, season, day):
+    key = (league, season, day)
+    with _LOCK:
+        item = _PARTITIONS.get(key)
+        if item and time.monotonic() - item[0] < UPCOMING_TTL_SECONDS:
+            return item[1]
+        pending = _PENDING.get(key)
+        owner = pending is None
+        if owner:
+            pending = _PENDING[key] = Future()
+    if not owner:
+        return pending.result()
+    try:
+        rows = read_day(store, league, season, day)
+        with _LOCK:
+            if len(_PARTITIONS) >= 256 and key not in _PARTITIONS:
+                _PARTITIONS.pop(next(iter(_PARTITIONS)))
+            _PARTITIONS[key] = time.monotonic(), rows
+        pending.set_result(rows)
+        return rows
+    except Exception as exc:
+        pending.set_exception(exc)
+        raise
+    finally:
+        with _LOCK:
+            _PENDING.pop(key, None)
 
 
 def build_upcoming(day: date, *, league: str = "all", days: int = 7,
-                   store_factory=R2ObjectStore) -> dict:
+                   store_factory=R2ObjectStore, overview: bool = False) -> dict:
     today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
     if (day < today or (day - today).days > 14 or days < 1 or days > 14
             or (day - today).days + days - 1 > 14):
         raise ValueError("DAY_OUT_OF_WINDOW")
     if league != "all" and league not in DOMESTIC_LEAGUES:
         raise ValueError("LEAGUE_NOT_SUPPORTED")
-    if league == "all" and days > 7:
+    if league == "all" and days > 7 and not overview:
         raise ValueError("BROAD_WINDOW_TOO_LARGE")
     selected = DOMESTIC_LEAGUES if league == "all" else {league: DOMESTIC_LEAGUES[league]}
     rows: list[dict] = []
@@ -200,20 +233,24 @@ def build_upcoming(day: date, *, league: str = "all", days: int = 7,
     try:
         if store.bucket != BUCKET:
             raise ValueError("R2_BUCKET_MISMATCH")
-        for league_id, name in selected.items():
+        def collect(item):
+            league_id, name = item
+            fixtures, errors, barriers = [], [], []
+            verified_days = 0
             for offset in range(days):
                 scoped_day = day + timedelta(days=offset)
                 season = _season(scoped_day)
                 if season != "2026-2027":
                     raise ValueError("SEASON_NOT_AVAILABLE")
                 if reason := source_block(league_id, season):
-                    if not any(item["league_id"] == league_id for item in blocked):
-                        blocked.append({"league_id": league_id, "reason": reason})
+                    barriers.append({"league_id": league_id, "reason": reason})
                     break
                 try:
-                    for item in read_day(store, league_id, season, scoped_day):
+                    partition = (read_cached_day if store_factory is R2ObjectStore else read_day)(store, league_id, season, scoped_day)
+                    verified_days += bool(partition)
+                    for item in partition:
                         # Historical results remain source claims, not live results.
-                        rows.append({
+                        fixtures.append({
                             "id": item["id"], "league_id": league_id, "league_name": name,
                             "home_team": item["home_team"], "away_team": item["away_team"],
                             "date": item["date"], "kickoff_time": None,
@@ -222,15 +259,30 @@ def build_upcoming(day: date, *, league: str = "all", days: int = 7,
                             "verification": item["verification"],
                         })
                 except Exception:
-                    failures.append({"league_id": league_id, "day": scoped_day.isoformat(),
+                    errors.append({"league_id": league_id, "day": scoped_day.isoformat(),
                                      "reason": "R2_ARCHIVE_UNAVAILABLE"})
+            count = len({row["id"] for row in fixtures if row["status"] == "FIXTURE_ONLY"})
+            state = ("R2_OKUMA_HATASI" if errors else "KAYNAK_ENGELLİ" if barriers else
+                     "DOĞRULANDI" if verified_days else "VERİ_YOK")
+            return fixtures, errors, barriers, {"league_id": league_id, "league": name, "source": "OpenFootball",
+                "status": state, "fixtures": count if not barriers and (verified_days or count) else None,
+                "verified_days": verified_days}
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            coverage = []
+            for fixtures, errors, barriers, scope in pool.map(collect, selected.items()):
+                rows.extend(fixtures)
+                failures.extend(errors)
+                blocked.extend(barriers)
+                coverage.append(scope)
     finally:
         close = getattr(getattr(store, "client", None), "close", None)
         if callable(close):
             close()
+    rows = list({(item["league_id"], item["id"]): item for item in rows}.values())
     rows.sort(key=lambda item: (item["date"], item["league_id"], item["home_team"], item["away_team"]))
     return {"day": day.isoformat(), "days": days, "matches": rows[:500],
-            "failures": failures, "blocked_leagues": blocked,
+            "failures": failures, "blocked_leagues": blocked, "coverage": coverage,
             "live_guaranteed": False, "kickoff_time_available": False}
 
 
@@ -258,4 +310,68 @@ def upcoming_fixtures(day: date = Query(...), league: str = Query("all"),
         if len(_UPCOMING_CACHE) >= 40 and key not in _UPCOMING_CACHE:
             _UPCOMING_CACHE.pop(next(iter(_UPCOMING_CACHE)))
         _UPCOMING_CACHE[key] = (time.monotonic(), result)
+    return result
+
+
+_WORKFLOW_ROOT = "https://github.com/donozoyout-ux/Ma-analiz/actions"
+_WORKFLOW_API = "https://api.github.com/repos/donozoyout-ux/Ma-analiz/actions/workflows/daily-verified-r2-upcoming.yml/runs"
+_STATUS_CACHE = {}
+
+
+def workflow_status():
+    summary = {"status": "NOT_CONFIGURED", "range": None, "verified_fixtures": None,
+               "source_blocks": None, "r2_verification": None}
+    try:
+        response = httpx.get(_WORKFLOW_API, params={"branch": "main", "per_page": 25},
+                             timeout=4, headers={"Accept": "application/vnd.github+json"})
+        response.raise_for_status()
+        runs = response.json()["workflow_runs"]
+        if not isinstance(runs, list):
+            raise ValueError("UNEXPECTED_WORKFLOW_RESPONSE")
+        runs = [row for row in runs if row.get("head_branch") == "main"
+                and row.get("event") in {"schedule", "workflow_dispatch", "push"}]
+
+        def detail(conclusions):
+            matches = [row for row in runs if row.get("conclusion") in conclusions]
+            if not matches:
+                return None
+            row = max(matches, key=lambda run: datetime.fromisoformat(run["updated_at"]))
+            if type(row.get("id")) is not int:
+                raise ValueError("INVALID_WORKFLOW_RUN")
+            return {"at": row["updated_at"], "url": f"{_WORKFLOW_ROOT}/runs/{row['id']}",
+                    "conclusion": row["conclusion"]}
+
+        return {"status": "PUBLIC_METADATA", "last_success": detail({"success"}),
+                "last_error": detail({"failure", "timed_out", "action_required"}), "verification": summary}
+    except (httpx.HTTPError, KeyError, TypeError, ValueError, AttributeError):
+        return {"status": "NOT_CONFIGURED", "last_success": None, "last_error": None, "verification": summary}
+
+
+@router.get("/archive/r2/fixture-status")
+def fixture_status():
+    day = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+    now = time.monotonic()
+    with _LOCK:
+        cached = _STATUS_CACHE.get(day)
+        if cached and now - cached[0] < UPCOMING_TTL_SECONDS:
+            return cached[1]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        workflow = pool.submit(workflow_status)
+        try:
+            scopes = build_upcoming(day, days=14, overview=True)["coverage"]
+        except Exception:
+            scopes = []
+            for league, name in DOMESTIC_LEAGUES.items():
+                try:
+                    blocked = source_block(league, _season(day))
+                except ValueError:
+                    blocked = "SOURCE_UNAVAILABLE"
+                scopes.append({"league_id": league, "league": name, "source": "OpenFootball",
+                               "fixtures": None, "verified_days": 0,
+                               "status": "KAYNAK_ENGELLİ" if blocked else "R2_OKUMA_HATASI"})
+        result = {"start": day.isoformat(), "end": (day + timedelta(days=13)).isoformat(),
+                  "leagues": scopes, "workflow": workflow.result()}
+    with _LOCK:
+        _STATUS_CACHE.clear()
+        _STATUS_CACHE[day] = (now, result)
     return result

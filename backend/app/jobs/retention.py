@@ -224,7 +224,7 @@ def run(*, mode="dry-run", approval=None, after=None, target=False, settings=Non
                        "after": after, "target": target}
             if mode == "archive":
                 phase = "RETENTION"
-                outcome = lifecycle.archive_early(session, store, **options)
+                outcome = lifecycle.archive_early(session, store, require_independent_bundesliga=True, **options)
                 if not target:
                     value = {"after_match_id": outcome["scope"]["next_after_match_id"]}
                     if cursor_record: cursor_record.value = value
@@ -232,14 +232,15 @@ def run(*, mode="dry-run", approval=None, after=None, target=False, settings=Non
                     session.commit()
             elif mode == "auto":
                 phase = "RETENTION"
-                outcome = lifecycle.automatic(session, store, enabled=auto_enabled, **options)
+                outcome = lifecycle.automatic(session, store, enabled=auto_enabled, configured_retention=True,
+                                              require_independent_bundesliga=True, **options)
                 if auto_enabled:
                     if not target:
                         value = {"after_match_id": outcome["scope"]["next_after_match_id"]}
                         if cursor_record: cursor_record.value = value
                         else: session.add(SystemSetting(key=cursor_key, value=value))
                     last = session.get(SystemSetting, "lifecycle:last-auto-run")
-                    data = {"as_of": options["now"].isoformat(), "policy_hours": 48, "deleted": outcome["deleted"],
+                    data = {"as_of": options["now"].isoformat(), "policy_hours": outcome["policy_hours"], "deleted": outcome["deleted"],
                             "plan_digest": outcome["approval_digest"], "LIVE_DELETE": outcome["LIVE_DELETE"],
                             "retained_for_safety": outcome["retained_for_safety"], "datasets": outcome["datasets"],
                             "archive_failures": outcome["archive_repair"]["records_failed"], "capacity_before": report["capacity"]}
@@ -259,7 +260,7 @@ def run(*, mode="dry-run", approval=None, after=None, target=False, settings=Non
     except Exception as exc:
         from app.jobs.retention_errors import error_code
         report.update(status="FAILED", failure_stage=phase, error_code=error_code(exc, phase))
-        if mode in {"execute", "auto"}:
+        if mode == "execute" or (mode == "auto" and auto_enabled):
             report.update(LIVE_DELETE="UNKNOWN_RECONCILE_REQUIRED", deleted=None)
     return report
 

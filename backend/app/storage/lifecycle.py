@@ -392,17 +392,21 @@ def execute(session, store, *, approval, enabled, now, trigger="manual", **optio
         raise
 
 
-def automatic(session, store, *, enabled, now, **options):
+def automatic(session, store, *, enabled, now, require_independent_bundesliga=False, **options):
     """Caller holds LOCK_ID across repair commits and both independently computed plans.
 
     AUTO enablement is separate from the manual gate. No supplied approval digest
     is trusted here: the system produces one and execute recomputes it under locks.
     """
-    options["hours"] = 48
+    # Preserve the legacy 48h direct-call contract unless an explicitly configured
+    # scheduler opts into the new policy. Deletion itself has a separate hard gate.
+    configured = options.pop("configured_retention", False)
+    options["hours"] = options.get("hours", 48) if configured else 48
     if not enabled:
         report, _ = plan(session, store, now=now, **options)
         return {**report, "auto_delete_enabled": False, "reason": "AUTO_RETENTION_DELETE_DISABLED"}
-    repair = archive_early(session, store, now=now, **options)
+    repair = archive_early(session, store, now=now,
+                           require_independent_bundesliga=require_independent_bundesliga, **options)
     # Tracker commits during repair. Discard ORM caches before locking/re-reading SQL.
     session.expire_all()
     initial, _ = plan(session, store, now=now, lock=True, **options)
@@ -413,7 +417,29 @@ def automatic(session, store, *, enabled, now, **options):
             "archive_repair": repair}
 
 
-def archive_early(session, store, *, now, hours=48, limit=25, after=None, child_limit=500, target=False):
+def archive_failure_code(exc):
+    """Stable allowlisted code only; never expose provider, SQL or S3 exception strings."""
+    known = {
+        "ARCHIVE_LEDGER_NOT_VERIFIED", "ARCHIVE_RECEIPT_MISMATCH",
+        "ARCHIVE_CONTENT_MISMATCH", "ARCHIVE_READBACK_FAILED",
+        "SQL_SNAPSHOT_CHANGED",
+    }
+    message = str(exc)
+    if message in known:
+        return message
+    # These are module-defined, constant messages, not raw remote error text.
+    constants = {
+        "Previously verified archive failed re-verification": "PREVIOUS_ARCHIVE_REVERIFICATION_FAILED",
+        "Conflicting archive object exists; refusing to overwrite it": "ARCHIVE_OBJECT_CONFLICT",
+        "Archive object existence check failed; source records must be retained": "R2_OBJECT_CHECK_FAILED",
+    }
+    if message in constants and type(exc) is RuntimeError:
+        return constants[message]
+    return "ARCHIVE_WRITE_OR_VERIFY_FAILED"
+
+
+def archive_early(session, store, *, now, hours=48, limit=25, after=None, child_limit=500, target=False,
+                  require_independent_bundesliga=False):
     bundles, more, cursor = load_bundles(session, limit=limit, after=after, child_limit=child_limit, target=target)
     tracker, written, failures, entries = SQLArchiveTracker(session), 0, 0, []
     # Durable archive_jobs transitions make upload/acknowledgement failures retryable.
@@ -423,9 +449,22 @@ def archive_early(session, store, *, now, hours=48, limit=25, after=None, child_
             failures += 1
             blocked_bundles.append({"match_id": str(match.id), "reasons": reasons})
         result = next((e for e in entities if isinstance(e, MatchResult)), None)
+        independent_blocked = False
+        if (require_independent_bundesliga and result is not None and match.provider == "openligadb"
+                and match.league_id in {"de.bl1", "bl1", "8"} and match.season == "2026-2027"):
+            from app.jobs.bundesliga_verified_batch_archive import BatchArchiveBlocked, _receipt_for
+
+            independent_blocked = result.verified_at is None
+            if not independent_blocked:
+                try:
+                    _receipt_for(session, store, match, result, aware(match.start_time).date(), now=now)
+                except BatchArchiveBlocked:
+                    independent_blocked = True
         for entity in entities:
             record = make_record(session, match, entity, now=now, hours=hours)
             forbidden = [r for r in record.blockers if r in {"REUSE_PERMISSION_NOT_CONFIRMED", "RESULT_NOT_VERIFIED", "PARTITION_IDENTITY_MISSING"}]
+            if isinstance(entity, MatchResult) and independent_blocked:
+                forbidden.append("INDEPENDENT_FINAL_EVIDENCE_REQUIRED")
             if isinstance(entity, ActiveStatistic) and not technical_valid(entity, result, now, match):
                 forbidden.append("TECHNICAL_VALIDATION_FAILED")
             if isinstance(entity, ActiveStatistic) and (entity.licence != record.row["licence"] or entity.permission_reference != record.row["permission_reference"]):
@@ -443,10 +482,12 @@ def archive_early(session, store, *, now, hours=48, limit=25, after=None, child_
                 written += int(previous != "VERIFIED")
                 entries.append({"record": reference(entity), "status": "VERIFIED", "key": record.key,
                                 "sha256": record.checksum, "row_count": 1, "content": "PASS"})
-            except Exception:
+            except Exception as exc:
                 session.rollback()
                 failures += 1
-                entries.append({"record": reference(entity), "status": "FAILED", "reasons": ["ARCHIVE_FAILED_RETRY_NEXT_CYCLE"]})
+                entries.append({"record": reference(entity), "status": "FAILED",
+                                "reasons": ["ARCHIVE_FAILED_RETRY_NEXT_CYCLE"],
+                                "failure_code": archive_failure_code(exc)})
         fixture_entries = [e for e in entries if e["record"] == reference(match) and e["status"] == "VERIFIED"]
         if fixture_entries:
             index = session.get(SystemSetting, source_index_key(match))

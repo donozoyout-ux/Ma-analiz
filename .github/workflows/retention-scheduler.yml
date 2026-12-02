@@ -3,7 +3,7 @@ run-name: Retention ${{ github.event_name == 'pull_request' && 'tests-only (no s
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, codex/render-single-service]
     paths:
       - '.github/workflows/retention-scheduler.yml'
       - '.github/workflows/retention-watchdog.yml'
@@ -14,10 +14,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'dry-run never deletes; archive writes immutable snapshots; auto uses the repository variable'
+        description: 'dry-run plans retention; archive writes immutable snapshots'
         type: choice
         default: dry-run
-        options: [dry-run, archive, auto]
+        options: [dry-run, archive]
   push:
     branches: [main]
     paths:
@@ -140,13 +140,10 @@ jobs:
           R2_REGION: auto
           OPERATIONAL_RETENTION_HOURS: '48'
           OPERATIONAL_DELETE_ENABLED: 'false'
-          AUTO_RETENTION_DELETE_ENABLED: ${{ github.event_name != 'push' && (github.event_name == 'schedule' || inputs.mode == 'auto') && vars.AUTO_RETENTION_DELETE_ENABLED == 'true' && 'true' || 'false' }}
+          AUTO_RETENTION_DELETE_ENABLED: 'false'
           RETENTION_MODE: ${{ github.event_name == 'schedule' && (github.event.schedule == '2 * * * *' && 'auto' || 'archive') || inputs.mode || 'dry-run' }}
           RETENTION_REPORT_PATH: retention-report.json
         run: |
-          if [ "$RETENTION_MODE" = auto ] && [ "$AUTO_RETENTION_DELETE_ENABLED" = true ]; then
-            python -m app.jobs.actions_retention --mode dry-run
-          fi
           python -m app.jobs.actions_retention --mode "$RETENTION_MODE"
       - name: Safe invocation evidence (not proof of new R2 data)
         if: always()

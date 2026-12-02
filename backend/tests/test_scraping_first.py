@@ -94,6 +94,13 @@ def test_cross_source_duplicate_is_skipped_in_active_storage_without_migration(m
         assert upsert_matches(db,[fixture(provider="openligadb",league="bl1",provider_match_id="other")],now=now)==(0,1)
         assert upsert_matches(db,[fixture()],now=now)==(1,0)
         assert db.scalar(select(func.count()).select_from(ActiveMatch))==1
+        original = db.scalar(select(ActiveMatch))
+        match_id = original.id
+        assert upsert_matches(db, [{**fixture(), "status": "FINISHED"}], now=now) == (1, 0)
+        assert upsert_matches(db, [fixture()], now=now) == (0, 1)
+        db.refresh(original)
+        assert (original.id, original.status) == (match_id, "FINISHED")
+        assert db.scalar(select(func.count()).select_from(ActiveMatch)) == 1
     engine.dispose()
 
 

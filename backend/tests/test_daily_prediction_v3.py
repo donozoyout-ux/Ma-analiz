@@ -131,3 +131,19 @@ def test_staged_migration_compiles_without_database_connection():
     assert "published_at < kickoff" in sql.getvalue()
     assert "PRIMARY KEY (league, season, match_id, model_version)" in sql.getvalue()
     assert "DROP TABLE daily_prediction_v3_ledger" in sql.getvalue()
+
+
+def test_openliga_fixture_resolves_canonical_teams_and_reuses_archived_identity(monkeypatch):
+    fixture = {"id": "openligadb:123", "league_id": "de.bl1", "start_time": "2025-01-19T18:00:00+01:00",
+               "home_team": "Bayern München", "away_team": "Werder Bremen", "score": None}
+    monkeypatch.setattr(api, "source_bulletin", lambda: {"matches": [fixture]})
+    row = {"id": "r2:123", "date": "2025-01-19", "home_team": "FC Bayern München",
+           "away_team": "SV Werder Bremen", "regulation": None, "observed_at": None}
+    canonical = api.resolve_openliga([row], at(19).date(), "Bayern Munich", "Werder Bremen", fixture["id"])
+    assert canonical[0]["id"] == row["id"]
+    assert canonical[0]["home_team"] == row["home_team"]
+    assert canonical[0]["kickoff_time"] == fixture["start_time"]
+    assert api.resolve_openliga([row], at(19).date(), "Bayern Munich", "Werder Bremen", "openligadb:fake") == []
+    with pytest.raises(api.HTTPException) as error:
+        api.resolve_openliga([], at(19).date(), "Bayern Munich", "Werder Bremen", fixture["id"])
+    assert error.value.detail == "UNKNOWN_ARCHIVE_TEAM"

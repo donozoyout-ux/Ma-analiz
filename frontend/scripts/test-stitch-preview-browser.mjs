@@ -335,9 +335,17 @@ try {
   await wait(`${section}.textContent.includes('erişilebilir olduğu kanıtlanamadı')`);
   await check('v2_historical_abstains_'+width,`!${section}.textContent.includes('İstatistiksel değerlendirme puanı')`);
   await call('Page.navigate',{url:new URL('/matches',base).href});
-  const dailyLink="document.querySelector('[aria-label=\"Yedi lig günlük R2 fikstürü\"] a[href*=\"match_id=synthetic-daily-v3\"]')";
+  const dailyLink="document.querySelector('.fixture-bulletin a[href*=\"match_id=synthetic-upcoming-premier\"]')";
   await wait(`!!${dailyLink}`);
-  await check('daily_seven_league_filters_'+width,"document.querySelectorAll('[aria-label=\"R2 günlük lig seçimi\"] button').length===8");
+  const leaguePanel='document.querySelector(\'[aria-label="Lig veri zinciri"]\')';
+  await wait(`${leaguePanel}?.textContent.includes('Örnek doğrulandı')`);
+  await check('v37_match_center_pipeline_'+width,
+   `${leaguePanel}.querySelectorAll('tbody tr').length===7 && ${leaguePanel}.querySelectorAll('thead th[data-stage]:not([data-stage=""])').length===7 && document.documentElement.scrollWidth<=innerWidth`);
+  await check('daily_seven_league_filters_'+width,"document.querySelectorAll('[aria-label=\"Kaynak lig filtresi\"] button').length===11");
+  await check('v35_other_league_analysis_links_'+width,"!!document.querySelector('.fixture-bulletin a[href*=\"match_id=synthetic-upcoming-la-liga\"]') && !!document.querySelector('.fixture-bulletin a[href*=\"league=de.bl1\"]')");
+  await check('v35_duplicate_source_fixture_collapsed_'+width,"!document.querySelector('.fixture-bulletin a[href*=\"synthetic-duplicate-bundesliga\"]')");
+  await check('v37_recorded_match_analysis_uses_scope_'+width,
+   "!!document.querySelector('.football-match-card a[href^=\"/analysis?view=advanced&league=de.bl1\"]') && !document.querySelector('.football-match-card a[href*=\"match_id=\"]')");
   await check('v3_daily_fixture_link_'+width,`${dailyLink}.textContent==='Analiz Et' && new URL(${dailyLink}.href).searchParams.get('season')==='2026-2027'`);
   await evaluate(`${dailyLink}.click()`);
   await wait(`!!${section} && ${section}.textContent.includes('Net avantaj yok')`);
@@ -346,6 +354,10 @@ try {
   await wait("!!document.querySelector('#prediction-v3-title') && document.querySelector('main').textContent.includes('Maç öncesi zaman kanıtı yetersiz')");
   await check('v3_prediction_no_overflow_'+width,"document.documentElement.scrollWidth<=innerWidth");
   await check('v3_no_false_history_'+width,"document.querySelector('main').textContent.includes('Doğrulanmış V3 maç öncesi yayın kaydı bulunmuyor')");
+  await call('Page.navigate',{url:new URL('/management',base).href});
+  await wait(`${leaguePanel}?.textContent.includes('Kanıt veya arşiv okunamadı')`);
+  await check('v37_management_separate_stage_evidence_'+width,
+   `${leaguePanel}.textContent.includes('Örnek doğrulandı') && !${leaguePanel}.textContent.includes('API geri okuması geçti') && ${leaguePanel}.textContent.includes('Veri yok') && ${leaguePanel}.textContent.includes('BLOCKED_SOURCE_LICENSE') && document.documentElement.scrollWidth<=innerWidth`);
  }
  assert.equal(errors.length,0,errors.join(','));
  console.log(`STITCH_BROWSER_PASS ${checks.length} checks; 36 screenshots (12 preview + 12 live + 3 match center + 9 Phase 3 responsive)`);

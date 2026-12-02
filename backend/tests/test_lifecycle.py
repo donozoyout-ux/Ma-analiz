@@ -57,6 +57,17 @@ def plan(session, store, **kw): return lc.plan(session, store, now=NOW, **kw)[0]
 def eligible(report): return sum(r["eligible"] for r in report["datasets"].values())
 
 
+def test_scheduler_archive_holds_bundesliga_result_with_only_legacy_sql_stamp(session):
+    match, result = fixture(session)
+    store = InMemoryObjectStore()
+    report = archive(session, store, require_independent_bundesliga=True)
+    assert any(entry.get("reasons") == ["INDEPENDENT_FINAL_EVIDENCE_REQUIRED"]
+               for entry in report["entries"])
+    assert not any(info.key.startswith("results/") for info in store.list_objects())
+    assert session.get(ActiveMatch, match.id) is not None
+    assert session.get(MatchResult, result.id) is not None
+
+
 def test_early_archive_and_dry_plan_never_delete_then_exact_48h_boundary(session):
     match, _ = fixture(session, hours=48)
     store = InMemoryObjectStore()

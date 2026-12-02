@@ -6,6 +6,13 @@ import { type Match, type MatchFilters, formatMatchTime, matchHref, matchQuery, 
 import { useMatchRead } from "@/lib/use-match-read";
 import { MatchCard } from "./match-card";
 import { SourceBulletin, type SourceBulletinMode } from "./source-bulletin";
+import { LeaguePipelineStatus, domesticLeagues } from "./league-pipeline-status";
+import { recordedMatchAnalysisHref } from "@/lib/daily-analysis-link";
+
+function RecordedAnalysisLink({match}:{match:Match}) {
+ const href = recordedMatchAnalysisHref(match);
+ return href ? <Link className="text-link" href={href}>Analiz Et</Link> : null;
+}
 
 type Page = {items:Match[]; next_cursor:string|null; as_of:string; history_status:string; warnings:string[];
  scope:{scanned:number; limit:number; start_utc:string; end_utc:string}};
@@ -30,6 +37,7 @@ export function MatchCenter({initialSource="all", lockHistory=false}:{initialSou
        className={"navy-match-tab"+(bulletinMode===id?" is-active":"")} onClick={()=>setBulletinMode(id)}><Icon size={17} aria-hidden="true"/>{label}</button>)}
      </div>
      <SourceBulletin statusMode={bulletinMode}/>
+     <LeaguePipelineStatus />
      <p className="navy-match-source-caution">Bu bölüm canlı yayın veya doğrulanmış oran akışı değildir. Durum ve saatler kaynak verisidir; geçmişte doğrulanmış sonuçları aşağıdaki SQL/R2 kayıtlarında ya da <Link href="/archive">Veri Arşivi'nde</Link> inceleyebilirsin.</p>
     </section>
   </> : <p className="scope-note">Bu bölüm yalnız PostgreSQL ve doğrulanmış R2 arşivini gösterir. Güncel maçlar için <Link href="/matches">Maç Merkezi</Link> sayfasını kullan.</p>}
@@ -39,7 +47,7 @@ export function MatchCenter({initialSource="all", lockHistory=false}:{initialSou
    <div className="filter-heading"><span><Search size={17}/> Maçları bul</span><button className="quiet-button" type="button" onClick={()=>apply(defaults)}>Sıfırla</button></div>
    <div className="filter-grid center-filter-grid">
     <label><span>Tarih · Türkiye saati</span><input type="date" min="2000-01-01" max="2100-12-31" value={draft.day} onChange={e=>setDraft({...draft,day:e.target.value})}/></label>
-    <label><span>Lig</span><select value={draft.league} onChange={e=>setDraft({...draft,league:e.target.value})}><option value="">Tüm ligler</option><option value="de.bl1">Bundesliga</option><option value="en.pl">Premier League</option><option value="tr.sl">Süper Lig</option><option value="es.ll">La Liga (SQL)</option></select></label>
+    <label><span>Lig</span><select value={draft.league} onChange={e=>setDraft({...draft,league:e.target.value})}><option value="">Tüm ligler</option>{domesticLeagues.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
     <label><span>Takım adı</span><input maxLength={80} placeholder="Takım ara…" value={draft.team} onChange={e=>setDraft({...draft,team:e.target.value})}/></label>
     <label><span>Maç durumu</span><select value={draft.status} onChange={e=>setDraft({...draft,status:e.target.value})}><option value="">Tüm durumlar</option><option value="scheduled">Planlanan</option><option value="in_progress">Devam eden</option><option value="finished">Tamamlanan</option></select></label>
     {!lockHistory && <label><span>Kayıt kapsamı</span><select value={draft.source} onChange={e=>setDraft({...draft,source:e.target.value as MatchFilters["source"]})}><option value="all">Aktif ve tarihsel · tek liste</option><option value="active">Aktif · PostgreSQL</option><option value="history">Tarihsel · doğrulanmış arşiv</option></select></label>}
@@ -53,8 +61,9 @@ export function MatchCenter({initialSource="all", lockHistory=false}:{initialSou
    <div key={swapKey} className="results-swap">{error ? <div className="empty" role="alert"><Goal size={32}/><strong>Maç verisine ulaşılamadı</strong><span>SQL veya doğrulanmış arşiv kaynağı şu an okunamıyor. Sonuç üretilmedi.</span><button className="quiet-button" onClick={reload}>Yeniden dene</button></div>
     : !rows ? <div className="center-loading" role="status"><span>Maç kayıtları yükleniyor…</span><div aria-hidden="true" className="match-cards">{[0,1,2].map(i=><div className="match-skeleton" key={i}/>)}</div></div>
     : rows.length===0 ? <div className="empty"><CalendarDays size={32}/><strong>Bu kapsamda maç bulunamadı</strong><span>{filters.day ? "Başka bir tarih veya kapsam seçebilirsiniz." : filters.source === "history" ? "Son 120 günde bu filtrelere uyan doğrulanmış arşiv kaydı yok. Daha eski bir gün seçebilirsiniz." : "Son 31 günde bu filtrelere uyan doğrulanmış kayıt yok. Daha eski bir gün seçebilirsiniz."}</span>{data?.next_cursor && <span>Arama sınırı nedeniyle sonraki sayfayı da inceleyebilirsiniz.</span>}</div>
-    : cards ? <div className="match-cards">{rows.map(match=><MatchCard key={match.id} match={match}/>)}</div>
-    : <div className="records-scroll" tabIndex={0} role="region" aria-label="Maç ve oran tablosu"><table className="records-table"><caption className="sr-only">Türkiye saatine göre maçlar ve doğrulanmış sonuçlar</caption><thead><tr>{["Başlangıç · TSİ","Karşılaşma","Lig","Doğrulanmış skor","Durum","Kapsam"].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{rows.map(match=><tr key={match.id}><td>{formatMatchTime(match.start_time)}</td><td><Link className="teams-link" href={matchHref(match)}>{match.home_team}<br/>{match.away_team}</Link></td><td>{match.league_name??"Lig belirtilmedi"}</td><td>{verifiedScoreText(match.result)??"Skor henüz doğrulanmadı"}</td><td>{statusLabel(match.status)}</td><td>{match.storage==="R2"?"Doğrulanmış arşiv":"Aktif kayıt"}<small className="table-secondary">{formatMatchTime(match.last_updated_at??match.result?.verified_at)}</small></td></tr>)}</tbody></table></div>}</div>
+    : cards ? <div className="match-cards">{rows.map(match=><MatchCard key={match.id} match={match}
+        action={<><Link className="text-link" href={matchHref(match)}>Maç detayı</Link><RecordedAnalysisLink match={match}/></>}/>)}</div>
+    : <div className="records-scroll" tabIndex={0} role="region" aria-label="Maç ve oran tablosu"><table className="records-table"><caption className="sr-only">Türkiye saatine göre maçlar ve doğrulanmış sonuçlar</caption><thead><tr>{["Başlangıç · TSİ","Karşılaşma","Lig","Doğrulanmış skor","Durum","Kapsam"].map(label=><th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{rows.map(match=><tr key={match.id}><td>{formatMatchTime(match.start_time)}</td><td><Link className="teams-link" href={matchHref(match)}>{match.home_team}<br/>{match.away_team}</Link><RecordedAnalysisLink match={match}/></td><td>{match.league_name??"Lig belirtilmedi"}</td><td>{verifiedScoreText(match.result)??"Skor henüz doğrulanmadı"}</td><td>{statusLabel(match.status)}</td><td>{match.storage==="R2"?"Doğrulanmış arşiv":"Aktif kayıt"}<small className="table-secondary">{formatMatchTime(match.last_updated_at??match.result?.verified_at)}</small></td></tr>)}</tbody></table></div>}</div>
   </section>
   {data?.warnings.length ? <div className="center-notice" role="alert">Bazı arşiv kayıtları doğrulanamadığı için gösterilmedi. <button className="quiet-button" onClick={reload}>Yeniden dene</button></div>:null}
   <nav className="match-pagination" aria-label="Maç sayfaları"><button className="quiet-button" disabled={page===0||!rows} onClick={()=>setPage(page-1)}>Önceki</button><span aria-live="polite">Sayfa {page+1}</span><button className="quiet-button" disabled={!rows||!data?.next_cursor} onClick={()=>{setCursors([...cursors.slice(0,page+1),data!.next_cursor!]);setPage(page+1);}}>Sonraki</button></nav>
