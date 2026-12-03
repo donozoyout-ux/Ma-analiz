@@ -178,7 +178,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
  const sourceFailures=(data?.failures.length??0)+(r2?.failures.length??0)>0;
  const clear=()=>{setLeague("all");setStatusFilter("upcoming");setDay("");setQuery("");};
  return <>
-  {(!statusMode || statusMode==="scheduled") && <R2DailyBulletin />}
+  {variant!=="home" && (!statusMode || statusMode==="scheduled") && <R2DailyBulletin />}
   <section className="card match-list-panel fixture-bulletin" aria-label="Günlük ve yaklaşan futbol maçları">
   <header className="fixture-bulletin-header">
    <div className="fixture-bulletin-title"><span className="fixture-bulletin-eyebrow"><Trophy size={14} aria-hidden="true"/> MA-ANALİZ / MAÇ BÜLTENİ</span>
