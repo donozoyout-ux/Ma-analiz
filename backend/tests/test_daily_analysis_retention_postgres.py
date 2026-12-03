@@ -84,6 +84,9 @@ def test_read_only_postgres_retention_requires_daily_snapshot_and_approval():
             assert "R2_HISTORY_API_READBACK_FAILED" not in candidate["reasons"]
             assert "FINAL_RESULT_NOT_VERIFIED_IN_SQL_AND_HISTORY" not in candidate["reasons"]
             assert report["eligible"] == report["deleted"] == 0
+            unknown = daily_analysis_plan(session, store, now=NOW, effective_hours=None)
+            assert unknown["effective_policy_hours"] is None
+            assert "EFFECTIVE_POLICY_NOT_VERIFIED" in unknown["matches"][0]["reasons"]
             assert {"job_runs", "archive_jobs", "system_settings", "historical_ingest_days"} <= set(report["protected_tables"])
             assert session.scalar(select(func.count()).select_from(ActiveMatch).where(ActiveMatch.id == match_id)) == 1
             assert session.scalar(select(func.count()).select_from(MatchResult).where(MatchResult.match_id == match_id)) == 1

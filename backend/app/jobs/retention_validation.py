@@ -219,7 +219,9 @@ def daily_analysis_plan(session, store, *, now, effective_hours, limit=25):
         blockers = set(row["reasons"]) | {"APPROVED_CLEANUP_PLAN_REQUIRED"}
         if unknown_dependencies:
             blockers.add("UNKNOWN_FOREIGN_KEY_DEPENDENCY")
-        if effective_hours != 48:
+        if effective_hours is None:
+            blockers.add("EFFECTIVE_POLICY_NOT_VERIFIED")
+        elif effective_hours != 48:
             blockers.add("EFFECTIVE_POLICY_REQUIRES_REVIEW")
         sql_result = session.scalar(select(MatchResult).where(MatchResult.match_id == match_id))
         history = None
@@ -259,7 +261,7 @@ def daily_analysis_plan(session, store, *, now, effective_hours, limit=25):
             "scope": plan["scope"], "protected_tables": list(lc.PROTECTED), **import_preflight.flags()}
 
 
-def run_daily_analysis_plan():
+def run_daily_analysis_plan(*, effective_hours=None):
     from app.core.config import Settings
     from app.jobs.retention_errors import error_code
     import os
@@ -267,6 +269,7 @@ def run_daily_analysis_plan():
     names = ("database_url", "r2_endpoint", "r2_bucket", "r2_access_key_id", "r2_secret_access_key")
     cfg = Settings(_env_file=None, **{name: os.getenv(f"DAILY_RETENTION_READ_{name.upper()}") or None for name in names})
     report = {"mode": "READ_ONLY_DRY_RUN", "status": "NOT_RUN", "eligible": 0, "deleted": 0,
+              "effective_policy_hours": effective_hours, "review_policy_hours": 48,
               "protected_tables": list(lc.PROTECTED), **import_preflight.flags()}
     if not cfg.database_url_valid or not cfg.r2_configured:
         return {**report, "reason": "DEDICATED_READ_ONLY_SQL_AND_R2_CREDENTIALS_REQUIRED"}
@@ -278,7 +281,7 @@ def run_daily_analysis_plan():
             store = import_preflight.bounded_store(cfg)
             with closing(store.client):
                 return daily_analysis_plan(session, store, now=datetime.now(timezone.utc),
-                                           effective_hours=cfg.operational_retention_hours,
+                                           effective_hours=effective_hours,
                                            limit=cfg.lifecycle_batch_size)
     except Exception as exc:
         return {**report, "status": "FAILED", "error_code": error_code(exc, "RETENTION")}
@@ -288,9 +291,13 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--daily-analysis-plan", action="store_true")
+    parser.add_argument("--effective-hours", type=int, choices=range(1, 49),
+                        help="Previously verified runtime retention policy for the read-only plan.")
     args = parser.parse_args(argv)
+    if args.effective_hours is not None and not args.daily_analysis_plan:
+        parser.error("--effective-hours requires --daily-analysis-plan")
     try:
-        report = run_daily_analysis_plan() if args.daily_analysis_plan else run()
+        report = run_daily_analysis_plan(effective_hours=args.effective_hours) if args.daily_analysis_plan else run()
     except Exception:
         report = {"status": "FAILED", "error_code": "RETENTION_VALIDATION_CONFIGURATION_FAILED", **import_preflight.flags()}
     rendered = json.dumps(report, ensure_ascii=True, indent=2, default=str)
