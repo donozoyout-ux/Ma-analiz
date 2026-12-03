@@ -33,11 +33,13 @@ type Form = Sample & { wins?: number; draws?: number; losses?: number; points_pe
   clean_sheet_rate?: number; scoreless_rate?: number; form?: string[] };
 type Rate = { hits: number; matches: number; rate: number | null };
 type Team = { team: string; technical?: Technical; form: Form; windows: Record<string, Form>; home: Form; away: Form;
-  coverage: { unscored: number; unproven: number; requested: number; used: number };
+  coverage: { unscored: number; unproven: number; requested: number; used: number; eligible?: number };
   goal_trends: Sample & { total_goals: Record<string, { over: Rate; under: Rate }>;
     both_teams_score: { yes: Rate; no: Rate }; team_goals_over: Record<string, Rate>;
     half_time: Form & { status: string } } };
 type Report = { status: string; cutoff: string; mode: string; teams: [Team, Team];
+  analysis_delivery?: "SNAPSHOT" | "COMPUTED"; model_version?: string; generated_at?: string;
+  source_evidence?: { fixture_revision?: string | null; input_revisions?: string[] };
   assessment: { advantage: keyof typeof edgeLabels; scores: [number, number]; gap: number; edge_threshold: number;
     weights: Record<keyof typeof indicators, number>; components: Record<keyof typeof indicators, number>[];
     stronger_indicators: (keyof typeof indicators)[][] } | null };
@@ -157,8 +159,9 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
   const scope = `${league}/${season}`;
   const blocked = league === "tr.1" && season >= "2026-2027" ? "BLOCKED_SOURCE_LICENSE"
     : season === "2027-2028" ? "WAITING_FOR_SOURCE" : "";
-  const teams = names?.scope === scope ? names.teams : [];
-  const ready = teams.includes(home) && teams.includes(away) && home !== away &&
+  const catalogReady = names?.scope === scope;
+  const teams = catalogReady ? names.teams : dailyEnabled && daily ? [home, away] : [];
+  const ready = catalogReady && teams.includes(home) && teams.includes(away) && home !== away &&
     (mode !== "historical" || Boolean(before));
   const query = new URLSearchParams({ league, season, home_team: home, away_team: away, mode, last, include_technical: "true" });
   if (mode === "historical") query.set("before", before);
@@ -184,7 +187,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
   }, [blocked, daily, dailyEnabled]);
 
   useEffect(() => {
-    if (blocked) return;
+    if (blocked || dailyEnabled) return;
     const controller = new AbortController();
     read<{ teams: string[] }>("r2/teams", new URLSearchParams({ league, season }), controller.signal)
       .then(data => { if (!controller.signal.aborted) {
@@ -193,7 +196,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       } })
       .catch(error => { if (!controller.signal.aborted) setCatalogError({ scope, message: error.message }); });
     return () => controller.abort();
-  }, [blocked, league, scope, season]);
+  }, [blocked, dailyEnabled, league, scope, season]);
 
   useEffect(() => {
     if (!active) return;
@@ -230,10 +233,10 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
         <label>Sezon<select value={season} onChange={event => { setSeason(event.target.value); setHome(""); setAway(""); }}>
           {archiveSeasons.map(value => <option key={value}>{value}</option>)}
         </select></label>
-        <label>Ev sahibi<select value={teams.includes(home) ? home : ""} disabled={!teams.length} onChange={event => setHome(event.target.value)}>
+        <label>Ev sahibi<select value={teams.includes(home) ? home : ""} disabled={!catalogReady} onChange={event => setHome(event.target.value)}>
           <option value="">Takım seçin</option>{teams.map(team => <option key={team} disabled={team === away}>{team}</option>)}
         </select></label>
-        <label>Deplasman<select value={teams.includes(away) ? away : ""} disabled={!teams.length} onChange={event => setAway(event.target.value)}>
+        <label>Deplasman<select value={teams.includes(away) ? away : ""} disabled={!catalogReady} onChange={event => setAway(event.target.value)}>
           <option value="">Takım seçin</option>{teams.map(team => <option key={team} disabled={team === home}>{team}</option>)}
         </select></label>
         <label>Örneklem<select value={last} onChange={event => setLast(event.target.value)}>
@@ -244,9 +247,10 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
         </select></label>
         {mode === "historical" && <label>Maç tarihi<input type="date" value={before} onChange={event => setBefore(event.target.value)} required /></label>}
       </div>
-      <button type="submit" disabled={!ready}>Analiz et</button>
+      {dailyEnabled ? <button type="button" onClick={() => setDailyEnabled(false)}>Takım listesini aç</button>
+        : <button type="submit" disabled={!ready}>Analiz et</button>}
     </form>
-    {blocked ? <p role="status">{messages[blocked]}</p> : catalogError?.scope === scope
+    {blocked ? <p role="status">{messages[blocked]}</p> : dailyEnabled ? null : catalogError?.scope === scope
       ? <p role="alert">{catalogError.message}</p> : names?.scope !== scope
         ? <p role="status">Takım listesi okunuyor…</p> : !teams.length
           ? <p role="status">Bu sezonda arşivlenmiş takım bulunamadı.</p> : null}
@@ -254,8 +258,23 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       {tabs.map((title, index) => <button key={title} type="button" aria-pressed={tab === index} onClick={() => setTab(index)}>{title}</button>)}
     </nav>
     {error ? <p role="alert">{error}</p> : !report ? <p role="status">
-      {active || (dailyEnabled && !blocked) ? "Doğrulanmış skorlar okunuyor…" : "Takımları seçip analizi çalıştırın."}
+      {dailyEnabled && !blocked ? "Hazır analiz aranıyor. Gerekirse doğrulanmış verilerden hesaplanacak…"
+        : active ? "Doğrulanmış skorlar okunuyor…" : "Takımları seçip analizi çalıştırın."}
     </p> : <>
+      {report.analysis_delivery && <div className={styles.muted}>
+        <p>{report.analysis_delivery === "SNAPSHOT" ? "Hazır arşiv analizi" : "İstek üzerine hesaplandı"}
+          {report.model_version && ` · Model ${report.model_version}`}
+          {report.generated_at && <> · Üretim <time dateTime={report.generated_at}>
+            {new Date(report.generated_at).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}
+          </time></>}
+        </p>
+        <p>OpenFootball kaynak bildirimi
+          {report.source_evidence?.fixture_revision && ` · Fikstür sürümü ${report.source_evidence.fixture_revision.slice(0, 12)}`}
+          {report.source_evidence?.input_revisions?.length
+            ? ` · Girdi sürümü ${report.source_evidence.input_revisions.map(revision => revision.slice(0, 12)).join(", ")}` : ""}
+          {report.teams.map(team => ` · ${team.team} n=${team.coverage.eligible ?? team.coverage.used}`)}
+        </p>
+      </div>}
       <p className={styles.muted}>Kesim {report.cutoff} · {report.mode === "historical" ? "Tarihsel maç öncesi" : "Güncel betimleyici"}</p>
       {report.status !== "AVAILABLE" && <p role="status">{messages[report.status]}</p>}
       {tab === 0 && <>

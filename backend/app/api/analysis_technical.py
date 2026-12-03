@@ -11,6 +11,7 @@ from app.models import ActiveMatch, ActiveStatistic, MatchResult
 from app.storage import lifecycle
 
 METRICS = {"Corner Kicks": "corners_for", "Yellow Cards": "yellow_cards", "Red Cards": "red_cards"}
+METRIC_NAMES = ("corners_for", "corners_against", "yellow_cards", "red_cards")
 MAX_ROWS = 250
 
 
@@ -82,4 +83,5 @@ def attach_team_metrics(profiles, league, season, cutoff):
     except HTTPException:
         metrics = {name: {"status": "NOT_VERIFIED"} for name in names}
     for profile in profiles:
-        profile["technical"] = metrics[profile["team"]]
+        technical = metrics[profile["team"]]
+        profile["technical"] = {**technical, "metrics": {**dict.fromkeys(METRIC_NAMES), **technical.get("metrics", {})}}

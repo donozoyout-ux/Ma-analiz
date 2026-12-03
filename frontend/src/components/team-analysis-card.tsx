@@ -9,7 +9,7 @@ export type FormSample = {
 };
 type Metric = { average: number; matches: number };
 export type Technical = { status: string; metrics?: Partial<Record<
-  "corners_for" | "corners_against" | "yellow_cards" | "red_cards", Metric
+  "corners_for" | "corners_against" | "yellow_cards" | "red_cards", Metric | null
 >> };
 export type TeamProfile = {
   team: string; windows?: Partial<Record<number, FormSample>>; home: FormSample; away: FormSample;

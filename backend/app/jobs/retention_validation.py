@@ -7,6 +7,7 @@ import hashlib
 from pathlib import Path
 
 from sqlalchemy import bindparam, func, select, text
+from uuid import UUID
 
 from app.jobs import import_preflight, retention
 from app.models import (ActiveMatch, ActiveOdds, ActiveStatistic, Coupon, CouponItem, JobRun,
@@ -196,19 +197,107 @@ def run(settings=None):
     return output
 
 
+def daily_analysis_plan(session, store, *, now, effective_hours, limit=25):
+    """Inspect one page inside a read-only transaction. No execution adapter."""
+    from app.analysis.r2_match_analysis import ISTANBUL
+    from app.api.match_center import detail_view, league_id
+    from app.jobs.daily_analysis_snapshot import lookup_daily_snapshot
+    from app.jobs.daily_analysis_worker import ArchiveReads
+    from app.jobs.european_league_r2 import LEAGUES, source_block
+
+    if session.execute(text("SHOW transaction_read_only")).scalar_one() != "on":
+        raise RuntimeError("READ_ONLY_TRANSACTION_REQUIRED")
+    store = ArchiveReads(store, limit=2_000)
+    plan, _ = lc.plan(session, store, now=now, hours=48, limit=limit)
+    matches = []
+    unknown_dependencies = lc.unknown_dependencies(session)
+    for row in plan["records"]:
+        if row["dataset"] != "matches":
+            continue
+        match_id = UUID(row["record"].split(":", 1)[1])
+        match = session.get(ActiveMatch, match_id)
+        blockers = set(row["reasons"]) | {"APPROVED_CLEANUP_PLAN_REQUIRED"}
+        if unknown_dependencies:
+            blockers.add("UNKNOWN_FOREIGN_KEY_DEPENDENCY")
+        if effective_hours != 48:
+            blockers.add("EFFECTIVE_POLICY_REQUIRES_REVIEW")
+        sql_result = session.scalar(select(MatchResult).where(MatchResult.match_id == match_id))
+        history = None
+        try:
+            history = detail_view(session, match_id, source="history", now=now, store=store)
+        except Exception:
+            blockers.add("R2_HISTORY_API_READBACK_FAILED")
+        final = (history or {}).get("result") or {}
+        if (match.status != "FINISHED" or sql_result is None or sql_result.status != "FINAL"
+                or sql_result.verified_at is None or not final
+                or (final["home_score"], final["away_score"]) != (sql_result.home_score, sql_result.away_score)
+                or final["verified_at"] != lc.aware(sql_result.verified_at).isoformat()):
+            blockers.add("FINAL_RESULT_NOT_VERIFIED_IN_SQL_AND_HISTORY")
+        source = (history or {}).get("source") or {}
+        if (str(source.get("native_id")) != match.provider_match_id or sql_result is None
+                or sql_result.provider != match.provider or sql_result.provider_result_id != match.provider_match_id):
+            blockers.add("SOURCE_IDENTITY_NOT_VERIFIED_IN_HISTORY")
+        league = league_id(match.league_id)
+        if league in LEAGUES:
+            snapshot = None
+            try:
+                if not source_block(league, match.season):
+                    day = lc.aware(match.start_time).astimezone(ISTANBUL).date()
+                    # An OpenFootball native fixture UUID must match exactly. Other providers
+                    # require a reviewed cross-source identity before their snapshot can qualify.
+                    if match.provider == "openfootball":
+                        snapshot = lookup_daily_snapshot(store, league, match.season, day,
+                                                         match.home_team, match.away_team, match.provider_match_id)
+            except Exception:
+                blockers.add("DAILY_ANALYSIS_READBACK_FAILED")
+            if snapshot is None:
+                blockers.add("DAILY_ANALYSIS_ARCHIVE_NOT_PROVEN")
+        matches.append({"match_id": str(match_id), "action": "KEEP", "reasons": sorted(blockers)})
+
+    return {"mode": "READ_ONLY_DRY_RUN", "status": "RETAIN_ALL", "effective_policy_hours": effective_hours,
+            "review_policy_hours": 48, "eligible": 0, "deleted": 0, "matches": matches,
+            "scope": plan["scope"], "protected_tables": list(lc.PROTECTED), **import_preflight.flags()}
+
+
+def run_daily_analysis_plan():
+    from app.core.config import Settings
+    from app.jobs.retention_errors import error_code
+    import os
+
+    names = ("database_url", "r2_endpoint", "r2_bucket", "r2_access_key_id", "r2_secret_access_key")
+    cfg = Settings(_env_file=None, **{name: os.getenv(f"DAILY_RETENTION_READ_{name.upper()}") or None for name in names})
+    report = {"mode": "READ_ONLY_DRY_RUN", "status": "NOT_RUN", "eligible": 0, "deleted": 0,
+              "protected_tables": list(lc.PROTECTED), **import_preflight.flags()}
+    if not cfg.database_url_valid or not cfg.r2_configured:
+        return {**report, "reason": "DEDICATED_READ_ONLY_SQL_AND_R2_CREDENTIALS_REQUIRED"}
+    if cfg.operational_delete_enabled or cfg.auto_retention_delete_enabled:
+        return {**report, "status": "BLOCKED", "reason": "DELETE_GATES_MUST_BE_DISABLED"}
+    try:
+        with retention.storage_session(cfg, readonly=True) as session:
+            session.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+            store = import_preflight.bounded_store(cfg)
+            with closing(store.client):
+                return daily_analysis_plan(session, store, now=datetime.now(timezone.utc),
+                                           effective_hours=cfg.operational_retention_hours,
+                                           limit=cfg.lifecycle_batch_size)
+    except Exception as exc:
+        return {**report, "status": "FAILED", "error_code": error_code(exc, "RETENTION")}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--daily-analysis-plan", action="store_true")
     args = parser.parse_args(argv)
     try:
-        report = run()
+        report = run_daily_analysis_plan() if args.daily_analysis_plan else run()
     except Exception:
         report = {"status": "FAILED", "error_code": "RETENTION_VALIDATION_CONFIGURATION_FAILED", **import_preflight.flags()}
     rendered = json.dumps(report, ensure_ascii=True, indent=2, default=str)
     if args.output:
         args.output.write_text(rendered + "\n", encoding="utf-8")
     print(rendered)
-    return 0 if report["status"] in {"NO_ELIGIBLE_RECORDS", "ELIGIBLE_RECORDS_FOUND"} else 1
+    return 0 if report["status"] in {"NO_ELIGIBLE_RECORDS", "ELIGIBLE_RECORDS_FOUND", "RETAIN_ALL"} else 1
 
 
 if __name__ == "__main__":

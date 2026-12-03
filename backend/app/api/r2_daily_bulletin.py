@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.api.european_league_r2 import verify_metadata
+from app.api.european_league_r2 import archive_receipt, verify_metadata
 from app.jobs.european_league_r2 import BUCKET, digest, prefix_for, source_block, source_for, source_versions
 from app.jobs.archive_inventory import merge_archives, read_legacy
 from app.storage.r2 import R2ObjectStore, parquet_rows
@@ -37,7 +37,7 @@ def _season(day: date) -> str:
     return f"{year}-{year + 1}"
 
 
-def read_day(store, league: str, season: str, day: date) -> list[dict]:
+def read_day(store, league: str, season: str, day: date, *, with_receipt=False) -> list[dict]:
     """Only open manifests for the requested day; verify each receipt and row."""
     source = source_for(league, season)
     prefix = prefix_for(source)
@@ -46,6 +46,7 @@ def read_day(store, league: str, season: str, day: date) -> list[dict]:
     approved = {pin.revision: (rank, pin)
                 for rank, pin in enumerate(source_versions(league, season))}
     candidates: dict[int, list[dict]] = {}
+    receipts = {}
     raw_hashes: dict[int, str] = {}
     score_evidence: dict[str, tuple[int, int]] = {}
     for obj in manifests:
@@ -54,7 +55,7 @@ def read_day(store, league: str, season: str, day: date) -> list[dict]:
         legacy = obj.key == f"{manifest_prefix}.json"
         if not legacy and obj.key != f"{manifest_prefix}/{manifest_sha}.json":
             raise ValueError("DAILY_MANIFEST_KEY_MISMATCH")
-        verify_metadata(store, obj.key, len(manifest_raw), manifest_sha)
+        manifest_info = verify_metadata(store, obj.key, len(manifest_raw), manifest_sha)
         m = json.loads(manifest_raw)
         if m.get("revision") not in approved:
             raise ValueError("DAILY_UNAPPROVED_REVISION")
@@ -76,7 +77,7 @@ def read_day(store, league: str, season: str, day: date) -> list[dict]:
         payload = store.get_object(key)
         if len(payload) != m.get("size") or digest(payload) != sha:
             raise ValueError("DAILY_PARQUET_SHA_MISMATCH")
-        verify_metadata(store, key, len(payload), sha)
+        parquet_info = verify_metadata(store, key, len(payload), sha)
         rows = parquet_rows(payload)
         if (not rows or len(rows) != m.get("row_count")
                 or len({r["id"] for r in rows}) != len(rows)
@@ -88,6 +89,8 @@ def read_day(store, league: str, season: str, day: date) -> list[dict]:
         if rank in candidates and candidates[rank] != rows:
             raise ValueError("DAILY_SAME_REVISION_CONFLICT")
         candidates[rank] = rows
+        if with_receipt:
+            receipts.setdefault(rank, []).append(archive_receipt(pin, m, manifest_info, parquet_info))
         for r in rows:
             if r["regulation"] is not None:
                 score = tuple(r["regulation"])
@@ -99,6 +102,10 @@ def read_day(store, league: str, season: str, day: date) -> list[dict]:
     ids = {r["id"]: r for r in latest}
     if any(k not in ids or ids[k]["regulation"] is None for k in score_evidence):
         raise ValueError("DAILY_SCORE_REGRESSION")
+    if with_receipt:
+        proof = min(receipts[max(candidates)], key=lambda r: (
+            r["observed_at"] is None, r["observed_at"] or "", r["manifest_key"]))
+        return [{**row, "archive_receipt": proof} for row in latest]
     return latest
 
 

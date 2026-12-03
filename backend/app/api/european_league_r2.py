@@ -22,7 +22,19 @@ def observed_at(*objects):
     return max(times)
 
 
-def read_season(store, source, *, expected_raw_sha=None, with_observation=False):
+def archive_receipt(pin, manifest, manifest_info, parquet_info):
+    stamp = observed_at(manifest_info, parquet_info)
+    return {
+        "manifest_key": manifest_info.key, "manifest_sha256": manifest_info.metadata["sha256"],
+        "parquet_key": parquet_info.key, "parquet_sha256": manifest["sha256"],
+        "raw_sha256": manifest["raw_sha256"], "revision": pin.revision,
+        "source_url": pin.url, "licence": pin.licence, "licence_url": pin.licence_url,
+        "observed_at": stamp.isoformat() if stamp else None,
+    }
+
+
+def read_season(store, source, *, expected_raw_sha=None, with_observation=False,
+                with_receipt=False, before=None):
     prefix = prefix_for(source)
     manifest_prefix = f"{prefix}/manifests/"
     versions = {
@@ -31,14 +43,21 @@ def read_season(store, source, *, expected_raw_sha=None, with_observation=False)
     }
     snapshots = {}
     observation_times = {}
+    receipts = {}
     raw_hashes = {}
     score_evidence = {}
     for item in store.list_objects(manifest_prefix):
+        if before is not None:
+            partition_day = date.fromisoformat(item.key[len(manifest_prefix):][:10])
+            if partition_day >= before:
+                continue
         raw = store.get_object(item.key)
         checksum = digest(raw)
         manifest_info = verify_metadata(store, item.key, len(raw), checksum)
         manifest = json.loads(raw)
         day = date.fromisoformat(manifest["date"])
+        if before is not None and day != partition_day:
+            raise ValueError("UNEXPECTED_MANIFEST_DAY")
         legacy = item.key == f"{manifest_prefix}{day}.json"
         sha = manifest["sha256"]
         if not re.fullmatch(r"[0-9a-f]{64}", sha):
@@ -80,11 +99,13 @@ def read_season(store, source, *, expected_raw_sha=None, with_observation=False)
             raise ValueError("PARQUET_SCOPE_OR_ROW_COUNT_MISMATCH")
         if snapshots.setdefault((rank, day), rows_by_id) != rows_by_id:
             raise ValueError("SOURCE_REVISION_CONFLICT")
-        if with_observation:
+        if with_observation or with_receipt:
             stamp = observed_at(manifest_info, parquet_info)
             previous_stamp = observation_times.get((rank, day))
             if stamp is not None and (previous_stamp is None or stamp < previous_stamp):
                 observation_times[rank, day] = stamp
+            if with_receipt:
+                receipts.setdefault((rank, day), []).append(archive_receipt(pin, manifest, manifest_info, parquet_info))
         for row in day_rows:
             if row["regulation"] is not None:
                 score = tuple(row["regulation"])
@@ -107,8 +128,17 @@ def read_season(store, source, *, expected_raw_sha=None, with_observation=False)
     if any(match_id not in matches or matches[match_id][1]["regulation"] is None
            for match_id in score_evidence):
         raise ValueError("SOURCE_SCORE_REGRESSION")
-    return [{**row, "observed_at": observation_times.get((rank, date.fromisoformat(row["date"])))}
-            if with_observation else row for rank, row in matches.values()]
+    output = []
+    for rank, row in matches.values():
+        key = (rank, date.fromisoformat(row["date"]))
+        if with_observation:
+            row = {**row, "observed_at": observation_times.get(key)}
+        if with_receipt:
+            proof = min(receipts[key], key=lambda r: (
+                r["observed_at"] is None, r["observed_at"] or "", r["manifest_key"]))
+            row = {**row, "archive_receipt": proof}
+        output.append(row)
+    return output
 
 
 def verify_metadata(store, key, size, checksum):
