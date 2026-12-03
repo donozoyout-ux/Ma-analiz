@@ -84,6 +84,7 @@ export function fixture(url, mode) {
   evaluated:0,model_version:'venue-poisson-v3.1',excluded:{MISSING_PREMATCH_PUBLICATION:100}}};
  if(path.startsWith('/api/v1/analysis/'))return {body:null};
  if(mode==='empty')return {body:[]};
+ if(path==='/api/v1/predictions/daily')return {body:{status:'NO_ELIGIBLE_FIXTURES',ai_configured:false,published:[],statistical:[]}};
  if(path==='/api/v1/predictions')return {body:[{id:'synthetic-prediction',match_id:uid,created_at:clock,analysis_timestamp:clock,published_at:null,market:'MATCH_RESULT',selection:'HOME',probability:.5,confidence:.5,model_version:'SENTETİK-TEST',evidence_status:'NOT_VERIFIED',status:'PENDING',settled_at:null}]};
  if(path==='/api/v1/performance')return {body:[{date:'2026-11-25',predictions:2,wins:1,losses:1,hit_rate:.5,paper_pl:null}]};
  if(path==='/api/v1/coupons')return {body:[{id:'synthetic-coupon',created_at:clock,type:'PAPER_PENDING',total_odds:null,confidence:null,status:'PENDING',items:[]}]};

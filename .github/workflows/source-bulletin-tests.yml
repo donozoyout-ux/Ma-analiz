@@ -4,6 +4,12 @@ on:
     paths:
       - 'backend/app/api/source_bulletin.py'
       - 'backend/app/api/daily_prediction.py'
+      - 'backend/app/analysis/groq.py'
+      - 'backend/app/analysis/daily_prediction.py'
+      - 'backend/app/analysis/prediction_publication.py'
+      - 'backend/app/jobs/daily_prediction_worker.py'
+      - 'backend/tests/test_groq_daily_predictions.py'
+      - 'backend/tests/test_prediction_publication_postgres.py'
       - 'backend/app/jobs/daily_analysis_*.py'
       - 'backend/app/jobs/retention_validation.py'
       - 'backend/tests/test_daily_analysis_*.py'

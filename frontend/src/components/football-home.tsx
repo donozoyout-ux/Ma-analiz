@@ -1,22 +1,64 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowUpRight, BrainCircuit, CalendarDays, ChartNoAxesCombined, Layers3, RefreshCw, ShieldCheck, Sparkles } from "lucide-react";
 import { useApiList } from "@/lib/use-api-list";
 import { type Match, formatMatchTime, istanbulDay, summarizeTodaysMatches } from "@/lib/matches";
-import { type PredictionSummary } from "@/lib/football-summary";
+import { dailyAnalysisHref } from "@/lib/daily-analysis-link";
 import { SourceBulletin } from "./source-bulletin";
 import { archiveHref } from "@/lib/archive-scope";
 
-type Prediction = PredictionSummary & {
- market?: string | null;
- selection?: string | null;
- model_version?: string | null;
- probability?: number | null;
- confidence?: number | null;
- published_at?: string | null;
+type DailyCard = {
+ match_id: string; day: string; league: string; season: string; league_name: string;
+ home_team: string; away_team: string; kickoff: string | null; model_version: string;
+ source_revision: string; status: string; risk: string; publication_receipt: string | null;
+ publication_status: "PUBLISHED" | "UNPUBLISHED";
+ coverage: {league: number; home: number; away: number};
+ markets: Record<string,{selection:string;probability:number}>;
+ ai: { status: string; sections?: Record<string, {evidence_id:string;text:string}[]> };
 };
+type DailyFeed = { status: string; ai_configured: boolean; published: DailyCard[]; statistical: DailyCard[] };
+
+const marketLabels: Record<string,string> = {"1X2":"Maç sonucu", OVER_UNDER_2_5:"2,5 gol", BTTS:"Karşılıklı gol"};
+const selectionLabels: Record<string,string> = {OVER:"Üst",UNDER:"Alt",YES:"Var",NO:"Yok"};
+const reasons: Record<string,string> = {
+ NO_ELIGIBLE_FIXTURES: "Bugün uygun maç yok.",
+ AWAITING_ANALYSIS: "Doğrulanmış bülten maçları için analiz hazırlanması bekleniyor.",
+ SOURCE_UNAVAILABLE: "Doğrulanmış kaynağa ulaşılamıyor.",
+ INSUFFICIENT_DATA: "Maç öncesi örneklem yetersiz.",
+ MODEL_NOT_CALIBRATED: "Model pazar eşiklerini geçmedi.",
+};
+const percent = new Intl.NumberFormat("tr-TR",{style:"percent",maximumFractionDigits:1});
+
+function DailyPredictionCard({item}:{item:DailyCard}) {
+ const published = item.publication_status === "PUBLISHED" && Boolean(item.publication_receipt);
+ const commentary = item.ai.sections?.summary ?? [];
+ return <article className="stitch-home-prediction-card">
+  <div className="stitch-home-card-head">
+   <div><div className="stitch-home-card-meta"><span>{item.league_name}</span>
+    <span>{item.kickoff ? formatMatchTime(item.kickoff) : item.day}</span></div>
+    <h3>{item.home_team} — {item.away_team}</h3></div>
+   <span className="stitch-home-evidence">{published ? "Yayımlanmış tahmin" : "İstatistiksel analiz"}</span>
+  </div>
+  {item.status === "CALIBRATED" && Object.keys(item.markets).length > 0 ? <div className="stitch-home-pick">
+   {Object.entries(item.markets).map(([market,entry])=><div key={market}>
+    <small>{marketLabels[market]}</small><strong>{selectionLabels[entry.selection] ?? entry.selection}</strong>
+    <span>{percent.format(entry.probability)} model olasılığı</span>
+   </div>)}
+  </div> : <p>{reasons[item.status] ?? "Kalibre edilmiş model seçimi yok."}</p>}
+  <p>Risk {item.risk === "LIMITED_DATA" ? "sınırlı örneklem" : "model belirsizliği"} ·
+   Lig {item.coverage.league} · İç saha {item.coverage.home} · Deplasman {item.coverage.away} maç</p>
+  {item.ai.status === "AVAILABLE" && commentary.length > 0
+    ? <p>{commentary.map(claim=>claim.text).join(" ")}</p>
+    : <p>{item.ai.status === "AI_INVALID_OUTPUT" ? "AI yorumu kanıt doğrulamasından geçemedi." : "AI değerlendirmesi kullanılamıyor."}</p>}
+  <footer className="stitch-home-card-footer">
+   <small>OpenFootball {item.source_revision.slice(0,12)} · {item.model_version}</small>
+   <Link href={dailyAnalysisHref({league:item.league,season:item.season,day:item.day,
+     home:item.home_team,away:item.away_team,matchId:item.match_id})}>Detaylı Analiz <ArrowUpRight size={14}/></Link>
+  </footer>
+ </article>;
+}
 type HomeTab = "predictions" | "fixtures" | "results";
 const ARCHIVED_LEAGUES = [
  {id:"en.pl",name:"Premier League",country:"İngiltere",accent:"#7041a3"},
@@ -27,9 +69,6 @@ const ARCHIVED_LEAGUES = [
  {id:"be.1",name:"Pro League",country:"Belçika",accent:"#b88422"},
  {id:"tr.1",name:"Süper Lig",country:"Türkiye",accent:"#dd3541"},
 ] as const;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const text = (value: unknown) => typeof value === "string" && value.trim() ? value : "—";
-
 function SummaryTile({label,value,note,Icon,tone}:{
  label:string;value:string|number;note:string;Icon:typeof CalendarDays;tone?:"mint"|"amber";
 }) {
@@ -41,7 +80,22 @@ function SummaryTile({label,value,note,Icon,tone}:{
 
 export function FootballHome() {
  const matches = useApiList<Match>("matches?limit=500");
- const predictions = useApiList<Prediction>("predictions?limit=500");
+ const [feed,setFeed] = useState<{data?:DailyFeed;error?:boolean}>({});
+ const [feedVersion,setFeedVersion] = useState(0);
+ useEffect(()=>{
+  const controller = new AbortController();
+  const timeout = setTimeout(()=>controller.abort("timeout"),15000);
+  fetch("/api/v1/predictions/daily",{signal:controller.signal,cache:"no-store"})
+   .then(async response=>{
+    if(!response.ok) throw new Error();
+    const data:DailyFeed = await response.json();
+    if(!Array.isArray(data.published)||!Array.isArray(data.statistical)) throw new Error();
+    if(!controller.signal.aborted)setFeed({data});
+   })
+   .catch(()=>{if(controller.signal.reason!=="unmount")setFeed({error:true});})
+   .finally(()=>clearTimeout(timeout));
+  return ()=>{clearTimeout(timeout);controller.abort("unmount");};
+ },[feedVersion]);
  const [today,setToday] = useState("");
  const [tab,setTab] = useState<HomeTab>("predictions");
  useEffect(()=>{
@@ -50,11 +104,10 @@ export function FootballHome() {
   return ()=>clearInterval(timer);
  },[]);
  const todayMatches=matches.rows && today ? summarizeTodaysMatches(matches.rows,today) : null;
- const todaysPredictions=predictions.rows && today ? predictions.rows.filter(p=>p && p.created_at && istanbulDay(p.created_at)===today) : null;
- const recentPredictions=useMemo(()=>[...(predictions.rows??[])].filter(p=>p && typeof p.match_id==="string").sort((a,b)=>String(b.created_at).localeCompare(String(a.created_at))).slice(0,4),[predictions.rows]);
- const matchLookup=useMemo(()=>new Map((matches.rows??[]).filter(m=>m && typeof m.id==="string").map(m=>[m.id,m])),[matches.rows]);
+ const published=feed.data?.published.filter(item=>item.publication_status==="PUBLISHED" && item.publication_receipt)??[];
+ const statistical=feed.data?.statistical.filter(item=>item.publication_status==="UNPUBLISHED")??[];
  const dateLabel=today ? new Date(today+"T12:00:00+03:00").toLocaleDateString("tr-TR",{day:"numeric",month:"short",year:"numeric"}) : "Türkiye saati";
- const refresh=()=>{matches.refresh();predictions.refresh();};
+ const refresh=()=>{matches.refresh();setFeed({});setFeedVersion(value=>value+1);};
  const tabs: {id:HomeTab;label:string}[]=[
   {id:"predictions",label:"AI Tahminleri"},
   {id:"fixtures",label:"Yaklaşan Bülten"},
@@ -72,7 +125,7 @@ export function FootballHome() {
 
   <section className="stitch-home-kpis" aria-label="Özet metrikler">
    <SummaryTile label="BUGÜN SQL MAÇLARI" value={matches.error?"—":todayMatches?.total??"—"} note={matches.error?"Veri okunamadı":todayMatches?"SQL'de kayıtlı maçlar":"Veri okunuyor"} Icon={CalendarDays}/>
-   <SummaryTile label="AI TAHMİNİ HAZIR" value={predictions.error?"—":todaysPredictions?.length??"—"} note={predictions.error?"Veri okunamadı":"Bugün kaydedilen; yayın kanıtı yok"} Icon={BrainCircuit} tone="mint"/>
+   <SummaryTile label="AI TAHMİNİ HAZIR" value={feed.data?published.length:"—"} note="Maç öncesi yayın kaydı" Icon={BrainCircuit} tone="mint"/>
    <SummaryTile label="MODEL İSABETİ (30G)" value="—" note="Kalıcı yayın/sonuç kanıtı bekleniyor" Icon={ShieldCheck} tone="mint"/>
    <SummaryTile label="ÖNERİLEN KOMBİNASYON" value="—" note="Doğrulanmış oran ve kupon yok" Icon={Layers3} tone="amber"/>
   </section>
@@ -99,35 +152,28 @@ export function FootballHome() {
       aria-selected={tab===t.id} aria-controls={"stitch-home-panel-"+t.id}
       tabIndex={tab===t.id?0:-1} className={tab===t.id?"is-active":""}
       onClick={()=>setTab(t.id)}
-      onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();const index=tabs.findIndex(item=>item.id===tab);const direction=e.key==="ArrowRight"?1:-1;const next=tabs[(index+direction+tabs.length)%tabs.length].id;setTab(next);requestAnimationFrame(()=>document.getElementById("stitch-home-tab-"+next)?.focus());}}}>{t.label}{t.id==="predictions"&&predictions.rows!==null ? " ("+recentPredictions.length+")" : ""}</button>)}
+      onKeyDown={e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();const index=tabs.findIndex(item=>item.id===tab);const direction=e.key==="ArrowRight"?1:-1;const next=tabs[(index+direction+tabs.length)%tabs.length].id;setTab(next);requestAnimationFrame(()=>document.getElementById("stitch-home-tab-"+next)?.focus());}}}>{t.label}{t.id==="predictions"&&feed.data ? " ("+published.length+")" : ""}</button>)}
     </div>
     <Link href="/matches" className="stitch-home-all-link">Tüm maçlar ve filtreler <ArrowUpRight size={16} aria-hidden="true"/></Link>
    </div>
    <div id="stitch-home-panel-predictions" role="tabpanel" aria-labelledby="stitch-home-tab-predictions" hidden={tab!=="predictions"}>
-    <div className="stitch-home-predictions">
-     {predictions.error||matches.error ? <div className="stitch-home-blank" role="alert"><strong>Tahmin kayıtları okunamadı</strong><p>Mevcut veriyi göstermiyoruz; kayıt veya oran üretilmedi.</p><button type="button" className="quiet-button" onClick={refresh}>Tekrar dene</button></div>
-      : predictions.rows===null||matches.rows===null ? <div className="stitch-home-blank" role="status">Kayıtlı tahminler yükleniyor…</div>
-      : recentPredictions.length===0 ? <div className="stitch-home-blank"><BrainCircuit size={26} aria-hidden="true"/><strong>Henüz yayınlanmış AI tahmini bulunmuyor</strong><p>Güvenilir kaynaklardan yeterli veriyle üretilmiş ve kaydedilmiş tahminler burada listelenecek. Şu anda sahte maç seçimi, oran veya başarı yüzdesi gösterilmiyor.</p><Link className="stitch-home-blank-link" href="/predictions">Tahmin kayıtlarını aç</Link></div>
-      : recentPredictions.map(p=>{
-       const match=matchLookup.get(p.match_id);
-       const hasId=UUID.test(p.match_id);
-       const name=match?match.home_team+" — "+match.away_team:"Maç eşleşmesi bekleniyor";
-       const possible=typeof p.probability==="number"&&Number.isFinite(p.probability)&&p.probability>=0&&p.probability<=1?p.probability:null;
-       return <article className="stitch-home-prediction-card" key={p.id}>
-        <div className="stitch-home-card-head">
-         <div><div className="stitch-home-card-meta"><span>{match?.league_name||"Lig belirtilmedi"}</span><span>{match?formatMatchTime(match.start_time):"—"}</span></div><h3>{name}</h3></div>
-         <span className="stitch-home-evidence">DOĞRULANMAMIŞ</span>
-        </div>
-        <div className="stitch-home-pick">
-         <div><small>MODEL SEÇİMİ</small><strong>{text(p.selection)}</strong><span>{text(p.market)}</span></div>
-         <div className="stitch-home-odds"><small>DOĞRULANMIŞ ORAN</small><strong>—</strong></div>
-        </div>
-        {possible!==null && <div className="stitch-home-probability"><div><span>Kaydedilmiş model olasılığı</span><strong>{"%"+(possible*100).toFixed(1)}</strong></div><div className="stitch-home-probability-track"><span style={{width:(possible*100)+"%"}}/></div><small>Olasılık tahmindir; doğrulanmış isabet oranı değildir.</small></div>}
-        <footer className="stitch-home-card-footer"><small>Kaydedildi: {formatMatchTime(p.created_at)} · {text(p.model_version)}</small>{match&&hasId?<Link href={"/matches/"+encodeURIComponent(p.match_id)}>Analizi Aç <ArrowUpRight size={14}/></Link>:<span>Maç detayı bulunamadı</span>}</footer>
-       </article>;
-      })}
-    </div>
-    <p className="stitch-home-evidence-note"><ShieldCheck size={16} aria-hidden="true"/> Geçici model kayıtları gösterilir. Yayınlandığı, oranı ve sonuç isabeti kanıtlanmayan veriler doğrulanmış performans sayılmaz.</p>
+    {feed.error ? <div className="stitch-home-blank" role="alert"><strong>Tahmin kayıtları okunamadı</strong>
+      <button type="button" className="quiet-button" onClick={refresh}>Tekrar dene</button></div>
+     : !feed.data ? <div className="stitch-home-blank" role="status">Günlük tahmin kayıtları yükleniyor…</div>
+     : <>
+       {published.length > 0 && <section aria-label="Yayımlanmış tahminler">
+        <div className="stitch-home-predictions">{published.map(item=><DailyPredictionCard key={item.match_id} item={item}/>)}</div>
+       </section>}
+       {statistical.length > 0 && <section aria-label="İstatistiksel analizler">
+        <div className="stitch-home-predictions">{statistical.map(item=><DailyPredictionCard key={item.match_id} item={item}/>)}</div>
+       </section>}
+       {!published.length && !statistical.length && <div className="stitch-home-blank">
+        <BrainCircuit size={26} aria-hidden="true"/><strong>Henüz yayınlanmış AI tahmini bulunmuyor</strong>
+        <p>{reasons[feed.data.status] ?? "Bugün gösterilebilecek analiz kaydı yok."}</p>
+        {!feed.data.ai_configured && <p>AI sağlayıcısı kullanılamıyor.</p>}
+        <Link className="stitch-home-blank-link" href="/predictions">Tahmin kayıtlarını aç</Link>
+       </div>}
+     </>}
    </div>
    <div id="stitch-home-panel-fixtures" role="tabpanel" aria-labelledby="stitch-home-tab-fixtures" hidden={tab!=="fixtures"}>
     {tab==="fixtures" && <SourceBulletin variant="home"/>}
@@ -142,7 +188,7 @@ export function FootballHome() {
    <div><span>En Başarılı Lig</span><strong>—</strong></div>
    <div><span>Ortalama Önerilen Oran</span><strong>—</strong></div>
   </section>
-  <footer className="stitch-home-footer"><span>Maç bülteni OpenLigaDB kaynak verilerinden; tahminler kaydedilmiş API verilerinden okunur. Eksik istatistik ve oranlar oluşturulmaz.</span><span>MA-ANALİZ · Beta</span></footer>
+  <footer className="stitch-home-footer"><span>Yaklaşan bülten OpenLigaDB kaynak verilerini kullanır. Tahminler doğrulanmış R2 analizi ve yayın makbuzlarından okunur.</span><span>MA-ANALİZ · Beta</span></footer>
 
 
  </div>;

@@ -81,6 +81,65 @@ def exercise(browser, width, delivery):
         context.close()
 
 
+def exercise_home(browser, width, *, empty):
+    context = browser.new_context(viewport={"width": width, "height": 844},
+                                  is_mobile=width == 390, has_touch=width == 390)
+    page = context.new_page()
+    requests = []
+    item = {"match_id": MATCH, "day": DAY, "league": LEAGUE, "season": SEASON,
+            "league_name": "Bundesliga", "home_team": HOME, "away_team": AWAY,
+            "kickoff": f"{DAY}T20:30:00+03:00", "model_version": "fixture-poisson",
+            "source_revision": "abcdef0123456789", "status": "CALIBRATED", "risk": "MODEL_UNCERTAINTY",
+            "publication_status": "PUBLISHED", "publication_receipt": "fixture-receipt",
+            "coverage": {"league": 120, "home": 10, "away": 10},
+            "markets": {"1X2": {"selection": "1", "probability": .55}},
+            "ai": {"status": "AVAILABLE", "sections": {"summary": [
+                {"evidence_id": "home_venue", "text": "Ev sahibi iç sahada puan kazandı."}]}}}
+    statistical = {**item, "match_id": "fixture-analysis", "home_team": "Örnek takım",
+                   "status": "MODEL_NOT_CALIBRATED", "risk": "LIMITED_DATA",
+                   "publication_status": "UNPUBLISHED", "publication_receipt": None,
+                   "markets": {}, "ai": {"status": "AI_UNAVAILABLE"}}
+
+    def intercept(route):
+        path = urlsplit(route.request.url).path
+        requests.append(path)
+        if path == "/api/v1/predictions/daily":
+            route.fulfill(json={"status": "NO_ELIGIBLE_FIXTURES" if empty else "AVAILABLE",
+                                "ai_configured": not empty, "published": [] if empty else [item],
+                                "statistical": [] if empty else [statistical]})
+        elif path == "/api/v1/matches":
+            route.fulfill(json=[])
+        else:
+            route.fulfill(status=503, json={"detail": "OFFLINE_SMOKE"})
+    page.route("**/api/v1/**", intercept)
+    try:
+        page.goto(BASE)
+        tab = page.get_by_role("tab", name="AI Tahminleri", exact=False)
+        expect(tab).to_have_attribute("aria-selected", "true")
+        panel = page.get_by_role("tabpanel", name="AI Tahminleri", exact=False)
+        if empty:
+            expect(panel.get_by_text("Bugün uygun maç yok.")).to_be_visible()
+            expect(panel.get_by_text("AI sağlayıcısı kullanılamıyor.")).to_be_visible()
+            assert panel.locator("article").count() == 0
+        else:
+            published = panel.get_by_role("region", name="Yayımlanmış tahminler")
+            provisional = panel.get_by_role("region", name="İstatistiksel analizler")
+            expect(published.get_by_text(f"{HOME} — {AWAY}")).to_be_visible()
+            expect(published.get_by_text("model olasılığı", exact=False)).to_be_visible()
+            expect(published.get_by_text("Ev sahibi iç sahada puan kazandı.")).to_be_visible()
+            expect(provisional.get_by_text("Model pazar eşiklerini geçmedi.")).to_be_visible()
+            expect(provisional.get_by_text("model olasılığı", exact=False)).to_have_count(0)
+            href = published.get_by_role("link", name="Detaylı Analiz").get_attribute("href")
+            assert parse_qs(urlsplit(href).query)["match_id"] == [MATCH]
+            assert published.bounding_box()["y"] < provisional.bounding_box()["y"]
+        assert "/api/v1/predictions/daily" in requests
+        assert "/api/v1/predictions" not in requests
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        print(f"Chromium {width}px daily prediction {'EMPTY' if empty else 'CARDS'} PASS")
+    finally:
+        context.close()
+
+
 def main():
     with subprocess.Popen(
         ["node", str(ROOT / ".next/standalone/server.js")], cwd=ROOT,
@@ -104,6 +163,8 @@ def main():
                     for width in (390, 1440):
                         for delivery in ("SNAPSHOT", "COMPUTED"):
                             exercise(browser, width, delivery)
+                        for empty in (False, True):
+                            exercise_home(browser, width, empty=empty)
                 finally:
                     browser.close()
         finally:
