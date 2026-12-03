@@ -68,7 +68,7 @@ def policy_for(session, match, dataset, entity=None):
     source = getattr(entity, "provider", None) or match.provider
     if dataset in {"predictions", "analyses", "coupons", "coupon_items"}:
         source = match.provider
-    if source == "openligadb" and dataset != "odds" and dataset != "statistics":
+    if source == "openligadb" and dataset not in {"odds", "statistics", "analysis_snapshots"}:
         return {"licence": "ODbL-1.0", "attribution": "Data: OpenLigaDB (https://www.openligadb.de), ODbL 1.0",
                 "reference": "https://www.openligadb.de/lizenz"}
     if (match.provider, match.provider_match_id) == ("goaloo", "3018869"):
@@ -78,7 +78,7 @@ def policy_for(session, match, dataset, entity=None):
                 and reviewed_fixture_key({"provider": match.provider, "provider_match_id": match.provider_match_id,
                     "league_id": match.league_id, "home_team": match.home_team, "away_team": match.away_team,
                     "start_time": aware(match.start_time)})
-                and dataset not in {"odds", "statistics"}):
+                and dataset not in {"odds", "statistics", "analysis_snapshots"}):
             candidate = reviewed.value.get("candidate", {})
             if candidate.get("licence") == "ODbL-1.0":
                 return {"licence": candidate["licence"], "attribution": candidate["attribution"],

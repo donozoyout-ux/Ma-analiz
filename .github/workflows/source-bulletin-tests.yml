@@ -3,9 +3,15 @@ on:
   pull_request:
     paths:
       - 'backend/app/api/source_bulletin.py'
+      - 'backend/app/api/daily_prediction.py'
+      - 'backend/app/jobs/daily_analysis_*.py'
+      - 'backend/app/jobs/retention_validation.py'
+      - 'backend/tests/test_daily_analysis_*.py'
       - 'backend/app/providers/openligadb.py'
       - 'backend/tests/test_source_bulletin.py'
       - 'frontend/src/components/source-bulletin.tsx'
+      - 'frontend/src/components/advanced-match-analysis.tsx'
+      - 'frontend/scripts/test-daily-analysis-browser.py'
       - 'frontend/src/app/globals.css'
       - 'frontend/src/components/football-home.tsx'
       - 'frontend/src/components/match-center.tsx'
@@ -20,6 +26,20 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: daily_ci
+          POSTGRES_PASSWORD: daily_ci_test_only
+          POSTGRES_DB: daily_analysis_ci
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U daily_ci -d daily_analysis_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,7 +55,8 @@ jobs:
           BUNDESLIGA_INGEST_DRY_RUN: 'true'
           AUTO_RETENTION_DELETE_ENABLED: 'false'
           OPERATIONAL_DELETE_ENABLED: 'false'
-        run: python -m pytest tests/test_source_bulletin.py tests/test_european_cups.py tests/test_bundesliga_ingestion.py -q
+          DAILY_ANALYSIS_TEST_POSTGRES_URL: postgresql+psycopg://daily_ci:daily_ci_test_only@127.0.0.1:5432/daily_analysis_ci
+        run: python -m pytest -q
   frontend:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -55,3 +76,9 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python scripts/test-daily-analysis-browser.py

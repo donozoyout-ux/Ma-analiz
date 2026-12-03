@@ -1,6 +1,7 @@
 """Bounded read-only team metrics from permitted, verified SQL observations."""
 from collections import defaultdict
 from contextlib import contextmanager
+from hashlib import sha256
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select
@@ -11,10 +12,11 @@ from app.models import ActiveMatch, ActiveStatistic, MatchResult
 from app.storage import lifecycle
 
 METRICS = {"Corner Kicks": "corners_for", "Yellow Cards": "yellow_cards", "Red Cards": "red_cards"}
+METRIC_NAMES = ("corners_for", "corners_against", "yellow_cards", "red_cards")
 MAX_ROWS = 250
 
 
-def team_metrics(session, league, season, teams, cutoff):
+def team_metrics(session, league, season, teams, cutoff, *, archive_receipts=None):
     by_name = {team_key(team): team for team in teams}
     rows = session.execute(
         select(ActiveMatch, MatchResult, ActiveStatistic)
@@ -42,6 +44,7 @@ def team_metrics(session, league, season, teams, cutoff):
         return {team: {"status": "NOT_VERIFIED"} for team in teams}
 
     observations = defaultdict(dict)
+    sources = defaultdict(list)
     for match, result, stat in rows:
         sides = [by_name.get(team_key(match.home_team)), by_name.get(team_key(match.away_team))]
         if not any(sides) or not lifecycle.technical_valid(stat, result, cutoff, match):
@@ -49,18 +52,33 @@ def team_metrics(session, league, season, teams, cutoff):
         permission = lifecycle.policy_for(session, match, "statistics", stat)
         if not permission or (permission["licence"], permission["reference"]) != (stat.licence, stat.permission_reference):
             continue
+        if archive_receipts is not None:
+            grant = lifecycle.policy_for(session, match, "analysis_snapshots", stat)
+            if grant != permission:
+                continue
         fixture = (lifecycle.aware(match.start_time), team_key(match.home_team), team_key(match.away_team))
         stamp = lifecycle.aware(stat.observed_at)
         values = (stat.home_value, stat.away_value)
         key = (fixture, stat.name)
         revisions = observations[key]
         revisions.setdefault(stamp, set()).add(values)
+        if archive_receipts is not None:
+            sources[key, stamp].append({
+                "provider": stat.provider, "provider_statistic_id": stat.provider_statistic_id,
+                "source_url": stat.source_url, "licence": permission["licence"],
+                "permission_reference": permission["reference"], "verified_at": lifecycle.aware(stat.verified_at).isoformat(),
+                "sha256": sha256(lifecycle.json_bytes(lifecycle.sql_snapshot(stat))).hexdigest(),
+            })
 
     samples = defaultdict(lambda: defaultdict(list))
-    for ((_, home, away), metric), revisions in observations.items():
-        values = revisions[max(revisions)]
+    for (fixture, metric), revisions in observations.items():
+        _, home, away = fixture
+        latest = max(revisions)
+        values = revisions[latest]
         if len(values) != 1:
             continue
+        if archive_receipts is not None:
+            archive_receipts.extend(sources[(fixture, metric), latest])
         home_value, away_value = next(iter(values))
         for key, own, opposing in ((home, home_value, away_value), (away, away_value, home_value)):
             if key in by_name:
@@ -74,7 +92,7 @@ def team_metrics(session, league, season, teams, cutoff):
             for team in teams}
 
 
-def attach_team_metrics(profiles, league, season, cutoff):
+def attach_team_metrics(profiles, league, season, cutoff, *, preserve_archived=False):
     names = [profile["team"] for profile in profiles]
     try:
         with contextmanager(read_db)() as session:
@@ -82,4 +100,10 @@ def attach_team_metrics(profiles, league, season, cutoff):
     except HTTPException:
         metrics = {name: {"status": "NOT_VERIFIED"} for name in names}
     for profile in profiles:
-        profile["technical"] = metrics[profile["team"]]
+        technical = metrics[profile["team"]]
+        archived = profile.get("technical") if preserve_archived else None
+        values = {**dict.fromkeys(METRIC_NAMES), **technical.get("metrics", {})}
+        if archived and archived["status"] == "AVAILABLE":
+            values.update({name: value for name, value in archived["metrics"].items() if value is not None})
+            technical = archived
+        profile["technical"] = {**technical, "metrics": values}

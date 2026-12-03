@@ -223,6 +223,15 @@ def test_permitted_team_metrics_use_latest_revision_and_do_not_impute_red_cards(
         "yellow_cards": {"average": 2, "matches": 1},
     }
     assert metrics[away]["metrics"]["corners_for"] == {"average": 0, "matches": 1}
+    receipts = []
+    archived = team_metrics(session, "de.bl1", match.season, [home, away], NOW, archive_receipts=receipts)
+    assert archived[home]["status"] == "NOT_AVAILABLE" and not receipts
+    permission.value = {**permission.value, "datasets": ["statistics", "analysis_snapshots"]}
+    session.commit()
+    archived = team_metrics(session, "de.bl1", match.season, [home, away], NOW, archive_receipts=receipts)
+    assert archived == metrics
+    assert {r["provider_statistic_id"] for r in receipts} == {"1", "2"}
+    assert all(len(r["sha256"]) == 64 for r in receipts)
     session.delete(permission)
     session.commit()
     assert team_metrics(session, "de.bl1", match.season, [home, away], NOW)[home] == {

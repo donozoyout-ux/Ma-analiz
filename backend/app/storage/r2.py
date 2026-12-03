@@ -122,6 +122,25 @@ class R2ObjectStore(ParquetObjectStoreMixin):
         finally:
             body.close()
 
+    def get_object_bounded(self, key: str, limit: int) -> bytes:
+        if limit <= 0:
+            raise ValueError("ARCHIVE_BYTE_BUDGET")
+        response = self.client.get_object(Bucket=self.bucket, Key=key)
+        with response["Body"] as body:
+            if response["ContentLength"] > limit:
+                raise ValueError("ARCHIVE_BYTE_BUDGET")
+            payload = body.read(limit + 1)
+        if len(payload) > limit or len(payload) != response["ContentLength"]:
+            raise ValueError("ARCHIVE_BYTE_BUDGET")
+        return payload
+
+    def list_objects_bounded(self, prefix: str, limit: int) -> list[ObjectInfo]:
+        response = self.client.list_objects_v2(Bucket=self.bucket, Prefix=prefix, MaxKeys=limit)
+        if response.get("IsTruncated"):
+            raise ValueError("ARCHIVE_LIST_LIMIT")
+        return [ObjectInfo(item["Key"], item["Size"], item.get("ETag"),
+                           last_modified=item.get("LastModified")) for item in response.get("Contents", [])]
+
     def head_object(self, key: str) -> ObjectInfo | None:
         try:
             result = self.client.head_object(Bucket=self.bucket, Key=key)
@@ -183,6 +202,18 @@ class InMemoryObjectStore(ParquetObjectStoreMixin):
 
     def list_objects(self, prefix: str = "") -> list[ObjectInfo]:
         return [self.head_object(key) for key in sorted(self._objects) if key.startswith(prefix)]
+
+    def get_object_bounded(self, key: str, limit: int) -> bytes:
+        body = self.get_object(key)
+        if limit <= 0 or len(body) > limit:
+            raise ValueError("ARCHIVE_BYTE_BUDGET")
+        return body
+
+    def list_objects_bounded(self, prefix: str, limit: int) -> list[ObjectInfo]:
+        objects = self.list_objects(prefix)
+        if len(objects) > limit:
+            raise ValueError("ARCHIVE_LIST_LIMIT")
+        return objects
 
     def object_exists(self, key: str) -> bool:
         return key in self._objects

@@ -1,4 +1,5 @@
 """Read-only entry points for rule-based archive analysis and retrospective lessons."""
+from contextvars import ContextVar
 from datetime import date, datetime
 
 from botocore.config import Config
@@ -16,6 +17,38 @@ from app.storage.r2 import R2ObjectStore
 router = APIRouter(prefix="/analysis/r2", tags=["R2 match analysis"])
 # Production-only 30-second cache. No errors or unverified archive reads cached.
 _VERIFIED_SEASONS = VerifiedReadCache(ttl_seconds=30, max_entries=12)
+READ_METRICS = ContextVar("analysis_read_metrics", default=None)
+
+
+class MeasuredReads:
+    def __init__(self, store, metrics):
+        self.store = store
+        self.metrics = metrics
+
+    def __getattr__(self, name):
+        operation = getattr(self.store, name)
+        if name not in {"list_objects", "head_object", "get_object", "list_objects_bounded", "get_object_bounded"}:
+            return operation
+
+        def measured(*args):
+            self.metrics["r2_reads"] += 1
+            return operation(*args)
+        return measured
+
+
+def measured_store(store):
+    metrics = READ_METRICS.get()
+    if metrics is None:
+        return store
+    events = getattr(getattr(getattr(store, "client", None), "meta", None), "events", None)
+    if events is None:
+        return MeasuredReads(store, metrics)
+
+    def count_request(**kwargs):
+        metrics["r2_reads"] += 1
+
+    events.register("before-send.s3", count_request)
+    return store
 
 
 def load(league: str, season: str):
@@ -26,9 +59,18 @@ def load(league: str, season: str):
         try:
             if store.bucket != BUCKET:
                 raise ValueError("ARCHIVE_BUCKET_MISMATCH")
-            return (_VERIFIED_SEASONS.get((store.bucket, league, season), lambda: read_snapshot(store, league, season))
-                    if get_settings().app_env.strip().lower() == "production"
-                    else read_snapshot(store, league, season))
+            metrics = READ_METRICS.get()
+
+            def read():
+                if metrics is not None:
+                    metrics["season_cache"] = "MISS"
+                return read_snapshot(measured_store(store), league, season)
+
+            if get_settings().app_env.strip().lower() == "production":
+                if metrics is not None:
+                    metrics["season_cache"] = "HIT"
+                return _VERIFIED_SEASONS.get((store.bucket, league, season), read)
+            return read()
         finally:
             store.client.close()
     except Exception as exc:

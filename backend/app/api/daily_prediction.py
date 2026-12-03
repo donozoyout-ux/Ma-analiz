@@ -1,18 +1,31 @@
 """V3 daily comparisons, experimental probabilities and evidence-gated evaluation."""
 from datetime import date, datetime
+import logging
+from time import monotonic
 from typing import Annotated, Literal
 
+from botocore.config import Config
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.analysis import advanced_match_analysis as descriptive
 from app.analysis import daily_prediction as model
 from app.api.analysis_technical import attach_team_metrics
 from app.analysis.r2_match_analysis import ISTANBUL, LEAGUES, cutoff_at, team_key
-from app.api.r2_match_analysis import load
-from app.jobs.european_league_r2 import SEASONS, source_block
+from app.analysis.verified_read_cache import VerifiedReadCache
+from app.api.r2_match_analysis import READ_METRICS, load, measured_store
+from app.core.config import get_settings
+from app.jobs.daily_analysis_snapshot import DAILY_MODEL, lookup_daily_snapshot
+from app.jobs.european_league_r2 import BUCKET, SEASONS, source_block, source_versions
+from app.storage.r2 import R2ObjectStore
 
 router = APIRouter(prefix="/analysis/v3", tags=["Daily match analysis V3"])
 Team = Annotated[str, Query(min_length=1, max_length=150)]
+_READY = VerifiedReadCache(ttl_seconds=30, max_entries=64)
+LOGGER = logging.getLogger("uvicorn.error")
+
+
+class SnapshotMissing(Exception):
+    pass
 
 
 def scope(league: str, season: str):
@@ -23,7 +36,7 @@ def scope(league: str, season: str):
     return league, season
 
 
-def match_scope(
+def validated_match(
     scope_key: Annotated[tuple[str, str], Depends(scope)],
     day: date,
     home_team: Team,
@@ -36,6 +49,14 @@ def match_scope(
     home, away = team_key(home_team), team_key(away_team)
     if not home or not away or home == away:
         raise HTTPException(422, detail="INVALID_COMPARISON_SCOPE")
+    return league, season, day, home, away, match_id
+
+
+ValidatedMatch = Annotated[tuple, Depends(validated_match)]
+
+
+def match_scope(selection: ValidatedMatch):
+    league, season, day, home, away, match_id = selection
     rows = load(league, season)
     matches = [row for row in rows if row["date"] == day.isoformat()
                and (match_id is None or row["id"] == match_id)
@@ -65,18 +86,73 @@ def context(league, season, match, cutoff, *, history=()):
     }
 
 
+def ready_analysis(selection, metrics):
+    def read():
+        metrics["snapshot_cache"] = "MISS"
+        store = R2ObjectStore(client_config=Config(
+            connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 1}))
+        try:
+            if store.bucket != BUCKET:
+                raise ValueError("ARCHIVE_BUCKET_MISMATCH")
+            report = lookup_daily_snapshot(measured_store(store), *selection)
+            if report is None:
+                raise SnapshotMissing
+            return report
+        finally:
+            store.client.close()
+
+    try:
+        if get_settings().app_env.strip().lower() == "production":
+            metrics["snapshot_cache"] = "HIT"
+            return _READY.get((BUCKET, *selection), read)
+        return read()
+    except SnapshotMissing:
+        return None
+    except Exception:
+        metrics["snapshot_cache"] = "UNAVAILABLE"
+        return None
+
+
 @router.get("/daily-match")
-def daily_match(selected: MatchScope, include_technical: bool = False):
-    league, season, rows, match = selected
+def daily_match(selection: ValidatedMatch, include_technical: bool = False):
+    league, season, day, _, _, _ = selection
     now = datetime.now(ISTANBUL)
-    history = [row for row in rows if row["date"] < match["date"] and row["id"] != match["id"]]
-    used = model.known_before(history, match, now, require_evidence=False)
-    report = descriptive.compare(history, match["home_team"], match["away_team"], now, False, 10)
-    if include_technical:
-        attach_team_metrics(report["teams"], league, season, min(now, cutoff_at(date.fromisoformat(match["date"]))))
-    return {**context(league, season, match, now, history=used), **report,
-            "cutoff": now.isoformat(), "mode": "current", "sample_size": len(used),
-            "limitations": ["DESCRIPTIVE_CURRENT_SNAPSHOT", "KICKOFF_UNKNOWN", "SELECTED_SEASON_ONLY"]}
+    started = monotonic()
+    metrics = {"snapshot_cache": "SKIPPED", "season_cache": "SKIPPED", "r2_reads": 0,
+               "delivery": "UNAVAILABLE", "compute_ms": 0.0}
+    token = READ_METRICS.set(metrics)
+    try:
+        report = ready_analysis(selection, metrics) if day <= now.date() else None
+        if report is None:
+            _, _, rows, match = match_scope(selection)
+            cutoff = min(now, cutoff_at(day))
+            history = [row for row in rows if row["date"] < day.isoformat()]
+            used = model.known_before(history, match, cutoff, require_evidence=True)
+            compute_started = monotonic()
+            calculated = descriptive.compare(history, match["home_team"], match["away_team"], cutoff, True, 10)
+            metrics["compute_ms"] = round((monotonic() - compute_started) * 1000, 2)
+            report = {**context(league, season, match, cutoff, history=used), **calculated,
+                      "model_version": DAILY_MODEL, "analysis_delivery": "COMPUTED",
+                      "generated_at": datetime.now(ISTANBUL).isoformat(),
+                      "cutoff": cutoff.isoformat(), "mode": "historical", "sample_size": len(used),
+                      "limitations": ["KICKOFF_UNKNOWN", "SOURCE_REPORTED_SCORES", "SELECTED_SEASON_ONLY"]}
+            urls = set(report["source_evidence"]["input_source_urls"])
+            pins = source_versions(league, season)
+            report["source_evidence"]["input_revisions"] = sorted({pin.revision for pin in pins if pin.url in urls})
+            report["source_evidence"]["fixture_revision"] = next(
+                (pin.revision for pin in pins if pin.url == match.get("source_url")), None)
+        if include_technical:
+            if report["analysis_delivery"] == "SNAPSHOT":
+                attach_team_metrics(report["teams"], league, season, min(now, cutoff_at(day)), preserve_archived=True)
+            else:
+                attach_team_metrics(report["teams"], league, season, min(now, cutoff_at(day)))
+        metrics["delivery"] = report["analysis_delivery"]
+        return report
+    finally:
+        READ_METRICS.reset(token)
+        LOGGER.info("daily_analysis snapshot_cache=%s season_cache=%s r2_reads=%d delivery=%s compute_ms=%.2f duration_ms=%.2f",
+                    metrics["snapshot_cache"], metrics["season_cache"], metrics["r2_reads"], metrics["delivery"],
+                    metrics["compute_ms"], (monotonic() - started) * 1000)
 
 
 @router.get("/probabilities")

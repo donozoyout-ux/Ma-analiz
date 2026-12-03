@@ -1,0 +1,67 @@
+name: Daily analysis dry-run
+on:
+  workflow_dispatch:
+    inputs:
+      day:
+        description: Istanbul fixture date (YYYY-MM-DD), blank for today
+        type: string
+        required: false
+      max_matches:
+        description: Maximum fixtures to process (1-100)
+        type: number
+        default: 100
+      read_r2:
+        description: Use the dedicated read-only R2 credentials
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-analysis-dry-run-${{ inputs.day || 'today' }}
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - name: Verify snapshot and repeat-run contract with in-memory fixtures
+        env:
+          DAILY_ANALYSIS_FIXTURE_REPORT: daily-analysis-fixture-report.json
+        run: python -m pytest -q tests/test_daily_analysis_snapshot.py tests/test_daily_analysis_worker.py
+      - name: Report production archive access status or run the read-only worker
+        env:
+          DAY: ${{ inputs.day }}
+          MAX_MATCHES: ${{ inputs.max_matches }}
+          READ_R2: ${{ inputs.read_r2 }}
+          DAILY_ANALYSIS_READ_DATABASE_URL: ${{ inputs.read_r2 && secrets.DAILY_ANALYSIS_READ_DATABASE_URL || '' }}
+          DAILY_ANALYSIS_READ_R2_ENDPOINT: ${{ inputs.read_r2 && secrets.DAILY_ANALYSIS_READ_R2_ENDPOINT || '' }}
+          DAILY_ANALYSIS_READ_R2_BUCKET: ${{ inputs.read_r2 && secrets.DAILY_ANALYSIS_READ_R2_BUCKET || '' }}
+          DAILY_ANALYSIS_READ_R2_ACCESS_KEY_ID: ${{ inputs.read_r2 && secrets.DAILY_ANALYSIS_READ_R2_ACCESS_KEY_ID || '' }}
+          DAILY_ANALYSIS_READ_R2_SECRET_ACCESS_KEY: ${{ inputs.read_r2 && secrets.DAILY_ANALYSIS_READ_R2_SECRET_ACCESS_KEY || '' }}
+        run: |
+          options=(--dry-run --max-matches "$MAX_MATCHES" --report daily-analysis-report.json)
+          if [[ -n "$DAY" ]]; then options+=(--day "$DAY"); fi
+          if [[ "$READ_R2" == "true" ]]; then options+=(--read-r2); fi
+          python -m app.jobs.daily_analysis_worker "${options[@]}"
+      - name: Upload dry-run evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-analysis-dry-run
+          path: backend/daily-analysis*-report.json
+          retention-days: 14
