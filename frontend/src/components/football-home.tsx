@@ -43,7 +43,7 @@ export function FootballHome() {
  const matches = useApiList<Match>("matches?limit=500");
  const predictions = useApiList<Prediction>("predictions?limit=500");
  const [today,setToday] = useState("");
- const [tab,setTab] = useState<HomeTab>("fixtures");
+ const [tab,setTab] = useState<HomeTab>("predictions");
  useEffect(()=>{
   const update=()=>setToday(istanbulDay(new Date()));
   update(); const timer=setInterval(update,60000);
@@ -56,13 +56,13 @@ export function FootballHome() {
  const dateLabel=today ? new Date(today+"T12:00:00+03:00").toLocaleDateString("tr-TR",{day:"numeric",month:"short",year:"numeric"}) : "Türkiye saati";
  const refresh=()=>{matches.refresh();predictions.refresh();};
  const tabs: {id:HomeTab;label:string}[]=[
-  {id:"predictions",label:"Öne Çıkan AI Tahminleri"},
+  {id:"predictions",label:"AI Tahminleri"},
   {id:"fixtures",label:"Yaklaşan Bülten"},
   {id:"results",label:"Sonuçlananlar"},
  ];
  return <div className="premium-dashboard stitch-home" data-testid="stitch-home">
   <header className="stitch-home-header">
-   <div><h1>Genel Bakış</h1><p>Bugünkü maç bülteni, öne çıkan AI tahmin önerileri ve model performansı.</p></div>
+   <div><h1>Genel Bakış</h1><p>Kaydedilmiş AI tahminleri, analiz sonuçları ve model performansı.</p></div>
    <div className="stitch-home-header-actions">
     <span className="stitch-home-date"><CalendarDays size={15} aria-hidden="true"/> TSİ · {dateLabel}</span>
     <Link className="stitch-home-action" href="/analysis"><Sparkles size={17} aria-hidden="true"/> Analizleri İncele</Link>
@@ -107,7 +107,7 @@ export function FootballHome() {
     <div className="stitch-home-predictions">
      {predictions.error||matches.error ? <div className="stitch-home-blank" role="alert"><strong>Tahmin kayıtları okunamadı</strong><p>Mevcut veriyi göstermiyoruz; kayıt veya oran üretilmedi.</p><button type="button" className="quiet-button" onClick={refresh}>Tekrar dene</button></div>
       : predictions.rows===null||matches.rows===null ? <div className="stitch-home-blank" role="status">Kayıtlı tahminler yükleniyor…</div>
-      : recentPredictions.length===0 ? <div className="stitch-home-blank"><BrainCircuit size={26} aria-hidden="true"/><strong>Henüz kayıtlı AI tahmini yok</strong><p>Referans tasarımın kart düzeni hazır. Model seçimi kaydedildiğinde gerçek maç ve kayıt bilgileri burada görünecek; örnek oran veya başarı yüzdesi kullanılmıyor.</p><Link className="stitch-home-blank-link" href="/predictions">Tahmin kayıtlarını aç</Link></div>
+      : recentPredictions.length===0 ? <div className="stitch-home-blank"><BrainCircuit size={26} aria-hidden="true"/><strong>Henüz yayınlanmış AI tahmini bulunmuyor</strong><p>Güvenilir kaynaklardan yeterli veriyle üretilmiş ve kaydedilmiş tahminler burada listelenecek. Şu anda sahte maç seçimi, oran veya başarı yüzdesi gösterilmiyor.</p><Link className="stitch-home-blank-link" href="/predictions">Tahmin kayıtlarını aç</Link></div>
       : recentPredictions.map(p=>{
        const match=matchLookup.get(p.match_id);
        const hasId=UUID.test(p.match_id);
