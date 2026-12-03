@@ -142,7 +142,10 @@ def daily_match(selection: ValidatedMatch, include_technical: bool = False):
             report["source_evidence"]["fixture_revision"] = next(
                 (pin.revision for pin in pins if pin.url == match.get("source_url")), None)
         if include_technical:
-            attach_team_metrics(report["teams"], league, season, min(now, cutoff_at(day)))
+            if report["analysis_delivery"] == "SNAPSHOT":
+                attach_team_metrics(report["teams"], league, season, min(now, cutoff_at(day)), preserve_archived=True)
+            else:
+                attach_team_metrics(report["teams"], league, season, min(now, cutoff_at(day)))
         metrics["delivery"] = report["analysis_delivery"]
         return report
     finally:

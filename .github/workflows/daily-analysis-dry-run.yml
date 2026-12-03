@@ -48,6 +48,7 @@ jobs:
           DAY: ${{ inputs.day }}
           MAX_MATCHES: ${{ inputs.max_matches }}
           READ_R2: ${{ inputs.read_r2 }}
+          DAILY_ANALYSIS_READ_DATABASE_URL: ${{ inputs.read_r2 && secrets.DAILY_ANALYSIS_READ_DATABASE_URL || '' }}
           DAILY_ANALYSIS_READ_R2_ENDPOINT: ${{ inputs.read_r2 && secrets.DAILY_ANALYSIS_READ_R2_ENDPOINT || '' }}
           DAILY_ANALYSIS_READ_R2_BUCKET: ${{ inputs.read_r2 && secrets.DAILY_ANALYSIS_READ_R2_BUCKET || '' }}
           DAILY_ANALYSIS_READ_R2_ACCESS_KEY_ID: ${{ inputs.read_r2 && secrets.DAILY_ANALYSIS_READ_R2_ACCESS_KEY_ID || '' }}

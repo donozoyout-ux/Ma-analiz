@@ -13,11 +13,15 @@ from sqlalchemy.schema import CreateSchema
 from app.api.match_center import IndexedHistory
 from app.core.config import Settings
 from app.db.base import Base
+from app.jobs.daily_analysis_snapshot import read_snapshot
+from app.jobs.daily_analysis_worker import run
+from app.jobs.european_league_r2 import source_for
 from app.jobs.retention import storage_session
 from app.jobs.retention_validation import daily_analysis_plan
-from app.models import ActiveMatch, MatchResult, SystemSetting
+from app.models import ActiveMatch, ActiveStatistic, MatchResult, SystemSetting
 from app.storage import lifecycle
 from app.storage.r2 import InMemoryObjectStore
+from test_daily_analysis_worker import DAY, LEAGUE, SEASON, put_day
 from test_lifecycle import NOW, fixture as match_fixture
 
 
@@ -47,6 +51,20 @@ def test_read_only_postgres_retention_requires_daily_snapshot_and_approval():
             match_id = match.id
             match.last_updated_at = result.updated_at = NOW - timedelta(hours=49)
             result.provider_result_id = match.provider_match_id
+            match.home_team, match.away_team = "A", "B"
+            permit = "https://example.com/verified-technical-data"
+            session.add(SystemSetting(key="source-reuse-policy:openligadb", value={
+                "approved": True, "provider": "openligadb", "datasets": ["statistics", "analysis_snapshots"],
+                "licence": "Technical test licence", "reference": permit, "attribution": "Offline",
+            }))
+            stamp = result.verified_at + timedelta(minutes=1)
+            session.add(ActiveStatistic(
+                match_id=match.id, provider=match.provider, provider_match_id=match.provider_match_id,
+                provider_statistic_id="corners-offline", name="Corner Kicks", unit="count", period="ftstat",
+                home_value=6, away_value=2, observed_at=stamp, verified_at=stamp,
+                source_url=permit, licence="Technical test licence", permission_reference=permit,
+                expires_at=NOW + timedelta(hours=1),
+            ))
             session.commit()
             assert lifecycle.archive_early(session, store, now=NOW)["records_written"] >= 2
 
@@ -69,6 +87,17 @@ def test_read_only_postgres_retention_requires_daily_snapshot_and_approval():
             assert {"job_runs", "archive_jobs", "system_settings", "historical_ingest_days"} <= set(report["protected_tables"])
             assert session.scalar(select(func.count()).select_from(ActiveMatch).where(ActiveMatch.id == match_id)) == 1
             assert session.scalar(select(func.count()).select_from(MatchResult).where(MatchResult.match_id == match_id)) == 1
+
+            source = InMemoryObjectStore()
+            put_day(source, source_for(LEAGUE, SEASON), DAY, [("A", "B", None)])
+            output = InMemoryObjectStore()
+            assert run(DAY, source, output=output, technical_session=session)["snapshot_readbacks"] == 1
+            obj = output.list_objects()[0]
+            entry = read_snapshot(output, obj.key, obj.metadata["sha256"])
+            fields = entry["analysis"]["report"]["teams"][0]["technical"]["metrics"]
+            assert fields["corners_for"] == {"average": 6, "matches": 1}
+            assert fields["red_cards"] is None
+            assert entry["evidence"]["technical"][0]["provider_statistic_id"] == "corners-offline"
 
         with Session(engine) as session:
             with pytest.raises(RuntimeError, match="READ_ONLY_TRANSACTION_REQUIRED"):

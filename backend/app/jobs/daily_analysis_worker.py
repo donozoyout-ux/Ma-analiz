@@ -1,23 +1,27 @@
 """Generate and verify daily analysis snapshots in memory using read-only R2 evidence."""
 from argparse import ArgumentParser
 from collections import Counter
+from contextlib import nullcontext
 from datetime import date, datetime
 from pathlib import Path
 import json
 import os
 
 from botocore.config import Config
+from sqlalchemy import text
 
 from app.analysis import advanced_match_analysis as engine
+from app.analysis.daily_prediction import known_before
 from app.analysis.r2_match_analysis import ISTANBUL, cutoff_at, deduplicate, team_key
-from app.api.analysis_technical import METRIC_NAMES
+from app.api.analysis_technical import METRIC_NAMES, team_metrics
 from app.api.european_league_r2 import read_season
 from app.api.r2_daily_bulletin import read_day
 from app.core.config import Settings
 from app.jobs.daily_analysis_snapshot import (
-    DAILY_MODEL, _write_snapshot, canonical, read_daily_snapshot, save_snapshot,
+    DAILY_MODEL, _write_snapshot, canonical, input_archive_sha256, read_daily_snapshot, save_snapshot,
 )
 from app.jobs.european_league_r2 import BUCKET, LEAGUES, SEASONS, digest, source_block, source_for
+from app.jobs.retention import storage_session
 from app.storage.r2 import InMemoryObjectStore, R2ObjectStore
 
 MAX_MATCHES = 100
@@ -61,15 +65,22 @@ class ArchiveReads:
         return body
 
 
-def _compute_entry(archive, fixture, day, history):
+def _compute_entry(archive, fixture, day, history, technical_session):
     cutoff = cutoff_at(day)
     home, away = fixture["home_team"], fixture["away_team"]
     teams = {team_key(home), team_key(away)}
     relevant = [row for row in history
                 if teams.intersection((team_key(row["home_team"]), team_key(row["away_team"])))]
     report = engine.compare(relevant, home, away, cutoff, True, 10)
+    used = known_before(relevant, fixture, cutoff, require_evidence=True)
+    latest = max((row["observed_at"] for row in used), default=None)
+    technical_receipts = []
+    technical = (team_metrics(technical_session, fixture["league"], fixture["season"], [home, away], cutoff,
+                              archive_receipts=technical_receipts) if technical_session is not None else {})
     for team in report["teams"]:
-        team["technical"] = {"status": "NOT_AVAILABLE", "metrics": dict.fromkeys(METRIC_NAMES)}
+        result = technical.get(team["team"], {"status": "NOT_AVAILABLE"})
+        team["technical"] = {**result, "metrics": {**dict.fromkeys(METRIC_NAMES), **result.get("metrics", {})}}
+    technical_receipts.sort(key=canonical)
     evidence = [fixture["archive_receipt"], *(row["archive_receipt"] for row in relevant)]
     receipts = {receipt["manifest_key"]: receipt for receipt in evidence}
     for receipt in receipts.values():
@@ -84,14 +95,16 @@ def _compute_entry(archive, fixture, day, history):
         "permission_reference": fixture["archive_receipt"]["licence_url"],
         "evidence": {
             "status": "VERIFIED", "reuse_grant": "APPROVED", "observed_before_cutoff": True,
-            "verified_archive_sha256": digest(canonical(sorted(receipts.values(), key=lambda r: r["manifest_key"]))),
+            "verified_archive_sha256": input_archive_sha256(receipts, technical_receipts),
+            "technical": technical_receipts,
             "fixture": fixture["archive_receipt"],
             "history": sorted({row["archive_receipt"]["manifest_key"] for row in relevant}),
             "receipts": receipts,
         },
         "analysis": {
-            "status": "ANALYZED", "report": {**report, "mode": "historical",
-                "cutoff": cutoff.isoformat(), "limitations": [
+            "status": "ANALYZED", "report": {**report, "mode": "historical", "sample_size": len(used),
+                "cutoff": cutoff.isoformat(), "latest_input_observation": latest.isoformat() if latest else None,
+                "input_source_urls": sorted({row["source_url"] for row in used}), "limitations": [
                     "KICKOFF_UNKNOWN", "SOURCE_REPORTED_SCORES", "DAILY_ARCHIVE_ONLY"]},
         },
     }
@@ -102,7 +115,7 @@ def _compute_entry(archive, fixture, day, history):
             **receipt}
 
 
-def run(day, source, *, max_matches=MAX_MATCHES, max_reads=MAX_READS, output=None):
+def run(day, source, *, max_matches=MAX_MATCHES, max_reads=MAX_READS, output=None, technical_session=None):
     if not 1 <= max_matches <= MAX_MATCHES or not 1 <= max_reads <= MAX_READS:
         raise ValueError("INVALID_JOB_BOUNDS")
     if output is not None and type(output) is not InMemoryObjectStore:
@@ -114,6 +127,8 @@ def run(day, source, *, max_matches=MAX_MATCHES, max_reads=MAX_READS, output=Non
     if isinstance(source, R2ObjectStore) and source.bucket != BUCKET:
         raise ValueError("ARCHIVE_BUCKET_MISMATCH")
 
+    if technical_session is not None and technical_session.scalar(text("SHOW transaction_read_only")) != "on":
+        raise PermissionError("TECHNICAL_SOURCE_REQUIRES_READ_ONLY_TRANSACTION")
     archive = output if output is not None else InMemoryObjectStore()
     reads = ArchiveReads(source, max_reads)
     results = []
@@ -143,7 +158,7 @@ def run(day, source, *, max_matches=MAX_MATCHES, max_reads=MAX_READS, output=Non
             ))
             for fixture in sorted(fixtures, key=lambda item: item["id"])[:remaining]:
                 try:
-                    records.append(_compute_entry(archive, fixture, day, history))
+                    records.append(_compute_entry(archive, fixture, day, history, technical_session))
                 except PermissionError:
                     records.append({"match_id": fixture["id"], "status": "SOURCE_REUSE_NOT_APPROVED"})
                 except Exception:
@@ -166,7 +181,7 @@ def run(day, source, *, max_matches=MAX_MATCHES, max_reads=MAX_READS, output=Non
             "production_r2_put": "NOT_RUN", "leagues": results}
 
 
-def publish_reviewed_day(day, source, destination):
+def publish_reviewed_day(day, source, destination, *, technical_session=None):
     """Write only an independently approved exact plan. No CLI or workflow registers this path."""
     enabled = os.getenv("DAILY_ANALYSIS_PUBLISH_ENABLED") == "true"
     approval = os.getenv("DAILY_ANALYSIS_APPROVED_PLAN_SHA256")
@@ -175,7 +190,7 @@ def publish_reviewed_day(day, source, destination):
     if not isinstance(source, R2ObjectStore) or source.bucket != BUCKET:
         raise PermissionError("DAILY_ANALYSIS_SOURCE_BUCKET_NOT_APPROVED")
     archive = InMemoryObjectStore()
-    plan = run(day, source, output=archive)
+    plan = run(day, source, output=archive, technical_session=technical_session)
     if plan["status"] != "CHECKED" or plan["publication_plan_sha256"] != approval:
         raise PermissionError("DAILY_ANALYSIS_APPROVED_PLAN_CHANGED")
     records = []
@@ -205,13 +220,21 @@ def main():
             name: os.getenv(f"DAILY_ANALYSIS_READ_{name.upper()}") or None
             for name in ("r2_endpoint", "r2_bucket", "r2_access_key_id", "r2_secret_access_key")
         })
-        if cfg.r2_configured:
+        technical_url = os.getenv("DAILY_ANALYSIS_READ_DATABASE_URL")
+        technical = Settings(_env_file=None, database_url=technical_url)
+        if technical_url and not technical.database_url_valid:
+            report.update(status="BLOCKED", reason="INVALID_READ_ONLY_TECHNICAL_DATABASE_URL")
+        elif cfg.r2_configured:
             store = R2ObjectStore(settings=cfg, client_config=Config(
                 connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 1}))
             try:
-                report = run(day, store, max_matches=args.max_matches, max_reads=args.max_reads)
+                with storage_session(technical, readonly=True) if technical_url else nullcontext() as session:
+                    report = run(day, store, max_matches=args.max_matches, max_reads=args.max_reads,
+                                 technical_session=session)
             except ValueError:
                 report.update(status="BLOCKED", reason="INVALID_DAY_ARCHIVE_OR_LIMITS")
+            except Exception:
+                report.update(status="BLOCKED", reason="READ_ONLY_ANALYSIS_SOURCE_UNAVAILABLE")
             finally:
                 store.client.close()
         else:

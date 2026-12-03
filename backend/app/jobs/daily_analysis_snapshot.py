@@ -66,6 +66,12 @@ def daily_prefix(league, season, day, home, away):
             f"/match={match}/model={DAILY_MODEL}/")
 
 
+def input_archive_sha256(receipts, technical):
+    source = sorted(receipts.values(), key=lambda r: r["manifest_key"])
+    combined = {"source": source, "technical": technical} if technical else source
+    return sha256(canonical(combined)).hexdigest()
+
+
 def validate_daily(entry):
     if entry["model_version"] != DAILY_MODEL or not all(
         isinstance(entry.get(key), str) and entry[key]
@@ -75,11 +81,11 @@ def validate_daily(entry):
     evidence = entry["evidence"]
     receipts = evidence["receipts"]
     fixture = evidence["fixture"]
+    technical = evidence.get("technical", [])
     if (receipts[fixture["manifest_key"]] != fixture
             or set(receipts) != set(evidence["history"]) | {fixture["manifest_key"]}
             or fixture["licence_url"] != entry["permission_reference"]
-            or sha256(canonical(sorted(receipts.values(), key=lambda r: r["manifest_key"]))).hexdigest()
-            != evidence["verified_archive_sha256"]):
+            or input_archive_sha256(receipts, technical) != evidence["verified_archive_sha256"]):
         raise ValueError("DAILY_SOURCE_RECEIPT_MISMATCH")
     approved = {(pin.revision, pin.url, pin.licence, pin.licence_url)
                 for pin in source_versions(entry["league"], entry["season"]) if pin.licence == "CC0-1.0"}
@@ -90,6 +96,10 @@ def validate_daily(entry):
                        for field in ("manifest_sha256", "parquet_sha256", "raw_sha256"))):
             raise ValueError("DAILY_SOURCE_RECEIPT_INVALID")
     report = entry["analysis"]["report"]
+    for receipt in technical:
+        if (not HEX_SHA.fullmatch(receipt["sha256"]) or not receipt["permission_reference"].startswith("https://")
+                or datetime.fromisoformat(receipt["verified_at"]) >= datetime.fromisoformat(report["cutoff"])):
+            raise ValueError("DAILY_TECHNICAL_RECEIPT_INVALID")
     if (report["status"] not in {"AVAILABLE", "INSUFFICIENT_DATA", "INSUFFICIENT_TEMPORAL_EVIDENCE"}
             or report["mode"] != "historical" or report["cutoff"][:10] != entry["day"]
             or [row["team"] for row in report["teams"]] != [entry["home_team"], entry["away_team"]]
@@ -195,14 +205,21 @@ def lookup_daily_snapshot(store, league, season, day, home, away, match_id):
     if generated != newest or (match_id is not None and entry["match_id"] != match_id):
         raise ValueError("DAILY_SNAPSHOT_SCOPE_MISMATCH")
     evidence = entry["evidence"]
+    report = dict(entry["analysis"]["report"])
+    latest = report.pop("latest_input_observation", None)
+    input_urls = report.pop("input_source_urls", [])
     return {
         "league": league, "season": season, "model_version": DAILY_MODEL,
         "match": {"id": entry["match_id"], "date": entry["day"], "home_team": entry["home_team"],
                   "away_team": entry["away_team"], "kickoff_time": None, "kickoff_status": "UNKNOWN"},
-        "analysis_delivery": "SNAPSHOT", "generated_at": generated.isoformat(),
+        "analysis_delivery": "SNAPSHOT", "generated_at": generated.isoformat(), "observation_cutoff": report["cutoff"],
         "source_evidence": {"archive": "VERIFIED_R2_SOURCE_REPORTED",
+                            "fixture_source_url": evidence["fixture"]["source_url"],
+                            "fixture_observed_at": evidence["fixture"]["observed_at"],
+                            "input_source_urls": input_urls, "latest_input_observation": latest,
                             "fixture_revision": evidence["fixture"]["revision"],
                             "input_revisions": sorted({r["revision"] for r in evidence["receipts"].values()}),
-                            "input_archive_sha256": evidence["verified_archive_sha256"]},
-        **entry["analysis"]["report"],
+                            "input_archive_sha256": evidence["verified_archive_sha256"],
+                            "technical_sources": sorted({r["source_url"] for r in evidence.get("technical", [])})},
+        **report,
     }
