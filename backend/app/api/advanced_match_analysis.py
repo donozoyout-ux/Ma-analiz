@@ -9,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from app.analysis import advanced_match_analysis as engine
 from app.api.analysis_technical import attach_team_metrics
 from app.analysis.r2_match_analysis import ISTANBUL, LEAGUES, team_key
-from app.api.r2_match_analysis import load
+from app.api.r2_match_analysis import load, history_for
 from app.core.config import get_settings
 from app.jobs.european_league_r2 import SEASONS, source_block
 
@@ -23,6 +23,9 @@ class Scope:
     mode: str
     cutoff: datetime
     last: int
+    league: str
+    season: str
+    unavailable_seasons: list[str]
 
     def resolve_team(self, name):
         for row in self.rows:
@@ -33,7 +36,8 @@ class Scope:
 
     def metadata(self):
         return {"mode": self.mode, "cutoff": self.cutoff.isoformat(),
-                "source": "VERIFIED_R2_SOURCE_REPORTED", "minimum_matches": engine.MINIMUM}
+                "source": "VERIFIED_R2_SOURCE_REPORTED", "minimum_matches": engine.MINIMUM,
+                "unavailable_seasons": self.unavailable_seasons}
 
     def profile(self, team):
         return engine.profile(self.rows, self.resolve_team(team), self.cutoff,
@@ -53,7 +57,9 @@ def analysis_scope(league: str, season: str, last: int = 5, before: date | None 
         cutoff = engine.evidence_cutoff(mode, before, datetime.now(ISTANBUL))
     except ValueError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
-    return Scope(load(league, season), mode, cutoff, last)
+    season_rows = load(league, season)
+    historical_rows, unavailable = history_for(league, season, season_rows)
+    return Scope(historical_rows, mode, cutoff, last, league, season, unavailable)
 
 
 @router.get("/team-form")
