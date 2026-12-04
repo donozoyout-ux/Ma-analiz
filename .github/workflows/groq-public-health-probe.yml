@@ -28,6 +28,17 @@ jobs:
               if status not in allowed:
                   status = "UNKNOWN"
               print("GROQ_STATUS=" + status)
+              with urlopen(Request("https://ma-analiz-2.onrender.com/api/v1/predictions/daily", headers={"Accept":"application/json"}), timeout=30) as daily_response:
+                  if daily_response.status != 200:
+                      raise RuntimeError("DAILY_HTTP_STATUS_" + str(daily_response.status))
+                  daily = json.load(daily_response)
+              published = daily.get("published")
+              statistical = daily.get("statistical")
+              if not isinstance(published,list) or not isinstance(statistical,list):
+                  raise RuntimeError("DAILY_SCHEMA_INVALID")
+              print("DAILY_FEED_STATUS=" + str(daily.get("status","UNKNOWN"))[:64])
+              print("PUBLISHED_COUNT=" + str(len(published)))
+              print("STATISTICAL_COUNT=" + str(len(statistical)))
               if status != "CONNECTED":
                   raise SystemExit(1)
           except Exception as exc:
