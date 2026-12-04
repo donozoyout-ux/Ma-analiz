@@ -1,0 +1,36 @@
+name: Groq public health probe (no secrets)
+on:
+  pull_request:
+    branches: [codex/render-single-service]
+    paths:
+      - ".github/workflows/groq-public-health-probe.yml"
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Read allowlisted AI health statuses only
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from urllib.request import Request, urlopen
+          endpoint = "https://ma-analiz-2.onrender.com/api/v1/health"
+          try:
+              with urlopen(Request(endpoint, headers={"Accept":"application/json"}), timeout=25) as response:
+                  if response.status != 200:
+                      raise RuntimeError("HTTP_STATUS_" + str(response.status))
+                  report = json.load(response)
+              allowed = {"CONNECTED","CONFIGURED","NOT_CONFIGURED","UNAVAILABLE","ERROR"}
+              status = report.get("services", {}).get("groq", "UNKNOWN")
+              if status not in allowed:
+                  status = "UNKNOWN"
+              print("GROQ_STATUS=" + status)
+              if status != "CONNECTED":
+                  raise SystemExit(1)
+          except Exception as exc:
+              print("HEALTH_PROBE_ERROR=" + type(exc).__name__)
+              raise SystemExit(1)
+          PY
