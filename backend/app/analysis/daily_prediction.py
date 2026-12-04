@@ -3,7 +3,7 @@ from collections import Counter
 from datetime import datetime
 from math import exp, isclose, isfinite, log
 
-from app.analysis.r2_match_analysis import ISTANBUL, team_key
+from app.analysis.r2_match_analysis import ISTANBUL, cutoff_at, team_key
 
 VERSION = "venue-poisson-v3.1"
 PARAMETERS = {"minimum_league_matches": 30, "venue_window": 10, "minimum_venue_matches": 5,
@@ -79,12 +79,15 @@ def settled_outcomes(score):
             "BTTS": "YES" if home and away else "NO"}
 
 
+def valid_market(market, values):
+    return (market in MARKETS and isinstance(values, dict) and values.keys() == set(MARKETS[market])
+            and all(type(p) in (float, int) and isfinite(p) and 0 <= p <= 1 for p in values.values())
+            and isclose(sum(values.values()), 1, abs_tol=1e-9))
+
+
 def valid_markets(markets):
     return isinstance(markets, dict) and markets.keys() == MARKETS.keys() and all(
-        isinstance(markets[market], dict) and markets[market].keys() == set(keys)
-        and all(type(p) in (float, int) and isfinite(p) and 0 <= p <= 1 for p in markets[market].values())
-        and isclose(sum(markets[market].values()), 1, abs_tol=1e-9)
-        for market, keys in MARKETS.items()
+        valid_market(market, values) for market, values in markets.items()
     )
 
 
@@ -136,6 +139,68 @@ def evaluate(rows, *, targets, publications):
     return {"status": "AVAILABLE" if count else "NOT_EVALUABLE",
             "evaluated": count, "excluded": dict(excluded),
             "metrics": {market: summarize(samples) for market, samples in metrics.items()} if count else None}
+
+
+# A frozen method and a chronological holdout. The raw Poisson output is eligible
+# only when it passes predeclared reliability and baseline checks for the market.
+MIN_HOLDOUT = 80
+MIN_OUTCOMES = 12
+MAX_CALIBRATION_ERROR = .08
+
+
+def calibrate(history):
+    dates = sorted({row["date"] for row in history})
+    if len(dates) < 2:
+        return {"holdout_start": None, "evaluated": 0, "markets": {}}
+    split = dates[len(dates) * 3 // 5]
+    training = [row for row in history if row["date"] < split]
+    samples = {market: [] for market in MARKETS}
+    baselines = {market: [] for market in MARKETS}
+    for row in history:
+        if row["date"] < split:
+            continue
+        cutoff = cutoff_at(datetime.fromisoformat(row["date"]).date())
+        available = known_before(training, row, cutoff, require_evidence=True)
+        _, means = fit(available, row)
+        if means is None:
+            continue
+        outcomes = [settled_outcomes(game["regulation"]) for game in available]
+        actual = settled_outcomes(row["regulation"])
+        for market, probabilities in market_probabilities(*means).items():
+            keys = MARKETS[market]
+            frequencies = Counter(item[market] for item in outcomes)
+            baseline = {key: (frequencies[key] + 1) / (len(outcomes) + len(keys)) for key in keys}
+            samples[market].append((probabilities, actual[market]))
+            baselines[market].append((baseline, actual[market]))
+    reports = {}
+    for market, sample in samples.items():
+        if not sample:
+            continue
+        metrics = summarize(sample)
+        baseline = summarize(baselines[market])
+        reliability = sum(bin["n"] * abs(bin["mean_probability"] - bin["observed_rate"])
+                          for bin in metrics["calibration"]) / (len(sample) * len(MARKETS[market]))
+        outcome_counts = Counter(actual for _, actual in sample)
+        passed = (len(sample) >= MIN_HOLDOUT and all(outcome_counts[key] >= MIN_OUTCOMES for key in MARKETS[market])
+                  and reliability <= MAX_CALIBRATION_ERROR and metrics["brier"] <= baseline["brier"]
+                  and metrics["log_loss"] <= baseline["log_loss"])
+        reports[market] = {"passed": passed, "n": len(sample), "calibration_error": reliability,
+                           "brier": metrics["brier"], "baseline_brier": baseline["brier"],
+                           "log_loss": metrics["log_loss"], "baseline_log_loss": baseline["log_loss"]}
+    return {"holdout_start": split, "evaluated": len(samples["1X2"]), "markets": reports}
+
+
+def statistical_only(history, match, cutoff, *, calibration=None):
+    used = known_before(history, match, cutoff, require_evidence=True)
+    coverage, means = fit(used, match)
+    if means is None:
+        return {"mode": "STATISTICAL_ONLY", "status": "INSUFFICIENT_DATA", "coverage": coverage,
+                "probabilities": {}, "calibration": None}
+    calibration = calibrate(used) if calibration is None else calibration
+    probabilities = {market: values for market, values in market_probabilities(*means).items()
+                     if calibration["markets"].get(market, {}).get("passed") is True}
+    return {"mode": "STATISTICAL_ONLY", "status": "CALIBRATED" if probabilities else "MODEL_NOT_CALIBRATED",
+            "coverage": coverage, "probabilities": probabilities, "calibration": calibration}
 
 
 def summarize(samples):

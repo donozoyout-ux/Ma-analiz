@@ -94,7 +94,8 @@ def test_api_daily_canonical_match_probabilities_and_license(monkeypatch):
     assert daily["match"]["home_team"] == "Bayern" and daily["match"]["kickoff_time"] is None
     assert daily["teams"][0]["windows"]["10"]["matches"] == 10
     result = client.get(f"{BASE}/probabilities", params=query).json()
-    assert result["status"] == "EXPERIMENTAL_PREVIEW" and result["publication_status"] == "UNPUBLISHED"
+    assert result["status"] == "MODEL_NOT_CALIBRATED" and result["publication_status"] == "UNPUBLISHED"
+    assert "probabilities" not in result
     assert result["sample_size"] == {"league": 36, "home": 10, "away": 10}
     historical = client.get(f"{BASE}/probabilities", params={**query, "mode": "historical"}).json()
     assert historical["status"] == "INSUFFICIENT_TEMPORAL_EVIDENCE" and "probabilities" not in historical

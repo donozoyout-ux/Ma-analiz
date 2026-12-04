@@ -1,13 +1,59 @@
 """Groq Chat Completions adapter; output remains advisory and evidence-bound."""
 from __future__ import annotations
 
+from hashlib import sha256
 import json
+from threading import Lock
+from time import monotonic
 from typing import Any
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.analysis.ai import MatchAIOutput
+
+
+class GroqError(RuntimeError):
+    pass
+
+
+def provider_error(status):
+    return {401: "HTTP_401", 403: "HTTP_403", 404: "MODEL_NOT_FOUND", 429: "HTTP_429"}.get(
+        status, "HTTP_5XX" if status >= 500 else "HTTP_ERROR")
+
+
+_health_lock = Lock()
+_health_state = None
+
+
+def groq_health(settings):
+    global _health_state
+    if settings.groq_missing_env:
+        return "NOT_CONFIGURED", None
+    if settings.groq_invalid_env:
+        return "ERROR", "INVALID_CONFIGURATION"
+    key = (settings.groq_api_key or "").strip() or (settings.ai_api_key or "").strip()
+    scope = (settings.groq_base_url, settings.groq_model, sha256(key.encode()).digest())
+    with _health_lock:
+        if _health_state and _health_state[0] == scope and monotonic() < _health_state[1]:
+            return _health_state[2]
+        try:
+            response = httpx.get(f"{settings.groq_base_url.rstrip('/')}/models",
+                                 headers={"Authorization": f"Bearer {key}"}, timeout=5)
+            if response.is_success:
+                models = response.json()["data"]
+                result = (("CONNECTED", None) if any(item["id"] == settings.groq_model for item in models)
+                          else ("UNAVAILABLE", "MODEL_NOT_FOUND"))
+            else:
+                result = "UNAVAILABLE", provider_error(response.status_code)
+        except httpx.TimeoutException:
+            result = "UNAVAILABLE", "TIMEOUT"
+        except httpx.HTTPError:
+            result = "UNAVAILABLE", "NETWORK"
+        except (TypeError, ValueError, KeyError):
+            result = "UNAVAILABLE", "INVALID_RESPONSE"
+        _health_state = scope, monotonic() + 60, result
+        return result
 
 
 class LessonOutput(BaseModel):
@@ -33,17 +79,32 @@ class GroqProvider:
         if self._owns_client:
             self._client.close()
 
-    def _chat(self, instruction: str, data: dict[str, Any]) -> dict[str, Any]:
+    def _chat(self, instruction: str, data: dict[str, Any], *, response_format=None, max_tokens=None) -> dict[str, Any]:
         request = {"model": self.model, "temperature": 0.1, "response_format": {"type": "json_object"},
                    "messages": [{"role": "system", "content": instruction},
                                 {"role": "user", "content": json.dumps(data, ensure_ascii=False, default=str)}]}
+        if response_format is not None:
+            request["response_format"] = response_format
+        if max_tokens is not None:
+            request["max_completion_tokens"] = max_tokens
+        if self.model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"} and response_format is not None:
+            request["reasoning_effort"] = "low"
         try:
             response = self._client.post(f"{self.base_url}/chat/completions", json=request,
                 headers={"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"})
+        except httpx.TimeoutException:
+            raise GroqError("TIMEOUT") from None
         except httpx.HTTPError:
-            raise RuntimeError("AI_UNAVAILABLE: Groq request failed") from None
+            raise GroqError("NETWORK") from None
         if not response.is_success:
-            raise RuntimeError(f"AI_UNAVAILABLE: Groq returned HTTP {response.status_code}")
+            code = provider_error(response.status_code)
+            if response.status_code == 400:
+                try:
+                    if response.json()["error"]["code"] in {"model_not_found", "model_decommissioned"}:
+                        code = "MODEL_NOT_FOUND"
+                except (ValueError, TypeError, KeyError):
+                    pass
+            raise GroqError(code)
         try:
             envelope = response.json()
             content = envelope["choices"][0]["message"]["content"]
@@ -53,6 +114,17 @@ class GroqProvider:
         if not isinstance(result, dict):
             raise RuntimeError("AI_INVALID_OUTPUT: Groq response was not a JSON object")
         return result
+
+    def daily_commentary(self, facts, schema):
+        response_format = {"type": "json_schema", "json_schema": {
+            "name": "daily_evidence_selection", "strict": True, "schema": schema,
+        }} if self.model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"} else {"type": "json_object"}
+        return self._chat(
+            "Türkçe maç yorumunu oluşturmak için yalnız verilen kanıt kimliklerini seç ve önem sırasına koy. "
+            "Her alan, aynı 'section' değerine sahip kanıt kimliklerinin listesidir. "
+            "summary alanına herhangi bir bölümden en fazla iki kimlik seç. "
+            "Her alanı döndür; yeni metin, sayı, oran, olasılık veya kimlik yazma.",
+            facts, response_format=response_format, max_tokens=1024)
 
     def analyze_match(self, facts: dict[str, Any]) -> dict[str, Any]:
         output = self._chat(

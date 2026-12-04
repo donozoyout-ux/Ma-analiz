@@ -70,11 +70,12 @@ def analyze_with_ai(provider: AIProvider | None, facts: dict[str, Any]) -> AIAna
     return AIAnalysis("AVAILABLE", provider.name, result.model_dump(), None)
 
 
-def create_ai_provider() -> AIProvider | None:
+def create_ai_provider(*, timeout_seconds: float = 30) -> AIProvider | None:
     """Return only explicitly configured providers; never put credentials in API output."""
     cfg = get_settings()
     if cfg.groq_configured:
         from app.analysis.groq import GroqProvider
         key = cfg.groq_api_key if (cfg.groq_api_key or "").strip() else cfg.ai_api_key
-        return GroqProvider(api_key=key or "", model=cfg.groq_model or "", base_url=cfg.groq_base_url)
+        return GroqProvider(api_key=key or "", model=cfg.groq_model or "", base_url=cfg.groq_base_url,
+                            timeout_seconds=timeout_seconds)
     return None

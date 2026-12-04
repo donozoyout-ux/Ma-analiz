@@ -11,6 +11,7 @@ import advanced from "./advanced-match-analysis.module.css";
 const reasons: Record<string, string> = {
   INSUFFICIENT_TEMPORAL_EVIDENCE: "Maç öncesi zaman kanıtı yetersiz.",
   INSUFFICIENT_DATA: "Bu sezonun doğrulanmış skorlu örneklemi yetersiz.",
+  MODEL_NOT_CALIBRATED: "Zaman ayrımlı kalibrasyon eşiklerini geçen pazar bulunamadı.",
   BLOCKED_SOURCE_LICENSE: "Bu lig ve sezon için kaynak lisansı engeli var.",
   WAITING_FOR_SOURCE: "Bu sezon için doğrulanmış kaynak bekleniyor.",
   VERIFIED_FIXTURE_NOT_FOUND: "Maç doğrulanmış arşivde bulunamadı.",
@@ -71,7 +72,7 @@ export function DailyPredictions({ match }: { match?: DailyMatch }) {
             {report.source_evidence.latest_input_observation && <p>Son R2 gözlemi {report.source_evidence.latest_input_observation}</p>}
             {report.sample_size && <p>Lig n={report.sample_size.league} · İç saha n={report.sample_size.home} · Deplasman n={report.sample_size.away}</p>}
             {report.probabilities ? <>
-              <p>Deneysel, kalibrasyonu doğrulanmamış model çıktısı. Yayın kaydı yok. Başlama saati bilinmiyor.</p>
+              <p>Kalibrasyon eşiklerini geçen istatistiksel analiz. Yayın kaydı yok.</p>
               <dl className={advanced.facts}>{Object.entries(report.probabilities).map(([market, values]) =>
                 <div key={market}><dt>{markets[market]}</dt><dd>{Object.entries(values).map(([key, value]) =>
                   `${selections[key] ?? key} %${number.format(value)}`).join(" · ")}</dd></div>)}</dl>

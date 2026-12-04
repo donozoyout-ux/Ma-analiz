@@ -244,7 +244,7 @@ try {
     await check('reference_kpi_columns_'+width,"getComputedStyle(document.querySelector('.stitch-home-kpis')).gridTemplateColumns.split(' ').length==="+(width===390?2:4));
     if(width===1440) await check('reference_desktop_full_width',"document.querySelector('.stitch-home').getBoundingClientRect().width>=900");
     await wait("!!document.querySelector('.stitch-home-prediction-card')");
-    await check('reference_real_api_prediction_'+width,"document.querySelector('.stitch-home-prediction-card').textContent.includes('SENTETİK Ev Takımı') && document.querySelector('.stitch-home-prediction-card').textContent.includes('DOĞRULANMAMIŞ') && document.querySelector('.stitch-home-prediction-card').textContent.includes('—')");
+    await check('reference_real_api_prediction_'+width,"document.querySelector('.stitch-home-prediction-card').textContent.includes('SENTETİK Ev Takımı') && document.querySelector('.stitch-home-prediction-card').textContent.includes('İstatistiksel analiz') && !document.querySelector('.stitch-home-prediction-card').textContent.includes('model olasılığı')");
     await evaluate("document.querySelector('#stitch-home-tab-fixtures').click()");
     await wait("!!document.querySelector('#stitch-home-panel-fixtures .fixture-match-card')");
     await check('fixture_cards_default_'+width,"document.querySelector('#stitch-home-panel-fixtures .fixture-card-grid')!==null && document.querySelector('#stitch-home-panel-fixtures .fixture-match-card').textContent.includes('SENTETİK')");

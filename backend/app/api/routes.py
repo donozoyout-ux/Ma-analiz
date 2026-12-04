@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID
 
-import httpx
+from app.analysis.groq import groq_health
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -83,17 +83,7 @@ def health() -> dict[str, Any]:
     r2_status = {"ACCESSIBLE": "CONNECTED", "NOT_CONFIGURED": "NOT_CONFIGURED",
                  "INVALID_CONFIGURATION": "ERROR"}.get(r2_check(settings)["status"], "UNAVAILABLE")
 
-    groq_configured = settings.groq_configured
-    groq_status = ("NOT_CONFIGURED" if settings.groq_missing_env else
-                   "ERROR" if settings.groq_invalid_env else "CONFIGURED")
-    if groq_configured:
-        try:
-            groq_key = settings.groq_api_key if (settings.groq_api_key or "").strip() else settings.ai_api_key
-            response = httpx.get(f"{settings.groq_base_url.rstrip('/')}/models",
-                headers={"Authorization": f"Bearer {groq_key}"}, timeout=5)
-            groq_status = "CONNECTED" if response.is_success else "UNAVAILABLE"
-        except httpx.HTTPError:
-            groq_status = "UNAVAILABLE"
+    groq_status, groq_reason = groq_health(settings)
 
     telegram_configured = bool(settings.telegram_bot_token and settings.telegram_chat_id)
     return {
@@ -110,6 +100,8 @@ def health() -> dict[str, Any]:
         "telegram": _component_status(telegram_configured),
         "ai": groq_status if (settings.ai_provider or "").lower() == "groq" else
               _component_status(bool(settings.ai_provider and settings.ai_api_key)),
+        "groq_health": {"status": groq_status, "reason": groq_reason,
+                        "model": settings.groq_model if groq_status == "CONNECTED" else None},
         "services": {"goaloo": goaloo_status, "sportmonks": sportmonks_status,
                      "r2": r2_status, "postgres": database, "groq": groq_status,
                      "telegram": _component_status(telegram_configured),

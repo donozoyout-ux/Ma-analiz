@@ -65,7 +65,7 @@ class ArchiveReads:
         return body
 
 
-def _compute_entry(archive, fixture, day, history, technical_session):
+def build_analysis_entry(fixture, day, history, technical_session=None):
     cutoff = cutoff_at(day)
     home, away = fixture["home_team"], fixture["away_team"]
     teams = {team_key(home), team_key(away)}
@@ -108,6 +108,12 @@ def _compute_entry(archive, fixture, day, history, technical_session):
                     "KICKOFF_UNKNOWN", "SOURCE_REPORTED_SCORES", "DAILY_ARCHIVE_ONLY"]},
         },
     }
+    return entry
+
+
+def _compute_entry(archive, fixture, day, history, technical_session):
+    entry = build_analysis_entry(fixture, day, history, technical_session)
+    report = entry["analysis"]["report"]
     receipt = save_snapshot(archive, entry, authorized=True)
     _, generated = read_daily_snapshot(archive, receipt["key"], receipt["sha256"])
     return {"match_id": fixture["id"], "analysis_status": report["status"], "generated_at": generated.isoformat(),
