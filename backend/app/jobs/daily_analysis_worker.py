@@ -4,6 +4,7 @@ from collections import Counter
 from contextlib import nullcontext
 from datetime import date, datetime
 from pathlib import Path
+from time import monotonic
 import json
 import os
 
@@ -33,13 +34,16 @@ MAX_BYTES = 128 * 1024 * 1024
 class ArchiveReads:
     """Limit source operations, list pages, and total bytes. Expose only reads."""
 
-    def __init__(self, store, limit):
+    def __init__(self, store, limit, *, deadline=None):
         self.store = store
         self.limit = limit
+        self.deadline = deadline
         self.calls = Counter()
         self.bytes = 0
 
     def charge(self, operation):
+        if self.deadline is not None and monotonic() >= self.deadline:
+            raise TimeoutError("SOURCE_READ_DEADLINE")
         if self.calls.total() >= self.limit:
             raise ValueError("SOURCE_READ_BUDGET")
         self.calls[operation] += 1

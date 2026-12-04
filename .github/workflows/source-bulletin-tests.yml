@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - 'backend/app/api/source_bulletin.py'
+      - 'backend/app/api/daily_fixtures.py'
+      - 'backend/app/analysis/daily_preview.py'
+      - 'backend/tests/test_real_daily_fixtures.py'
       - 'backend/app/api/daily_prediction.py'
       - 'backend/app/analysis/groq.py'
       - 'backend/app/analysis/daily_prediction.py'

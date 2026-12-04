@@ -29,13 +29,19 @@ class LegacyEvidence:
         return body
 
 
-def read_analysis_archive(store, league, season, *, expected_raw_sha=None):
-    source = source_for(league, season)
+def read_legacy_history(store, league, season):
     proof = LegacyEvidence(store)
-    legacy = read_legacy(proof, league, season)
+    rows = read_legacy(proof, league, season)
     stamp = observed_at(*proof.heads.values())
-    legacy = [{**row, "observed_at": stamp} for row in legacy]
-    daily = read_season(store, source, expected_raw_sha=expected_raw_sha, with_observation=True)
+    return [{**row, "observed_at": stamp} for row in rows]
+
+
+def read_analysis_archive(store, league, season, *, expected_raw_sha=None, before=None):
+    source = source_for(league, season)
+    legacy = read_legacy_history(store, league, season)
+    daily = read_season(store, source, expected_raw_sha=expected_raw_sha, with_observation=True, before=before)
+    if before is not None:
+        legacy = [row for row in legacy if row["date"] < before.isoformat()]
     rows = merge_archives(legacy, daily)
     ids = {row["id"] for row in rows}
     if len(ids) != len(rows) or any(row["league"] != league or row["season"] != season for row in rows):

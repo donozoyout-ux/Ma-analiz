@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { archiveLeagues, archiveSeasons } from "@/lib/archive-scope";
+import { formatMatchTime } from "@/lib/matches";
 import { dailyQuery, type DailyMatch } from "@/lib/daily-analysis-link";
 import Link from "next/link";
 import styles from "./r2-learning.module.css";
@@ -38,6 +39,7 @@ type Team = { team: string; technical?: Technical; form: Form; windows: Record<s
     both_teams_score: { yes: Rate; no: Rate }; team_goals_over: Record<string, Rate>;
     half_time: Form & { status: string } } };
 type Report = { status: string; cutoff: string; mode: string; teams: [Team, Team];
+  match?: { kickoff_time?: string | null };
   analysis_delivery?: "SNAPSHOT" | "COMPUTED"; model_version?: string; generated_at?: string;
   source_evidence?: { fixture_revision?: string | null; input_revisions?: string[] };
   assessment: { advantage: keyof typeof edgeLabels; scores: [number, number]; gap: number; edge_threshold: number;
@@ -221,7 +223,8 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       <p>Doğrulanmış R2 skorlarıyla takım formu, gol eğilimleri ve maç karşılaştırması.</p>
     </header>
     <AnalysisNotice />
-    {daily && dailyEnabled && <p>{daily.day} · Kesin başlama saati arşivde yok.
+    {daily && dailyEnabled && <p>{daily.day} · {report?.match?.kickoff_time
+      ? formatMatchTime(report.match.kickoff_time) + " TSİ" : "Kesin başlama saati arşivde yok."}
       {report && <Link className="ml-2 text-link"
         href={`/predictions?${dailyQuery(daily)}`}>Model olasılıklarını incele</Link>}
     </p>}
