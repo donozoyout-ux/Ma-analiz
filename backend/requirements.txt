@@ -1,4 +1,4 @@
-fastapi>=0.115,<1.0
+fastapi==0.141.1  # pre-native-telemetry; 2026-12-04 runtime regression mitigation
 uvicorn[standard]>=0.30,<1.0
 pydantic-settings>=2.5,<3.0
 sqlalchemy>=2.0,<3.0
