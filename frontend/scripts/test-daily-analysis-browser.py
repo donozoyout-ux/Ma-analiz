@@ -118,9 +118,9 @@ def exercise_home(browser, width, *, empty):
     page.route("**/api/v1/**", intercept)
     try:
         page.goto(BASE)
-        tab = page.get_by_role("tab", name="AI Tahminleri", exact=False)
+        tab = page.get_by_role("tab", name="Analiz & AI", exact=False)
         expect(tab).to_have_attribute("aria-selected", "true")
-        panel = page.get_by_role("tabpanel", name="AI Tahminleri", exact=False)
+        panel = page.get_by_role("tabpanel", name="Analiz & AI", exact=False)
         if empty:
             expect(panel.get_by_text("Bugün uygun maç yok.")).to_be_visible()
             expect(panel.get_by_text("AI sağlayıcısı kullanılamıyor.")).to_be_visible()
@@ -156,7 +156,7 @@ def exercise_recorded_home(browser, width, path):
     page.route("**/api/v1/matches?*", lambda route: route.fulfill(json=[]))
     try:
         page.goto(BASE)
-        expect(page.get_by_role("tab", name="AI Tahminleri", exact=False)).to_have_attribute("aria-selected", "true")
+        expect(page.get_by_role("tab", name="Analiz & AI", exact=False)).to_have_attribute("aria-selected", "true")
         panel = page.get_by_role("region", name="İstatistiksel analizler")
         card = panel.locator("article").first
         expect(card.get_by_role("heading", name=f"{first['home_team']} — {first['away_team']}")).to_be_visible()
