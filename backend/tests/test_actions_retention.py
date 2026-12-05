@@ -126,8 +126,9 @@ def test_workflow_is_pinned_least_privilege_and_push_is_dry_run():
     assert "contents: read" in workflow
     assert "github.event_name != 'pull_request' &&" in workflow  # PR tests cannot access the retention job
     assert "github.event_name != 'push'" in workflow and "default: dry-run" in workflow
-    assert "vars.AUTO_RETENTION_DELETE_ENABLED == 'true'" in workflow
-    assert 'if [ "$RETENTION_MODE" = auto ]' in workflow and '--mode dry-run' in workflow
+    assert "vars.AUTO_RETENTION_DELETE_ENABLED" not in workflow
+    assert "AUTO_RETENTION_DELETE_ENABLED: 'false'" in workflow
+    assert "OPERATIONAL_DELETE_ENABLED: 'false'" in workflow
     for name in actions.REQUIRED:assert "${{ secrets."+name+" }}" in workflow
     for line in workflow.splitlines():
         if "uses:" in line:

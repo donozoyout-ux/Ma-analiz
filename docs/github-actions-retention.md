@@ -16,7 +16,7 @@ Repository Settings → Secrets and variables → Actions → **Repository secre
 
 Değerleri kod, issue, log, workflow YAML veya bu dokümana yazmayın. Gerekli DB/R2 erişim yetkileri mevcut Stage 5 ile aynıdır; ağ/SSL engelleri bypass edilmez. Bu secret'lar unit-test job'una verilmez; yalnız bakım adımının ortamına aktarılır. Harici action sürümleri doğrulanmış commit SHA'larına sabitlendi ve checkout credential kalıcılığı kapatıldı.
 
-İlk kurulumda **DELETE kapalıdır**. Repository variable `AUTO_RETENTION_DELETE_ENABLED` tanımlanmaz veya `false` kalır. `OPERATIONAL_DELETE_ENABLED` workflow'da false'tur. `push` ile gelen ilk çalışma ve varsayılan workflow_dispatch girdisi her zaman dry-run'dır; repository variable yanlışlıkla true olsa da dry-run iki silme bayrağını kapatır.
+V5 workflow'unda iki silme bayrağı da etkin iş ortamında `false` değerindedir. Saatlik `auto` plan üretir. Repository variable işin ortamına aktarılmaz. GitHub, zamanlamalar için varsayılan dalın workflow tanımını kullanır.
 
 ## Zamanlamalar
 
@@ -29,7 +29,7 @@ Değerleri kod, issue, log, workflow YAML veya bu dokümana yazmayın. Gerekli D
 
 Türkiye saati UTC+3'tür; dakika değerleri aynıdır. Bunlar Render web servisine HTTP bakım çağrısı değildir; runner beş secret ile doğrudan mevcut PostgreSQL/R2 altyapısına bağlanır. Yeni scraping, Sportmonks, ücretli API veya geçmiş sezon taraması başlamaz.
 
-Her çalışmada önce secretsız otomatik test job'u geçmelidir. Auto bayrağı ileride true yapılırsa aynı Actions çalışmasında ayrıca zorunlu dry-run geçmeden auto adımı başlamaz. Ardından kısa ömürlü retention runner çalışır. Production veri/dizin raporlarının tamamı loglanmaz: durum, sayı, plan hash'i, kapasite, tutma nedenleri ve eksik değişken **adları** beyaz listeyle yazılır. Exception traceback/URL/token/nesne anahtarı/raw satırlar yayımlanmaz; ortamdaki secret değerleri ayrıca string çıktılardan redakte edilir.
+Her çalışmada önce secretsız otomatik test job'u geçmelidir. Ardından kısa ömürlü retention runner çalışır. Production veri/dizin raporlarının tamamı loglanmaz: durum, sayı, plan hash'i, kapasite, tutma nedenleri ve eksik değişken **adları** beyaz listeyle yazılır. Exception traceback/URL/token/nesne anahtarı/raw satırlar yayımlanmaz; ortamdaki secret değerleri ayrıca string çıktılardan redakte edilir.
 
 ## Stage 5 güvenliği ve audit
 
@@ -40,16 +40,6 @@ Core dry-run operational veriye salt okunur bağlanır. Actions wrapper'ı mümk
 Concurrency group `ma-analiz-retention` ve `cancel-in-progress:false`, çalışan arşiv/temizlik run'ının yeni tetikleme yüzünden iptalini önler. PostgreSQL advisory lock ayrıca runner, eski worker veya başka bakım sürecinin eşzamanlı veri işlemesini engeller. Stage 5'in bağımsız auto cursor'ı, güncel kilitli plan/hash üretimi, ORM yenileme, iki snapshot kontrolü, kaynak kimliği, izin, 48 saat, bağımlılık, VERIFIED ledger, SHA-256/sayı/tam içerik ve pre-delete yeniden okuma koşulları değişmedi.
 
 Eksik bölüm önce değişmez arşivleme yoluyla tamamlanmaya çalışılır. R2 doğrulanamazsa o bundle silinmez. Tamamlanmamış maç, sonuçlanmamış tahmin, devam eden analiz ve ilişki engelleri korunur. Silme ve asıl `retention_cleanup:<hash>` audit'i aynı SQL transaction'ındadır; GitHub scheduler audit'i bunun yerine geçmez. Metadata, kaynak kimlikleri, kullanıcılar, ayarlar ve R2 nesneleri silinmez. Migration, DROP/TRUNCATE, VACUUM FULL veya arşiv overwrite işlemi yoktur.
-
-## İleride gerçek DELETE'i açma
-
-Önce yerel testler ve Actions `dry-run` tamamlanmalı, gerçek bağlantı/şema ve arşiv raporu incelenmelidir. Ardından yalnız **Repository variable** olarak bir kez:
-
-```text
-AUTO_RETENTION_DELETE_ENABLED=true
-```
-
-Sonraki saatlik auto çalışması manuel `--approve-plan` istemez. Bu aşamada variable true yapılmaz ve **LIVE_DELETE=NOT_RUN** kalır. Disabled auto veya dry-run, açık bir manuel DELETE'e dönüşmez. Durdurmak için variable'ı false yapın; Render web servisini değiştirmek gerekmez. Devam eden SQL transaction'ı zorla iptal etmek yerine yeni run'ların kapalı flag ile başlaması tercih edilir.
 
 ## Gecikme, başarısızlık ve atlanan işler
 

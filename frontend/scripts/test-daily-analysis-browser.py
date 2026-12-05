@@ -1,5 +1,5 @@
 """Chromium bulletin-to-analysis smoke against the built Next.js app and an API fixture."""
-from datetime import date
+from datetime import date, datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -62,6 +62,7 @@ def exercise(browser, width, delivery):
         catalog_before = len(season_catalog)
         bulletin.get_by_role("link", name="Analiz Et").click()
         expect(page.get_by_role("heading", name="Gelişmiş maç analizi")).to_be_visible()
+        assert urlsplit(page.url).path == f"/matches/{MATCH}"
         expect(page.get_by_role("combobox", name="Lig", exact=True)).to_have_value(LEAGUE)
         expect(page.get_by_role("combobox", name="Sezon", exact=True)).to_have_value(SEASON)
         expect(page.get_by_role("combobox", name="Ev sahibi", exact=True)).to_have_value(HOME)
@@ -144,6 +145,80 @@ def exercise_home(browser, width, *, empty):
         context.close()
 
 
+def exercise_bulletin(browser, width):
+    context = browser.new_context(viewport={"width": width, "height": 844},
+                                  is_mobile=width == 390, has_touch=width == 390)
+    page = context.new_page()
+    page.clock.set_fixed_time(datetime(2025, 1, 15, 9, tzinfo=timezone.utc))
+    page.emulate_media(reduced_motion="reduce")
+    if width == 1920:
+        page.add_init_script("""
+            const timeout = AbortSignal.timeout.bind(AbortSignal);
+            AbortSignal.timeout = ms => timeout(Math.min(ms, 450));
+        """)
+    day = "2025-01-15"
+    base = {"league_id": LEAGUE, "league_name": "Bundesliga", "date": day, "away_team": "Test Deplasman",
+            "status": "SCHEDULED", "score": None, "source": "OpenLigaDB"}
+    calls, stalled = [], []
+
+    def intercept(route):
+        path = urlsplit(route.request.url).path
+        if path == "/api/v1/fixtures/daily":
+            calls.append(path)
+            if len(calls) == 1:
+                if width == 1920:
+                    stalled.append(route)
+                else:
+                    route.fulfill(status=503, json={"detail": "ISOLATED_TEST_ERROR"})
+                return
+            route.fulfill(json={
+                "day": day, "partition_matches": 28, "failures": [],
+                "blocked_leagues": [{"league_id": "tr.1", "reason": "BLOCKED_SOURCE_LICENSE"}],
+                "sql_coverage": {"status": "AVAILABLE", "active_matches": 6, "linked_matches": 1,
+                                 "unmatched_matches": 5},
+                "matches": [
+                    {**base, "id": MATCH, "home_team": "Test Gelecek", "sql_match_id": MATCH,
+                     "kickoff_time": day + "T19:00:00Z"},
+                    {**base, "id": "elapsed", "home_team": "Test Geçmiş", "kickoff_time": day + "T07:00:00Z"},
+                    {**base, "id": "finished", "home_team": "Test Tamamlanmış", "status": "FINISHED",
+                     "kickoff_time": day + "T06:00:00Z", "score": [0, 0]},
+                ],
+            })
+        elif path == "/api/v1/predictions/daily":
+            route.fulfill(json={"status": "NO_ELIGIBLE_FIXTURES", "published": [], "statistical": []})
+        elif path == "/api/v1/matches":
+            route.fulfill(json=[])
+        else:
+            route.fulfill(status=503, json={"detail": "ISOLATED_TEST_ERROR"})
+
+    page.route("**/api/v1/**", intercept)
+    try:
+        page.goto(BASE)
+        page.get_by_role("tab", name="Yaklaşan Bülten").click()
+        expect(page.get_by_role("alert").get_by_text("Veri kaynağına bağlanılamadı")).to_be_visible()
+        if width == 1920:
+            expect(page.get_by_role("alert").get_by_text("Günlük fikstür isteği zaman aşımına uğradı", exact=False)).to_be_visible()
+            stalled.pop().abort()
+        page.get_by_role("button", name="Yeniden dene").press("Enter")
+        panel = page.get_by_role("tabpanel", name="Yaklaşan Bülten")
+        expect(panel.get_by_text("Kimliği eşleşen 1", exact=False)).to_be_visible()
+        expect(panel.get_by_text("kaynak/lisans engeli", exact=False)).to_be_visible()
+        expect(panel.get_by_text("Test Gelecek", exact=True)).to_be_visible()
+        expect(panel.get_by_text("Test Geçmiş", exact=True)).to_have_count(0)
+        expect(panel.get_by_text("Test Tamamlanmış", exact=True)).to_have_count(0)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        assert page.evaluate("document.documentElement.clientWidth - document.querySelector('.shell > .main').getBoundingClientRect().right <= 2")
+        card = panel.get_by_role("link", name="Test Gelecek – Test Deplasman maç analizini aç")
+        target = urlsplit(card.get_attribute("href")).path
+        assert target.startswith("/matches/fixture")
+        card.press("Enter")
+        expect(page.get_by_role("heading", name="Gelişmiş maç analizi")).to_be_visible()
+        assert urlsplit(page.url).path == target
+        print(f"Chromium {width}px reconciled bulletin, retry and layout PASS")
+    finally:
+        context.close()
+
+
 def exercise_recorded_home(browser, width, path):
     data = json.loads(Path(path).read_text(encoding="utf8"))
     assert data["status"] == "AVAILABLE" and not data["published"]
@@ -190,11 +265,12 @@ def main():
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
                 try:
-                    for width in (390, 1440):
+                    for width in (390, 768, 1440, 1920):
                         for delivery in ("SNAPSHOT", "COMPUTED"):
                             exercise(browser, width, delivery)
                         for empty in (False, True):
                             exercise_home(browser, width, empty=empty)
+                        exercise_bulletin(browser, width)
                         if path := os.getenv("MA_REAL_DAILY_FEED"):
                             exercise_recorded_home(browser, width, path)
                 finally:

@@ -135,6 +135,16 @@ function Assessment({ report }: { report: Report }) {
 }
 
 async function read<T>(path: string, query: URLSearchParams, signal: AbortSignal): Promise<T> {
+  const timeout = AbortSignal.timeout(15000);
+  try {
+    return await readAnalysis<T>(path, query, AbortSignal.any([signal, timeout]));
+  } catch (error) {
+    if (timeout.aborted) throw new Error("Analiz isteği zaman aşımına uğradı.");
+    throw error;
+  }
+}
+
+async function readAnalysis<T>(path: string, query: URLSearchParams, signal: AbortSignal): Promise<T> {
   const response = await fetch(`/api/v1/analysis/${path}?${query}`, { cache: "no-store", signal });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
@@ -157,6 +167,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
   const [submitted, setSubmitted] = useState({ query: "", attempt: 0 });
   const [result, setResult] = useState<{ request: typeof submitted; report?: Report; error?: string }>();
   const [dailyEnabled, setDailyEnabled] = useState(Boolean(daily));
+  const [retry, setRetry] = useState(0);
   const [dailyResult, setDailyResult] = useState<{ report?: Report; error?: string }>();
   const scope = `${league}/${season}`;
   const blocked = league === "tr.1" && season >= "2026-2027" ? "BLOCKED_SOURCE_LICENSE"
@@ -186,7 +197,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       })
       .catch(error => { if (!controller.signal.aborted) setDailyResult({ error: error.message }); });
     return () => controller.abort();
-  }, [blocked, daily, dailyEnabled]);
+  }, [blocked, daily, dailyEnabled, retry]);
 
   useEffect(() => {
     if (blocked) return;
@@ -198,7 +209,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       } })
       .catch(error => { if (!controller.signal.aborted) setCatalogError({ scope, message: error.message }); });
     return () => controller.abort();
-  }, [blocked, league, scope, season]);
+  }, [blocked, league, scope, season, retry]);
 
   useEffect(() => {
     if (!active) return;
@@ -254,13 +265,16 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       <button type="submit" disabled={!ready}>Analiz et</button>
     </form>
     {blocked ? <p role="status">{messages[blocked]}</p> : catalogError?.scope === scope
-      ? <p role="alert">{catalogError.message}</p> : names?.scope !== scope
+      ? <p role="alert">{catalogError.message} <button type="button" onClick={() => { setCatalogError(undefined); setRetry(value => value + 1); }}>Yeniden dene</button></p> : names?.scope !== scope
         ? <p role="status">Takım listesi okunuyor…</p> : !teams.length
           ? <p role="status">Bu sezonda arşivlenmiş takım bulunamadı.</p> : null}
     <nav aria-label="Gelişmiş analiz bölümleri" className={advanced.tabs}>
       {tabs.map((title, index) => <button key={title} type="button" aria-pressed={tab === index} onClick={() => setTab(index)}>{title}</button>)}
     </nav>
-    {error ? <p role="alert">{error}</p> : !report ? <p role="status">
+    {error ? <p role="alert">{error} <button type="button" onClick={() => {
+      if (dailyEnabled) { setDailyResult(undefined); setRetry(value => value + 1); }
+      else setSubmitted(previous => ({ ...previous, attempt: previous.attempt + 1 }));
+    }}>Yeniden dene</button></p> : !report ? <p role="status">
       {dailyEnabled && !blocked ? "Hazır analiz aranıyor. Gerekirse doğrulanmış verilerden hesaplanacak…"
         : active ? "Doğrulanmış skorlar okunuyor…" : "Takımları seçip analizi çalıştırın."}
     </p> : <>
@@ -278,7 +292,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
           {report.teams.map(team => ` · ${team.team} n=${team.coverage.eligible ?? team.coverage.used}`)}
         </p>
       </div>}
-      <p className={styles.muted}>Kesim {report.cutoff} · {report.mode === "historical" ? "Tarihsel maç öncesi" : "Güncel betimleyici"}</p>
+      <p className={styles.muted}>Kesim {report.cutoff} · {report.mode === "historical" ? "Maç öncesi veri kesimi · betimleyici analiz" : "Güncel betimleyici"}</p>
       {report.status !== "AVAILABLE" && <p role="status">{messages[report.status]}</p>}
       {tab === 0 && <>
         <div className={styles.comparison}>{report.teams.map(team => <TeamAnalysisCard key={team.team} team={team} />)}</div>

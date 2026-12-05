@@ -11,7 +11,7 @@ import { dailyAnalysisHref, validDay } from "@/lib/daily-analysis-link";
 type Fixture = {
  id:string; provider_match_id:string; league_id:string; league_name:string;
  home_team:string; away_team:string; start_time:string|null; date?:string; status:string;
- score:[number,number]|null; source:string; analysisId?:string;
+ score:[number,number]|null; source:string; analysisId?:string; sqlId?:string; scheduleConflict?:boolean;
 };
 type Bulletin = {
  matches:Fixture[]; available_leagues:string[];
@@ -19,8 +19,9 @@ type Bulletin = {
  window_start:string; window_end:string; last_observed_at:string;
  live_guaranteed:boolean;
 };
-type R2Bulletin = {day:string;days?:number;combined?:boolean;matches:{id:string;league_id:string;league_name:string;
- home_team:string;away_team:string;date:string;kickoff_time:string|null;status:string;source?:string;score:[number,number]|null}[];
+type R2Bulletin = {day:string;days?:number;combined?:boolean;partition_matches?:number;
+ sql_coverage?:{status:string;active_matches:number|null;linked_matches:number|null;unmatched_matches:number|null};matches:{id:string;league_id:string;league_name:string;
+ home_team:string;away_team:string;date:string;kickoff_time:string|null;status:string;source?:string;score:[number,number]|null;sql_match_id?:string;schedule_conflict?:boolean}[];
  failures:{league_id:string;reason:string}[];blocked_leagues:{league_id:string;reason:string}[];};
 const LEAGUES = [
  {id:"all",name:"Tümü",short:"Tüm ligler",tone:"all"},
@@ -45,6 +46,9 @@ const bundesligaPair=(match:Pick<Fixture,"home_team"|"away_team">)=>[match.home_
  const normalized=name.normalize("NFKC").trim().toLowerCase().replace(/\s+/g," ");
  return normalized==="tsg hoffenheim"?"tsg 1899 hoffenheim":normalized;
 }).join("|");
+const scheduled=(match:Fixture, today:string, now:number)=>!match.scheduleConflict && !match.score &&
+ isScheduled(match.status) && matchDate(match)>=today &&
+ (match.start_time ? Date.parse(match.start_time)>now : matchDate(match)>today);
 const leagueTone=(id:string)=>LEAGUES.find(x=>x.id===id)?.tone??"other";
 const scoreText=(score:unknown)=>Array.isArray(score)&&score.length===2&&score.every(x=>Number.isSafeInteger(x)&&x>=0)?score[0]+" – "+score[1]:"—";
 // Only reviewed domestic archive scopes get an analysis link. Source kickoff and R2
@@ -70,19 +74,22 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
  const [league,setLeague]=useState("all");
  const [statusFilter,setStatusFilter]=useState("upcoming");
  const status=statusMode??statusFilter;
- const [day,setDay]=useState("");
+ const [selectedDay,setDay]=useState<string>();
  const [query,setQuery]=useState("");
  const [today,setToday]=useState("");
+ const [now,setNow]=useState(0);
+ const day=selectedDay??today;
  const [view,setView]=useState<"cards"|"table">("cards");
  const activeLeague=league;
  useEffect(()=>{
-  const update=()=>setToday(istanbulDay(new Date()));
+  const update=()=>{const current=new Date();setToday(istanbulDay(current));setNow(current.getTime());};
   update();const interval=setInterval(update,60000);return()=>clearInterval(interval);
  },[]);
  useEffect(()=>{
   const controller=new AbortController();
+  const timeout=AbortSignal.timeout(15000);
   setError("");
-  fetch("/api/v1/source-bulletin",{signal:controller.signal,cache:"no-store"})
+  fetch("/api/v1/source-bulletin",{signal:AbortSignal.any([controller.signal,timeout]),cache:"no-store"})
    .then(async response=>{
     if(!response.ok)throw new Error("Kaynak bültenine erişilemedi");
     return response.json() as Promise<Bulletin>;
@@ -95,7 +102,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
       typeof row.league_id!=="string"||typeof row.status!=="string"))throw new Error("Kaynak yanıtı doğrulanamadı");
     if(!controller.signal.aborted)setData(value);
    })
-   .catch(reason=>{if(!controller.signal.aborted)setError(reason instanceof Error?reason.message:"Kaynak hatası");});
+   .catch(reason=>{if(!controller.signal.aborted)setError(timeout.aborted?"Kaynak isteği zaman aşımına uğradı":reason instanceof Error?reason.message:"Kaynak hatası");});
   return()=>controller.abort();
  },[version]);
 
@@ -105,8 +112,9 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
  useEffect(()=>{
   if(!today)return;
   const controller=new AbortController();
+  const timeout=AbortSignal.timeout(15000);
   const requestedDay=day||today;
-  const daily=Boolean(day) || status==="finished";
+  const daily=Boolean(day) || status==="finished" || status==="live";
   const near=(Date.parse(requestedDay)-Date.parse(today))/86400000;
   const combined=daily && near>=-3 && near<=7;
   const domestic=["de.bl1","en.pl","es.1","it.1","fr.1","be.1","tr.1"];
@@ -118,7 +126,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
   setR2(null);setR2Error("");
   const endpoint=combined?"/api/v1/fixtures/daily":daily?"/api/v1/archive/r2/daily-fixtures":"/api/v1/archive/r2/upcoming-fixtures";
   fetch(endpoint+"?"+params,
-   {signal:controller.signal,cache:"no-store"})
+   {signal:AbortSignal.any([controller.signal,timeout]),cache:"no-store"})
    .then(async response=>{
     if(!response.ok)throw new Error("R2 günlük fikstürü okunamadı");
     return response.json() as Promise<R2Bulletin>;
@@ -132,7 +140,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
        (match.kickoff_time!==null && (!combined || !Number.isFinite(Date.parse(match.kickoff_time))))))throw new Error("Günlük fikstür yanıtı geçersiz");
     if(!controller.signal.aborted)setR2({...value,combined});
    })
-   .catch(reason=>{if(!controller.signal.aborted)setR2Error(reason instanceof Error?reason.message:"R2 hatası");});
+   .catch(reason=>{if(!controller.signal.aborted)setR2Error(timeout.aborted?"Günlük fikstür isteği zaman aşımına uğradı":reason instanceof Error?reason.message:"R2 hatası");});
   return()=>controller.abort();
  },[today,day,league,status,version]);
  const allMatches=useMemo(()=>{
@@ -150,8 +158,9 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
      Math.abs(Date.parse(matchDate(row))-Date.parse(match.date))<=3*86400000).length===1)continue;
    matches.push({id:"r2:"+match.id,provider_match_id:match.id,league_id:match.league_id,
     league_name:match.league_name,home_team:match.home_team,away_team:match.away_team,
-    start_time:match.kickoff_time,date:match.date,status:match.kickoff_time?match.status:match.score?"FINISHED":"FIXTURE_ONLY",
-    score:match.score,source:match.source??"R2_SOURCE_REPORTED",analysisId:r2?.combined?"fixture:"+match.id:undefined});
+    start_time:match.kickoff_time,date:match.date,status:match.status==="SOURCE_SCORE_REPORTED"?"FINISHED":match.status,
+    score:match.score,source:match.source??"R2_SOURCE_REPORTED",analysisId:r2?.combined?"fixture:"+match.id:match.id,
+    sqlId:match.sql_match_id,scheduleConflict:match.schedule_conflict});
   }
   return matches;
  },[data,r2]);
@@ -159,10 +168,10 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
   const all=allMatches;
   return {
    live:all.filter(row=>isLive(row.status)&&matchDate(row)===today).length,
-   todayUpcoming:all.filter(row=>isScheduled(row.status)&&matchDate(row)===today).length,
-   future:all.filter(row=>isScheduled(row.status)&&matchDate(row)>today).length,
+   todayUpcoming:all.filter(row=>scheduled(row,today,now)&&matchDate(row)===today).length,
+   future:all.filter(row=>scheduled(row,today,now)&&matchDate(row)>today).length,
   };
- },[allMatches,today]);
+ },[allMatches,today,now]);
  const shown=useMemo(()=>{
   const needle=query.trim().toLocaleLowerCase("tr-TR");
   const rows=allMatches.filter(match=>{
@@ -171,9 +180,10 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
    if(day&&matchDay!==day)return false;
    if(needle&&!(match.home_team+" "+match.away_team).toLocaleLowerCase("tr-TR").includes(needle))return false;
    if(status==="live")return !fixtureOnly(match)&&isLive(match.status);
-   if(status==="scheduled")return isScheduled(match.status)&&matchDay>=today;
+   if(status==="scheduled")return scheduled(match,today,now);
    if(status==="finished")return isFinished(match.status);
-   if(status==="upcoming")return matchDay>=today&&(isLive(match.status)||isScheduled(match.status));
+   if(status==="upcoming")return matchDay>=today && !match.scheduleConflict && (
+    isLive(match.status) || scheduled(match,today,now) || (matchDay===today && match.status==="FIXTURE_ONLY" && !match.score));
    return true;
   });
   rows.sort((a,b)=>{
@@ -184,7 +194,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
    return matchDate(a).localeCompare(matchDate(b)) || (a.start_time??"").localeCompare(b.start_time??"");
   });
   return rows.slice(0,LIMIT);
- },[allMatches,day,activeLeague,query,status,today]);
+ },[allMatches,day,activeLeague,query,status,today,now]);
  const failedLeagues=[...(data?.failures??[]),...(r2?.failures??[])].map(row=>LEAGUES.find(item=>item.id===row.league_id)?.short??row.league_id).join(", ");
  const sourceFailures=(data?.failures.length??0)+(r2?.failures.length??0)>0;
  const clear=()=>{setLeague("all");setStatusFilter("upcoming");setDay("");setQuery("");};
@@ -222,8 +232,8 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
     {(day||query||league!=="all"||(!statusMode&&status!=="upcoming"))&&<button className="fixture-reset" type="button" onClick={clear}>Filtreleri sıfırla</button>}
    </div>
   </div>
-  {error&&!r2?<div className="fixture-bulletin-empty" role="alert"><strong>Veri kaynağına bağlanılamadı</strong>
-   <p>{error}. Hiçbir maç veya sonuç uydurulmadı.</p></div>:
+  {error&&r2Error&&!data&&!r2?<div className="fixture-bulletin-empty" role="alert"><strong>Veri kaynağına bağlanılamadı</strong>
+   <p>{error}. {r2Error}.</p><button className="quiet-button" onClick={()=>setVersion(n=>n+1)}>Yeniden dene</button></div>:
    !data&&!r2?<div className="fixture-bulletin-empty" role="status"><Clock3 size={23} aria-hidden="true"/><strong>Güncel fikstür okunuyor…</strong></div>:
    <div className="fixture-bulletin-results">
     <div className="fixture-results-heading"><div><strong>{shown.length} karşılaşma</strong><span>{status==="upcoming"?"Geçmiş maçlar bu görünümde gizli. ":""}Sonuç ve saatler yalnız kaynak yanıtından.</span></div>
@@ -232,6 +242,12 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
       <button type="button" aria-label="Liste görünümü" aria-pressed={view==="table"} className={view==="table"?"is-selected":""} onClick={()=>setView("table")}><List size={16} aria-hidden="true"/> Liste</button>
      </div>
     </div>
+    {r2?.sql_coverage && <p className="fixture-bulletin-source-note">
+      R2 günlük bölüm {r2.partition_matches ?? "—"} · {r2.sql_coverage.status==="AVAILABLE"
+        ? `PostgreSQL aktif kayıt ${r2.sql_coverage.active_matches} · Kimliği eşleşen ${r2.sql_coverage.linked_matches} · Yalnız SQL ${r2.sql_coverage.unmatched_matches}`
+        : "PostgreSQL kapsamı doğrulanamadı"}. R2 arşivi lig fikstürlerini, PostgreSQL operasyonel kayıtları kapsar.
+    </p>}
+    {error&&<p className="fixture-bulletin-warning" role="alert">{error}.</p>}
     {sourceFailures&&<p className="fixture-bulletin-warning" role="alert">Bazı kaynaklar okunamadı: {failedLeagues}. Bu liglerde sıfır maç olduğu anlamına gelmez.</p>}
     {r2Error&&<p className="fixture-bulletin-warning" role="alert">{r2Error}. Diğer liglerin maçları eksik olabilir.</p>}
     {(r2?.blocked_leagues??[]).some(item=>item.league_id==="tr.1")&&(league==="tr.1"||league==="all")&&<p className="fixture-bulletin-warning">Süper Lig 2026–27 için kaynak/lisans engeli devam ediyor; <Link href="/archive?league=tr.1&season=2025-2026">önceki sezon arşivini</Link> inceleyebilirsiniz.</p>}
@@ -249,14 +265,14 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
         {href&&<Link href={href} className="absolute inset-0 z-10 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400" aria-label={match.home_team+" – "+match.away_team+" maç analizini aç"} title="Maç analizini aç"/>}
         <div className="fixture-card-top">
          <span className="fixture-league-tag"><span className="fixture-league-dot" aria-hidden="true"/>{match.league_name}</span>
-         <span className={"fixture-match-status"+(live?" is-live":finished?" is-finished":"")}>{live?<span className="fixture-status-pulse" aria-hidden="true"/>:null}{match.status==="FIXTURE_ONLY"?"Tarihli fikstür":statusLabel(match.status)}</span>
+         <span className={"fixture-match-status"+(live?" is-live":finished?" is-finished":"")}>{live?<span className="fixture-status-pulse" aria-hidden="true"/>:null}{match.scheduleConflict?"Program doğrulanamadı":match.status==="FIXTURE_ONLY"?"Tarihli fikstür":statusLabel(match.status)}</span>
         </div>
         <div className="fixture-card-date"><Clock3 size={14} aria-hidden="true"/>{kickoff}</div>
         <div className="fixture-match-body">
          <div className="fixture-team-names"><strong>{match.home_team}</strong><span>VS</span><strong>{match.away_team}</strong></div>
          <div className="fixture-score" aria-label={finished||live?"Kaynak skoru":"Maç skoru henüz yok"}>{scoreText(match.score)}</div>
         </div>
-        <div className="fixture-card-footer"><span><ShieldCheck size={13} aria-hidden="true"/>{match.source==="R2_SOURCE_REPORTED"?"R2 kaynak arşivi":match.source}</span><span>{href?"Analiz · Örneklem ayrıntıda":finished?"Kaynak sonucu":fixtureOnly(match)?"Saat doğrulanmadı":"Oran verisi yok"}</span></div>
+        <div className="fixture-card-footer"><span><ShieldCheck size={13} aria-hidden="true"/>{match.source==="R2_SOURCE_REPORTED"?"R2 kaynak arşivi":match.source}</span>{match.sqlId&&<Link className="relative z-20 text-link" href={`/matches/${match.sqlId}`}>SQL maç kaydı</Link>}<span>{href?"Analiz · Örneklem ayrıntıda":finished?"Kaynak sonucu":fixtureOnly(match)?"Saat doğrulanmadı":"Oran verisi yok"}</span></div>
        </article>;
       })}
      </div>:
