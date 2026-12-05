@@ -351,6 +351,7 @@ class OpenLigaDBProvider:
                 "attribution": ATTRIBUTION,
                 "licence_url": LICENCE_URL,
                 "raw_source_updated_at": raw.get("lastUpdateDateTime"),
+                "source_explicit_finished": finished,
                 "source_observed_at": observed_at,
                 "source_sha256": sha256(json.dumps(raw, ensure_ascii=False, sort_keys=True,
                                                    separators=(",", ":")).encode("utf-8")).hexdigest(),
