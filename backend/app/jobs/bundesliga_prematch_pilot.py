@@ -245,7 +245,7 @@ def local_exact_object_session(planned, read_store, *,
     _require_approval(item, approved_key, approved_sha256)
     now = clock()
     match = re.fullmatch(
-        r"https://([a-f0-9]{32})(?:\\.(?:eu|fedramp|us))?\\.r2\\.cloudflarestorage\\.com/?",
+        r"https://([a-f0-9]{32})(?:\.(?:eu|fedramp|us))?\.r2\.cloudflarestorage\.com/?",
         endpoint)
     outside_key = item.get("scope_probe_key")
     if (not match or not outside_key or outside_key.startswith(_prefix(day))
