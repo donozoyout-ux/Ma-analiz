@@ -22,7 +22,13 @@ if (renderPort === backendPort) {
 }
 
 const pythonCommand = process.env.PYTHON_EXECUTABLE || (process.platform === "win32" ? "python" : "python3");
-const runtimeEnv = { ...process.env, NODE_ENV: "production" };
+const runtimeEnv = {
+  ...process.env,
+  NODE_ENV: "production",
+  MA_ANALIZ_WEB_READ_ONLY: "true",
+  AUTO_RETENTION_DELETE_ENABLED: "false",
+  OPERATIONAL_DELETE_ENABLED: "false",
+};
 const children = [];
 const shutdownGraceMs = 25_000;
 let shutdownPromise;
@@ -109,21 +115,6 @@ async function waitForBackend(child) {
 }
 
 
-function launchScopedArchive() {
-  // Explicit, temporary operator opt-in. Never triggered by the normal web deployment.
-  const expected = "ARCHIVE_ES_EN_2024_2027_R2_ONLY";
-  if (process.env.ES_EN_R2_ONE_SHOT_APPROVAL !== expected) return;
-  console.log("ES_EN_R2_ARCHIVE_ONE_SHOT_STARTED");
-  const child = spawn(pythonCommand,
-    ["-m", "app.jobs.es_en_season_r2", "--live", "--approval", expected],
-    { cwd: backendRoot, env: runtimeEnv, stdio: "inherit", windowsHide: true });
-  child.once("error", () => console.error("ES_EN_R2_ARCHIVE_ONE_SHOT_SPAWN_FAILED"));
-  child.once("exit", (code, signal) => {
-    console.log(code === 0 && !signal ? "ES_EN_R2_ARCHIVE_ONE_SHOT_COMPLETED" :
-      "ES_EN_R2_ARCHIVE_ONE_SHOT_FAILED");
-  });
-}
-
 async function main() {
   const backend = startChild(
     "FastAPI",
@@ -144,7 +135,6 @@ async function main() {
       frontendRoot,
       { ...runtimeEnv, HOSTNAME: "0.0.0.0", PORT: String(renderPort) },
     );
-    launchScopedArchive();
   } catch (error) {
     console.error(`Single-service startup failed: ${error.message}`);
     await shutdown(1);

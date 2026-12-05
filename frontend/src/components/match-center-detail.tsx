@@ -13,7 +13,7 @@ import { MatchShareActions } from "./match-share-actions";
 export function MatchCenterDetail({id,source="all"}:{id:string;source?:"all"|"history"}) {
  const {data:match,error,refresh} = useMatchRead<Match>(`match-center/${encodeURIComponent(id)}?source=${source}`);
  const [legacy,setLegacy] = useState(false);
- if(error)return <section className="card empty" role="alert"><strong>Maç detayı okunamadı</strong><span>Kayıt bulunamıyor veya arşiv doğrulaması tamamlanamıyor. Skor üretilmedi.</span><button className="quiet-button" onClick={refresh}>Yeniden dene</button><Link className="text-link" href="/matches">Maç Merkezi’ne dön</Link></section>;
+ if(error)return <section className="card empty" role="alert"><strong>{error==="timeout"?"Maç detayı isteği zaman aşımına uğradı":error==="not-found"?"Maç kaydı bulunamadı":"Maç detayı okunamadı"}</strong><button className="quiet-button" onClick={refresh}>Yeniden dene</button><Link className="text-link" href="/matches">Maç Merkezi’ne dön</Link></section>;
  if(!match)return <section className="card empty" role="status">Maç kaydı doğrulanıyor…</section>;
  const score=verifiedScoreText(match.result);
  return <div className="match-detail-stack">

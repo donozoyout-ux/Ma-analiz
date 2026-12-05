@@ -10,7 +10,7 @@
   font-family: var(--font-geist), sans-serif;
 }
 .shell.stitch-live.navy-premium > .main {
-  max-width: 1280px;
+  max-width: none;
   padding: 24px 24px 32px;
 }
 .navy-top-bar { background: #101419; backdrop-filter: none; }
