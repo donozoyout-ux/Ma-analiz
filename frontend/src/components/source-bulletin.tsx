@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CalendarDays, Clock3, Grid2X2, List, RefreshCw, Search, ShieldCheck, Trophy } from "lucide-react";
 import { formatMatchTime, istanbulDay, statusLabel } from "@/lib/matches";
 import { R2DailyBulletin } from "./r2-daily-bulletin";
+import { BulletinPrediction, inPredictionWindow, useBulletinPredictions } from "./bulletin-prediction";
 import { archiveLeagues, archiveSeasons } from "@/lib/archive-scope";
 import { dailyAnalysisHref, validDay } from "@/lib/daily-analysis-link";
 
@@ -151,7 +152,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
    matches.push({id:"r2:"+match.id,provider_match_id:match.id,league_id:match.league_id,
     league_name:match.league_name,home_team:match.home_team,away_team:match.away_team,
     start_time:match.kickoff_time,date:match.date,status:match.kickoff_time?match.status:match.score?"FINISHED":"FIXTURE_ONLY",
-    score:match.score,source:match.source??"R2_SOURCE_REPORTED",analysisId:r2?.combined?"fixture:"+match.id:undefined});
+    score:match.score,source:match.source??"R2_SOURCE_REPORTED",analysisId:r2?.combined?"fixture:"+match.id:match.id});
   }
   return matches;
  },[data,r2]);
@@ -185,6 +186,14 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
   });
   return rows.slice(0,LIMIT);
  },[allMatches,day,activeLeague,query,status,today]);
+ const predictions=useBulletinPredictions(shown.filter(match=>archiveLeagues.some(id=>id===match.league_id)
+  && inPredictionWindow(matchDate(match),today)).map(matchDate),version);
+ const predictionFor=(match:Fixture, linkLabel?:string)=>{
+  const date=matchDate(match);
+  return <BulletinPrediction response={predictions[date]} day={date} league={match.league_id}
+   matchId={match.source==="OpenLigaDB" && match.id.startsWith("openligadb:")?match.id:match.provider_match_id}
+   kickoff={match.start_time} outsideWindow={!inPredictionWindow(date,today)} linkLabel={linkLabel}/>;
+ };
  const failedLeagues=[...(data?.failures??[]),...(r2?.failures??[])].map(row=>LEAGUES.find(item=>item.id===row.league_id)?.short??row.league_id).join(", ");
  const sourceFailures=(data?.failures.length??0)+(r2?.failures.length??0)>0;
  const clear=()=>{setLeague("all");setStatusFilter("upcoming");setDay("");setQuery("");};
@@ -246,7 +255,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
        const kickoff=match.start_time&&Number.isFinite(Date.parse(match.start_time))?formatMatchTime(match.start_time):match.date+" · Kesin saat yok";
        const href=bulletinAnalysisHref(match);
        return <article className={"fixture-match-card fixture-tone-"+tone+" relative"} key={match.id}>
-        {href&&<Link href={href} className="absolute inset-0 z-10 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400" aria-label={match.home_team+" – "+match.away_team+" maç analizini aç"} title="Maç analizini aç"/>}
+        {href&&<Link href={href} prefetch={false} className="absolute inset-0 z-10 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400" aria-label={match.home_team+" – "+match.away_team+" maç analizini aç"} title="Maç analizini aç"/>}
         <div className="fixture-card-top">
          <span className="fixture-league-tag"><span className="fixture-league-dot" aria-hidden="true"/>{match.league_name}</span>
          <span className={"fixture-match-status"+(live?" is-live":finished?" is-finished":"")}>{live?<span className="fixture-status-pulse" aria-hidden="true"/>:null}{match.status==="FIXTURE_ONLY"?"Tarihli fikstür":statusLabel(match.status)}</span>
@@ -254,18 +263,21 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
         <div className="fixture-card-date"><Clock3 size={14} aria-hidden="true"/>{kickoff}</div>
         <div className="fixture-match-body">
          <div className="fixture-team-names"><strong>{match.home_team}</strong><span>VS</span><strong>{match.away_team}</strong></div>
-         <div className="fixture-score" aria-label={finished||live?"Kaynak skoru":"Maç skoru henüz yok"}>{scoreText(match.score)}</div>
+         {predictionFor(match,href?"Detaylı analiz":undefined)}
         </div>
-        <div className="fixture-card-footer"><span><ShieldCheck size={13} aria-hidden="true"/>{match.source==="R2_SOURCE_REPORTED"?"R2 kaynak arşivi":match.source}</span><span>{href?"Analiz · Örneklem ayrıntıda":finished?"Kaynak sonucu":fixtureOnly(match)?"Saat doğrulanmadı":"Oran verisi yok"}</span></div>
+        <div className="fixture-card-footer">
+         <span><ShieldCheck size={13} aria-hidden="true"/>{match.source==="R2_SOURCE_REPORTED"?"R2 kaynak arşivi":match.source}</span>
+         <span className="fixture-score" aria-label={match.score?"Kaynak skoru":"Maç skoru henüz yok"}>Skor {scoreText(match.score)}</span>
+        </div>
        </article>;
       })}
      </div>:
      <div className="records-scroll source-fixtures-scroll" tabIndex={0} role="region" aria-label="Kaynak futbol maçları">
-      <table className="records-table source-fixtures-table"><thead><tr><th>Tarih · TSİ</th><th>Turnuva</th><th>Karşılaşma</th><th>Durum</th><th>Skor</th></tr></thead>
+      <table className="records-table source-fixtures-table"><thead><tr><th>Tarih · TSİ</th><th>Turnuva</th><th>Karşılaşma</th><th>Durum</th><th>Skor</th><th>AI Tahmin</th></tr></thead>
        <tbody>{shown.map(match=><tr key={match.id}>
         <td data-label="Tarih · TSİ">{match.start_time?formatMatchTime(match.start_time):match.date+" · Saat yok"}</td><td data-label="Turnuva">{match.league_name}</td>
         <td data-label="Karşılaşma">{bulletinAnalysisHref(match)?<Link href={bulletinAnalysisHref(match)!} className="font-semibold underline underline-offset-2">{match.home_team} – {match.away_team} · Analiz Et</Link>:<>{match.home_team} – {match.away_team}</>}</td>
-        <td data-label="Durum">{match.status==="FIXTURE_ONLY"?"Tarihli fikstür":statusLabel(match.status)}</td><td data-label="Skor">{scoreText(match.score)}</td>
+        <td data-label="Durum">{match.status==="FIXTURE_ONLY"?"Tarihli fikstür":statusLabel(match.status)}</td><td data-label="Skor">{scoreText(match.score)}</td><td data-label="AI Tahmin">{predictionFor(match)}</td>
        </tr>)}</tbody>
       </table>
      </div>}
