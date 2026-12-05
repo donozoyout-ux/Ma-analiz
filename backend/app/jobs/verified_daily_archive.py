@@ -149,7 +149,7 @@ def rehearse_verified_archive(session, day: date, *,
                 "archive_status": "NOT_RUN", "reason": "PLAN_NOT_APPROVED_OR_INCOMPLETE"}
     if store is None:
         store = InMemoryObjectStore()
-    if type(store) is not InMemoryObjectStore or store.bucket != BUCKET:
+    if type(store) is not InMemoryObjectStore:
         raise PermissionError("IN_MEMORY_ARCHIVE_ONLY")
     checksum = report["plan_sha256"]
     receipt = archive_partition(
