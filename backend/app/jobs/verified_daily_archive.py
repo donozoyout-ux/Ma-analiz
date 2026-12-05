@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 import json
+import re
 from typing import Any
 
 from sqlalchemy import select
@@ -41,7 +42,64 @@ def _day_bounds(day: date) -> tuple[datetime, datetime]:
     return start.astimezone(timezone.utc), (start + timedelta(days=1)).astimezone(timezone.utc)
 
 
-def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES) -> dict[str, Any]:
+def _confirmed_receipt(match, result, receipt, kickoff: str, verified: str) -> bool:
+    """Require two source-identity-specific, licensed FINAL evidence records.
+
+    A set verified_at in PostgreSQL alone is NOT independent corroboration.
+    This function only validates operator-supplied proof; it does not fetch
+    external sources or make a persistence/production rollout decision.
+    """
+    if not isinstance(receipt, dict):
+        return False
+    if (receipt.get("match_id") != str(match.id)
+            or receipt.get("kickoff") != kickoff
+            or receipt.get("verified_at") != verified
+            or receipt.get("home_team") != match.home_team
+            or receipt.get("away_team") != match.away_team
+            or receipt.get("score") != [result.home_score, result.away_score]):
+        return False
+    sources = receipt.get("sources")
+    if not isinstance(sources, list) or not 2 <= len(sources) <= 4:
+        return False
+    observed = []
+    unique = set()
+    for source in sources:
+        if not isinstance(source, dict):
+            return False
+        provider = source.get("provider")
+        source_id = source.get("source_match_id")
+        if (provider not in {"openligadb", "openfootball", "goaloo"}
+                or not isinstance(source_id, str) or not source_id
+                or provider in unique
+                or source.get("status") != "FINAL"
+                or source.get("score") != [result.home_score, result.away_score]
+                or source.get("home_team") != match.home_team
+                or source.get("away_team") != match.away_team
+                or source.get("licence") not in {"ODbL-1.0", "CC0-1.0"}
+                or not isinstance(source.get("source_url"), str)
+                or not source["source_url"].startswith("https://")
+                or not re.fullmatch(r"[a-f0-9]{64}", str(source.get("source_sha256", "")))):
+            return False
+        try:
+            seen = datetime.fromisoformat(source["observed_at"])
+            if seen.tzinfo is None:
+                return False
+            seen = seen.astimezone(timezone.utc)
+            if not datetime.fromisoformat(kickoff) < seen <= datetime.fromisoformat(verified):
+                return False
+        except (ValueError, KeyError, TypeError):
+            return False
+        unique.add(provider)
+        observed.append(seen)
+    return (match.provider in unique
+            and any(source["provider"] == match.provider
+                    and source["source_match_id"] == match.provider_match_id
+                    for source in sources)
+            and len(unique) >= 2
+            and max(observed) == datetime.fromisoformat(verified))
+
+
+def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES, verification_receipts=None) -> dict[str, Any]:
     """Read SQL only. Never promote one-provider FINAL to independently verified."""
     if type(day) is not date or type(limit) is not int or not 1 <= limit <= MAX_MATCHES:
         raise ValueError("INVALID_DAILY_ARCHIVE_SCOPE")
@@ -79,6 +137,10 @@ def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES) -> dic
         if (result.provider not in {"openligadb", "goaloo", "openfootball"}
                 or not result.result_source or not str(result.provider_result_id or "")):
             rejected.append({"match_id": str(match.id), "reason": "RESULT_PROVENANCE_MISSING"})
+            continue
+        proof = (verification_receipts or {}).get(str(match.id))
+        if not _confirmed_receipt(match, result, proof, kickoff, verified):
+            rejected.append({"match_id": str(match.id), "reason": "INDEPENDENT_SOURCE_PROOF_MISSING"})
             continue
         stats = session.scalars(select(ActiveStatistic).where(
             ActiveStatistic.match_id == match.id,
@@ -124,6 +186,7 @@ def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES) -> dic
             "home_score": result.home_score, "away_score": result.away_score,
             "result_provider": result.provider, "result_provider_id": result.provider_result_id,
             "result_source": result.result_source, "verified_at": verified,
+            "verification_receipt": json.dumps(proof, sort_keys=True, ensure_ascii=False),
             "technical": json.dumps(technical, sort_keys=True, ensure_ascii=False),
             "technical_status": "PARTIAL" if technical else "NOT_PROVIDED",
             "odds_status": "NOT_VERIFIED", "handicap_status": "NOT_VERIFIED",
@@ -141,9 +204,10 @@ def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES) -> dic
 
 def rehearse_verified_archive(session, day: date, *,
                              approval_sha256: str | None = None,
-                             store: InMemoryObjectStore | None = None) -> dict[str, Any]:
+                             store: InMemoryObjectStore | None = None,
+                             verification_receipts=None) -> dict[str, Any]:
     """Exercise immutable Parquet + readback in memory; never touch production R2."""
-    report = plan_verified_finals(session, day)
+    report = plan_verified_finals(session, day, verification_receipts=verification_receipts)
     if report["status"] != "READY" or not approval_sha256 or report["plan_sha256"] != approval_sha256:
         return {**{k: v for k, v in report.items() if k != "rows"},
                 "archive_status": "NOT_RUN", "reason": "PLAN_NOT_APPROVED_OR_INCOMPLETE"}
