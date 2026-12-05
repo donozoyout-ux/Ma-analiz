@@ -1,0 +1,41 @@
+name: Read-only production daily preview verification
+on:
+  pull_request:
+    branches: [codex/render-single-service]
+    paths:
+      - ".github/workflows/production-real-daily-read-probe.yml"
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Verify health and read-only daily feed summary
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          from urllib.request import Request, urlopen
+          base = "https://ma-analiz-2.onrender.com/api/v1"
+          def read(path, timeout=50):
+              with urlopen(Request(base + path, headers={"Accept":"application/json"}), timeout=timeout) as response:
+                  if response.status != 200: raise RuntimeError("HTTP_" + str(response.status))
+                  return json.load(response)
+          health = read("/health", 20)
+          groq = health.get("services",{}).get("groq","UNKNOWN")
+          print("HEALTH=" + str(health.get("status", "UNKNOWN"))[:30])
+          print("DATABASE=" + str(health.get("database", "UNKNOWN"))[:30])
+          print("GROQ=" + str(groq)[:30])
+          feed = read("/predictions/daily",60)
+          if not isinstance(feed.get("published"), list) or not isinstance(feed.get("statistical"), list):
+              raise RuntimeError("FEED_SCHEMA_INVALID")
+          print("FEED_STATUS=" + str(feed.get("status", "UNKNOWN"))[:80])
+          print("PUBLISHED_COUNT=" + str(len(feed["published"])))
+          print("STATISTICAL_COUNT=" + str(len(feed["statistical"])))
+          print("API_READS=" + str(feed.get("metrics",{}).get("r2_requests","UNKNOWN")))
+          for item in feed["published"]+feed["statistical"]:
+              if item.get("publication_status") == "PUBLISHED" and not item.get("publication_receipt"):
+                  raise RuntimeError("PUBLICATION_WITHOUT_RECEIPT")
+          print("SCHEMA=PASS")
+          PY
