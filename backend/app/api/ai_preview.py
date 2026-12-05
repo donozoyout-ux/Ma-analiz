@@ -134,6 +134,11 @@ def preview_commentary(request: CommentaryRequest, *, feed: dict, now: datetime,
 
 @router.post("/daily/ai-preview")
 def commentary_endpoint(request: CommentaryRequest):
+    # Fail before any R2/DB read when the service is not explicitly enabled.
+    if os.getenv("AI_ON_DEMAND_PREVIEW_ENABLED") != "true":
+        raise HTTPException(503, detail="AI_PREVIEW_DISABLED")
+    if not get_settings().groq_configured:
+        raise HTTPException(503, detail="AI_PROVIDER_NOT_CONFIGURED")
     from app.api.daily_prediction import daily_feed
     now = datetime.now(ISTANBUL)
     return preview_commentary(request, feed=daily_feed(), now=now)
