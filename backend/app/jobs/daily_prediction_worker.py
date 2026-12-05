@@ -150,7 +150,7 @@ def read_record(store, key, expected_sha256=None, *, info=None):
     return row, checksum
 
 
-def prepare(output, source, entry, fixture, history, now, provider, metrics, calibration, clock, ai_pause):
+def prepare(output, source, entry, fixture, history, now, provider, metrics, calibration, clock, ai_pause, max_ai_calls):
     day, match_id = entry["day"], fixture["id"]
     cutoff = cutoff_at(date.fromisoformat(day))
     used = model.known_before(history, fixture, cutoff, require_evidence=True)
@@ -174,7 +174,7 @@ def prepare(output, source, entry, fixture, history, now, provider, metrics, cal
     if min(team["coverage"]["eligible"] for team in analysis["teams"]) >= 5:
         if ai_pause:
             ai = {"status": "AI_UNAVAILABLE", "reason": ai_pause}
-        elif provider is not None and metrics["ai_requests"] >= MAX_AI_CALLS:
+        elif provider is not None and metrics["ai_requests"] >= max_ai_calls:
             ai = {"status": "AI_UNAVAILABLE", "reason": "REQUEST_BUDGET"}
         else:
             metrics["ai_requests"] += int(provider is not None)
@@ -201,12 +201,13 @@ def prepare(output, source, entry, fixture, history, now, provider, metrics, cal
 
 
 def run(day, source, *, now=None, provider=None, output=None, technical_session=None,
-        max_matches=MAX_MATCHES, max_reads=MAX_READS):
+        max_matches=MAX_MATCHES, max_reads=MAX_READS, max_ai_calls=MAX_AI_CALLS):
     clock = (lambda: datetime.now(ISTANBUL)) if now is None else (lambda: now)
     now = clock()
     season = _season(day)
     if (not model.ordered_time(now) or season not in SEASONS or day > now.astimezone(ISTANBUL).date()
-            or not 1 <= max_matches <= MAX_MATCHES or not 1 <= max_reads <= MAX_READS):
+            or not 1 <= max_matches <= MAX_MATCHES or not 1 <= max_reads <= MAX_READS
+            or not 0 <= max_ai_calls <= MAX_AI_CALLS):
         raise ValueError("INVALID_PREDICTION_SCOPE")
     if isinstance(source, R2ObjectStore) and source.bucket != BUCKET:
         raise ValueError("ARCHIVE_BUCKET_MISMATCH")
@@ -252,7 +253,8 @@ def run(day, source, *, now=None, provider=None, output=None, technical_session=
                 try:
                     entry = build_analysis_entry(fixture, day, history, technical_session)
                     ai_calls = metrics["ai_requests"]
-                    record = prepare(output, reads, entry, fixture, history, now, provider, metrics, calibration, clock, ai_pause)
+                    record = prepare(output, reads, entry, fixture, history, now, provider, metrics,
+                                     calibration, clock, ai_pause, max_ai_calls)
                     if metrics["ai_requests"] > ai_calls and record["ai"].get("reason") in {
                         "HTTP_401", "HTTP_403", "HTTP_429", "MODEL_NOT_FOUND",
                     }:
@@ -281,6 +283,7 @@ def main():
     parser.add_argument("--day", type=date.fromisoformat, default=datetime.now(ISTANBUL).date())
     parser.add_argument("--max-matches", type=int, default=MAX_MATCHES)
     parser.add_argument("--with-groq", action="store_true", help="Explicit opt-in to at most five inference requests.")
+    parser.add_argument("--max-ai-calls", type=int, choices=range(MAX_AI_CALLS + 1), default=MAX_AI_CALLS)
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     cfg = Settings(_env_file=None, **{
@@ -298,7 +301,8 @@ def main():
         try:
             context = storage_session(technical, readonly=True) if technical_url else nullcontext()
             with context as sql:
-                report = run(args.day, store, provider=provider, max_matches=args.max_matches, technical_session=sql)
+                report = run(args.day, store, provider=provider, max_matches=args.max_matches,
+                             technical_session=sql, max_ai_calls=args.max_ai_calls)
         except Exception:
             report.update(status="BLOCKED", reason="DRY_RUN_SOURCE_OR_CONFIGURATION_FAILED")
         finally:

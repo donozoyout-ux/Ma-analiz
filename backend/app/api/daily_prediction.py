@@ -24,7 +24,7 @@ from app.api.r2_match_analysis import READ_METRICS, load, measured_store
 from app.core.config import get_settings
 from app.jobs.daily_analysis_snapshot import DAILY_MODEL, lookup_daily_snapshot
 from app.jobs.daily_analysis_worker import ArchiveReads
-from app.jobs.daily_prediction_worker import SOURCE_NAMES, archive_stamp, day_prefix, read_record
+from app.jobs.daily_prediction_worker import SOURCE_NAMES, archive_stamp, day_prefix, prediction_key, read_record
 from app.jobs.european_league_r2 import BUCKET, SEASONS, source_block, source_versions
 from app.storage.r2 import R2ObjectStore
 
@@ -156,8 +156,46 @@ def ready_analysis(selection, metrics):
         return None
 
 
+def archived_commentary(report, now):
+    match = report["match"]
+    prefix = prediction_key(match["date"], match["id"], model.VERSION, "").removesuffix("input=.json")
+    try:
+        store = open_read_store()
+        try:
+            archive = ArchiveReads(store, limit=25, deadline=monotonic() + 3)
+            candidates = archive.list_objects_bounded(prefix, 12)
+            verified = []
+            for obj in candidates:
+                record, _ = read_record(archive, obj.key)
+                if (record["league"], record["season"], record["match_id"], record["day"], record["cutoff"]) != (
+                    report["league"], report["season"], match["id"], match["date"], report["cutoff"]
+                ) or archive_stamp(record["created_at"]) > now:
+                    continue
+                if any(team_key(record[key]) != team_key(match[key]) for key in ("home_team", "away_team")):
+                    continue
+                ai = record["ai"]
+                if ai["status"] != "AVAILABLE":
+                    continue
+                evidence = {fact["id"]: fact for fact in record["evidence"]}
+                claims = ai["sections"]
+                if not all(
+                    claim["evidence_id"] in evidence and claim["text"] == evidence[claim["evidence_id"]]["text"]
+                    and (section == "summary" or evidence[claim["evidence_id"]]["section"] == section)
+                    for section, items in claims.items() for claim in items
+                ):
+                    continue
+                verified.append((archive_stamp(record["created_at"]), obj.key, ai))
+            if verified:
+                return max(verified, key=lambda record: record[:2])[2]
+        finally:
+            store.client.close()
+    except Exception:
+        return None
+    return None
+
+
 @router.get("/daily-match")
-def daily_match(selection: ValidatedMatch, include_technical: bool = False):
+def daily_match(selection: ValidatedMatch, include_technical: bool = False, include_commentary: bool = False):
     league, season, day, _, _, match_id = selection
     now = datetime.now(ISTANBUL)
     started = monotonic()
@@ -203,6 +241,8 @@ def daily_match(selection: ValidatedMatch, include_technical: bool = False):
             else:
                 attach_team_metrics(report["teams"], league, season, min(now, cutoff_at(day)))
         metrics["delivery"] = report["analysis_delivery"]
+        if include_commentary and day <= now.date():
+            report = {**report, "ai_commentary": archived_commentary(report, now)}
         return report
     finally:
         READ_METRICS.reset(token)

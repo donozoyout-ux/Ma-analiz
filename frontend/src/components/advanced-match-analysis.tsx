@@ -42,6 +42,7 @@ type Report = { status: string; cutoff: string; mode: string; teams: [Team, Team
   match?: { kickoff_time?: string | null };
   analysis_delivery?: "SNAPSHOT" | "COMPUTED"; model_version?: string; generated_at?: string;
   source_evidence?: { fixture_revision?: string | null; input_revisions?: string[] };
+  ai_commentary?: { model: string; sections: Record<string, { evidence_id: string; text: string }[]> } | null;
   assessment: { advantage: keyof typeof edgeLabels; scores: [number, number]; gap: number; edge_threshold: number;
     weights: Record<keyof typeof indicators, number>; components: Record<keyof typeof indicators, number>[];
     stronger_indicators: (keyof typeof indicators)[][] } | null };
@@ -188,6 +189,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
     const controller = new AbortController();
     const query = dailyQuery(daily);
     query.set("include_technical", "true");
+    query.set("include_commentary", "true");
     read<Report>("v3/daily-match", query, controller.signal)
       .then(report => {
         if (controller.signal.aborted) return;
@@ -293,6 +295,13 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
         </p>
       </div>}
       <p className={styles.muted}>Kesim {report.cutoff} · {report.mode === "historical" ? "Maç öncesi veri kesimi · betimleyici analiz" : "Güncel betimleyici"}</p>
+      {report.ai_commentary && <article className={styles.card} aria-label="İstatistiksel AI yorumu">
+        <h2>İstatistiksel AI yorumu</h2>
+        <p className={styles.muted}>{report.ai_commentary.model} · Arşivden</p>
+        <ul>{Array.from(new Map(Object.values(report.ai_commentary.sections).flat()
+          .map(claim => [claim.evidence_id, claim.text]))).map(([id, statement]) =>
+          <li key={id}>{statement}</li>)}</ul>
+      </article>}
       {report.status !== "AVAILABLE" && <p role="status">{messages[report.status]}</p>}
       {tab === 0 && <>
         <div className={styles.comparison}>{report.teams.map(team => <TeamAnalysisCard key={team.team} team={team} />)}</div>

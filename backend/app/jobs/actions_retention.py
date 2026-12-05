@@ -96,6 +96,10 @@ def normalize(report):
                 "records_written": report.get("deleted", 0) if status == "COMPLETED" else report.get("records_written", 0),
                 "records_seen": report.get("records_seen", sum(t.get("scanned", 0) for t in report.get("datasets", {}).values())),
                 "records_failed": failures, "reason": "DRY_RUN_COMPLETED" if status == "DRY_RUN" else "RETENTION_CHECK_COMPLETED"}
+    if status == "PARTIAL" and (written := number(report.get("records_written"))):
+        return {**report, "status": "PARTIAL", "storage_status": "PARTIAL", "records_written": written,
+                "records_failed": max(1, number(report.get("records_failed")) or 0),
+                "reason": "RETENTION_STORAGE_NOT_READY"}
     return {**report, "status": "FAILED", "storage_status": status, "records_written": 0,
             "records_failed": max(1, report.get("records_failed", 0)), "reason": "RETENTION_STORAGE_NOT_READY"}
 

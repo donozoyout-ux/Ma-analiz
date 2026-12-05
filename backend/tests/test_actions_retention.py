@@ -127,6 +127,18 @@ def test_unverified_result_is_reported_as_pending_without_exposing_match_id():
     assert "PRIVATE_ID" not in json.dumps(summary)
 
 
+def test_partial_archive_preserves_written_count_and_remains_failed_in_actions(session):
+    def runner(**kwargs):
+        return {**result("PARTIAL"), "records_written": 3, "records_failed": 1}
+
+    report, code = actions.run_once("archive", now=NOW, cfg=cfg(),
+                                    session_factory=factory(session), runner=runner)
+    row = session.query(JobRun).one()
+    assert code == 1 and report["status"] == "PARTIAL"
+    assert report["archive_records_written"] == row.records_written == 3
+    assert row.records_failed == 1 and row.status == "PARTIAL"
+
+
 def test_watchdog_ignores_manual_dry_runs_for_schedule_freshness():
     now=NOW
     workflow={"state":"active","created_at":(now-timedelta(days=2)).isoformat()}

@@ -92,7 +92,7 @@ def test_worker_groq_mock_archives_once_and_feed_uses_records(history, monkeypat
         return groq_response(choices(facts["evidence"]))
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         provider = GroqProvider(api_key="stub-key", model="openai/gpt-oss-20b", client=client)
-        first = run(DAY, source, now=when, provider=provider, output=output)
+        first = run(DAY, source, now=when, provider=provider, output=output, max_ai_calls=1)
         again = run(DAY, source, now=when, provider=provider, output=output)
         assert first["metrics"]["eligible"] == 1
         assert first["metrics"]["ai_comments"] == 1 and again["metrics"]["cached_records"] == 1
@@ -104,6 +104,14 @@ def test_worker_groq_mock_archives_once_and_feed_uses_records(history, monkeypat
         assert row["forecast"]["status"] == "MODEL_NOT_CALIBRATED" and row["forecast"]["probabilities"] == {}
         assert [row["statistics"][0]["windows"][str(n)]["matches"] for n in (5, 10, 20)] == [5, 10, 20]
         assert len(checksum) == 64 and row["published_at"] is None
+        output.client = SimpleNamespace(close=lambda: None)
+        monkeypatch.setattr(api, "open_read_store", lambda: output)
+        scope = {"league": row["league"], "season": row["season"], "cutoff": row["cutoff"],
+                 "match": {"id": row["match_id"], "date": row["day"], "home_team": row["home_team"],
+                           "away_team": row["away_team"]}}
+        assert api.archived_commentary(scope, when)["status"] == "AVAILABLE"
+        assert api.archived_commentary({**scope, "season": "2025-2026"}, when) is None
+        assert len(calls) == 1
         source.put_object(obj.key, output.get_object(obj.key), content_type="application/json", metadata=obj.metadata)
         assert run(DAY, source, now=when, provider=provider)["metrics"]["cached_records"] == 1
         monkeypatch.setattr(model, "VERSION", model.VERSION + "-next")
