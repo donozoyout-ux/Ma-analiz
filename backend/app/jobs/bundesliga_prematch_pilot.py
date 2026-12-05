@@ -59,7 +59,12 @@ def _object(planned):
     return day, item
 
 
-def plan(day, read_store, *, clock=None, max_matches=1, fixture_loader=None):
+def _require_approval(item, approved_key, approved_sha256):
+    if (approved_key, approved_sha256) != (item["key"], item["sha256"]):
+        raise PermissionError("PILOT_NOT_AUTHORIZED")
+
+
+def plan(day, read_store, *, clock=None, max_matches=1, fixture_loader=None, provider_match_id=None):
     """Use read-only source archive operations and an in-memory destination."""
     clock = clock or _clock
     if type(day) is not date or type(max_matches) is not int or max_matches != 1 or day != clock().astimezone(ISTANBUL).date():
@@ -69,6 +74,8 @@ def plan(day, read_store, *, clock=None, max_matches=1, fixture_loader=None):
                "max_reads": MAX_READS - RESERVED_READS, "max_groq_calls": 0, "clock": clock}
     if fixture_loader is not None:
         options["fixture_loader"] = fixture_loader
+    if provider_match_id is not None:
+        options["provider_match_id"] = provider_match_id
     result = run_dry(day, read_store, **options)
     proposals = []
     for info in scratch.list_objects_bounded(_prefix(day), 1):
@@ -79,10 +86,12 @@ def plan(day, read_store, *, clock=None, max_matches=1, fixture_loader=None):
         proof = next(iter(captured["inputs"]["history_receipts"].values()))
         outside_key = proof["objects"][0][0] if "objects" in proof else proof["manifest_key"]
         proposals.append({
-            "match_id": fixture["id"], "home_team": fixture["home_team"], "away_team": fixture["away_team"],
+            "match_id": fixture["id"], "provider_match_id": fixture["source_match_id"],
+            "home_team": fixture["home_team"], "away_team": fixture["away_team"],
             "day": day.isoformat(), "league": LEAGUE, "season": fixture["season"],
             "kickoff": fixture["kickoff_time"], "source_observed_at": captured["source_observed_at"],
             "source": fixture["source_url"], "source_revision": fixture["source_revision"],
+            "source_sha256": fixture["source_sha256"],
             "licence": fixture["licence"], "licence_url": fixture["licence_url"],
             "model_version": captured["inputs"]["model"], "input_sha256": captured["input_sha256"],
             "calibration_status": captured["forecast"]["status"], "history": captured["forecast"]["coverage"],
@@ -149,10 +158,12 @@ def _denied(probe):
 
 
 def writer_with_temporary_credentials(planned, read_store, *, endpoint, parent_access_key_id, api_token,
+                                      approved_key=None, approved_sha256=None,
                                       clock=None, ttl_seconds=900, transport=None):
     """Request the exact object and action allowlist. No S3 write is used to verify it."""
     clock = clock or _clock
     day, item = _object(planned)
+    _require_approval(item, approved_key, approved_sha256)
     now = clock()
     match = re.fullmatch(r"https://([a-f0-9]{32})(?:\.(?:eu|fedramp|us))?\.r2\.cloudflarestorage\.com/?", endpoint)
     outside_existing_key = item.get("scope_probe_key")
@@ -168,6 +179,7 @@ def writer_with_temporary_credentials(planned, read_store, *, endpoint, parent_a
             raise ValueError("Missing scope probe object")
     except READBACK_ERRORS:
         raise PermissionError("PILOT_SCOPE_PROBE_REFERENCE_UNVERIFIED") from None
+    now = clock()
     ttl = min(ttl_seconds, int((evidence.stamp(item["kickoff"]) - now).total_seconds()))
     if ttl < 1:
         raise PermissionError("PILOT_TEMP_CREDENTIALS_EXPIRED")
@@ -219,9 +231,9 @@ def apply_exact_plan(planned, scratch, writer, *, approved_key, approved_sha256,
     clock = clock or _clock
     day, item = _object(planned)
     key, checksum = item["key"], item["sha256"]
+    _require_approval(item, approved_key, approved_sha256)
     if (not isinstance(writer, ExactObjectWriter) or writer.bucket != BUCKET
             or writer.key != key or writer.sha256 != checksum or type(scratch) is not InMemoryObjectStore
-            or approved_key != key or approved_sha256 != checksum
             or day != clock().astimezone(ISTANBUL).date()):
         raise PermissionError("PILOT_NOT_AUTHORIZED")
     writer._check(key, clock())
@@ -321,6 +333,7 @@ def load_plan(output_dir, *, clock=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--day", type=date.fromisoformat, default=_clock().date())
+    parser.add_argument("--provider-match-id")
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     cfg = Settings(_env_file=None, **{
@@ -333,7 +346,7 @@ def main():
         connect_timeout=2, read_timeout=3, retries={"total_max_attempts": 1}, max_pool_connections=16,
     ))
     try:
-        report, scratch = plan(args.day, store)
+        report, scratch = plan(args.day, store, provider_match_id=args.provider_match_id)
     finally:
         store.client.close()
     args.output_dir.mkdir(parents=True, exist_ok=False)

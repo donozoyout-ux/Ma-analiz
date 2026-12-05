@@ -245,6 +245,26 @@ def test_worker_batches_history_and_reuses_snapshot_without_writes_to_source(clo
     assert len(output.list_objects()) == 4
 
 
+@pytest.mark.parametrize("target, duplicate, count", [("36", False, 1), ("99", False, 0), ("36", True, 0)])
+def test_worker_selects_only_exact_unique_provider_fixture(clock, monkeypatch, target, duplicate, count):
+    matches = [timed(), timed(native="36")]
+    if duplicate:
+        matches.append({**matches[-1], "id": "conflicting-stable-id"})
+    monkeypatch.setattr(prematch_dry_run, "read_prediction_history",
+                        lambda *_a, **_kw: HistoryIndex(history(), [], True))
+    output = r2.InMemoryObjectStore()
+    result = prematch_dry_run.run(
+        DAY, r2.InMemoryObjectStore(), league=LEAGUE, output=output, clock=lambda: clock[0],
+        provider_match_id=target,
+        fixture_loader=lambda *_a, **_kw: {"matches": matches, "failures": [], "blocked_leagues": []},
+    )
+    assert result["metrics"]["snapshots_created"] == count
+    if count:
+        obj, = output.list_objects_bounded(evidence.EVIDENCE, 1)
+        snapshot, _ = evidence.read_snapshot(output, obj.key, clock[0])
+        assert snapshot["inputs"]["fixture"]["source_match_id"] == target
+
+
 def test_genuine_receipt_gate_feeds_preview_and_rejects_tampered_forecast(clock):
     store = r2.InMemoryObjectStore()
     row = timed()

@@ -85,7 +85,8 @@ def prepared(clock, monkeypatch):
     return report, scratch, read_source
 
 
-def issue(prepared, clock, monkeypatch, *, s3=None, ttl=120, status=200, capture=None):
+def issue(prepared, clock, monkeypatch, *, s3=None, ttl=120, status=200, capture=None,
+          api_token="fixture-api", approval=None):
     report, _, source = prepared
     item, = report["objects"]
     s3 = s3 or ScopedS3(clock)
@@ -108,11 +109,48 @@ def issue(prepared, clock, monkeypatch, *, s3=None, ttl=120, status=200, capture
         return s3
 
     monkeypatch.setattr("app.storage.r2.boto3.client", fake_client)
+    if approval is None:
+        approval = {"approved_key": item["key"], "approved_sha256": item["sha256"]}
     writer = pilot.writer_with_temporary_credentials(
         report, source, endpoint="https://" + "a" * 32 + ".r2.cloudflarestorage.com",
-        parent_access_key_id="fixture-parent", api_token="fixture-api", clock=lambda: clock[0],
-        ttl_seconds=ttl, transport=httpx.MockTransport(api))
+        parent_access_key_id="fixture-parent", api_token=api_token, clock=lambda: clock[0],
+        ttl_seconds=ttl, transport=httpx.MockTransport(api), **approval)
     return writer, s3
+
+
+@pytest.mark.parametrize("case", ["missing", "wrong_key", "wrong_sha", "missing_token"])
+def test_issuance_rejects_missing_approval_or_token_before_network(prepared, clock, monkeypatch, case):
+    report, _, source = prepared
+    item, = report["objects"]
+    approval = {"approved_key": item["key"], "approved_sha256": item["sha256"]}
+    if case == "missing":
+        approval = {}
+    elif case == "wrong_key":
+        approval["approved_key"] = item["key"] + ".other"
+    elif case == "wrong_sha":
+        approval["approved_sha256"] = "f" * 64
+    monkeypatch.setattr(source, "head_object", lambda *_: pytest.fail("Unexpected R2 HEAD"))
+    requests = []
+    error = "PILOT_TEMP_CREDENTIALS_UNVERIFIED" if case == "missing_token" else "PILOT_NOT_AUTHORIZED"
+    with pytest.raises(PermissionError, match=error):
+        issue(prepared, clock, monkeypatch, capture=requests, approval=approval,
+              api_token="" if case == "missing_token" else "fixture-api")
+    assert not requests
+
+
+def test_issuance_rechecks_kickoff_after_reference_head(prepared, clock, monkeypatch):
+    report, _, source = prepared
+    head = source.head_object
+
+    def head_at_kickoff(key):
+        clock[0] = evidence.stamp(report["objects"][0]["kickoff"])
+        return head(key)
+
+    monkeypatch.setattr(source, "head_object", head_at_kickoff)
+    requests = []
+    with pytest.raises(PermissionError, match="PILOT_TEMP_CREDENTIALS_EXPIRED"):
+        issue(prepared, clock, monkeypatch, capture=requests)
+    assert not requests
 
 
 def fresh(fixture):

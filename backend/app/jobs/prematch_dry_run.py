@@ -83,7 +83,8 @@ def settle_day(reads, output, fixtures, day, season, clock, metrics, skipped, ca
 
 
 def run(day, source, *, league="all", output=None, max_matches=MAX_MATCHES, max_reads=1000,
-        max_groq_calls=0, settle=False, clock=None, fixture_loader=collect_fixtures, settlement_evidence=None):
+        max_groq_calls=0, settle=False, clock=None, fixture_loader=collect_fixtures, settlement_evidence=None,
+        provider_match_id=None):
     from app.jobs.daily_prediction_worker import prediction_key, read_record
 
     clock = clock or (lambda: datetime.now(ISTANBUL))
@@ -94,6 +95,9 @@ def run(day, source, *, league="all", output=None, max_matches=MAX_MATCHES, max_
             or (not settle and day < today) or (settle and day > today)
             or not 1 <= max_matches <= MAX_MATCHES or not 1 <= max_reads <= MAX_READS or max_groq_calls != 0):
         raise ValueError("PREMATCH_DRY_RUN_SCOPE_INVALID")
+    if provider_match_id is not None and (settle or league == "all" or not isinstance(provider_match_id, str)
+                                          or not provider_match_id.isascii() or not provider_match_id.isdecimal()):
+        raise ValueError("PREMATCH_DRY_RUN_FIXTURE_SCOPE_INVALID")
     if isinstance(source, R2ObjectStore) and source.bucket != BUCKET:
         raise ValueError("ARCHIVE_BUCKET_MISMATCH")
     output = InMemoryObjectStore() if output is None else output
@@ -116,6 +120,9 @@ def run(day, source, *, league="all", output=None, max_matches=MAX_MATCHES, max_
         ids = Counter(row["id"] for row in fixtures["matches"])
         native = Counter((row["league_id"], row["source_match_id"]) for row in fixtures["matches"])
         for row in fixtures["matches"]:
+            if provider_match_id is not None and (row["league_id"], row["source_match_id"]) != (league, provider_match_id):
+                skipped["PILOT_FIXTURE_NOT_SELECTED"] += 1
+                continue
             if not row["kickoff_time"]:
                 skipped["KICKOFF_UNVERIFIED"] += 1
                 continue
