@@ -15,6 +15,7 @@ type DailyCard = {
  source_revision: string; status: string; risk: string; publication_receipt: string | null;
  delivery?: "PREVIEW" | "ARCHIVED"; fixture_resolved?: boolean; fixture_source?: string; fixture_licence?: string; history_source?: string;
  publication_status: "PUBLISHED" | "UNPUBLISHED";
+ input_sha256?: string | null;
  coverage: {league: number; home: number; away: number};
  markets: Record<string,{selection:string;probability:number}>;
  ai: { status: string; sections?: Record<string, {evidence_id:string;text:string}[]> };
@@ -37,9 +38,36 @@ const reasons: Record<string,string> = {
 };
 const percent = new Intl.NumberFormat("tr-TR",{style:"percent",maximumFractionDigits:1});
 
-function DailyPredictionCard({item}:{item:DailyCard}) {
+function DailyPredictionCard({item,aiConfigured}:{item:DailyCard;aiConfigured:boolean}) {
+ const [aiPreview,setAiPreview]=useState<{status:string;sections?:Record<string,{evidence_id:string;text:string}[]>;reason?:string}|null>(null);
+ const [aiLoading,setAiLoading]=useState(false);
+ const [aiError,setAiError]=useState("");
+ const eligibleForAi = Boolean(aiConfigured && item.delivery==="PREVIEW" && item.input_sha256 &&
+   /^[a-f0-9]{64}$/.test(item.input_sha256) && item.kickoff &&
+   Number.isFinite(Date.parse(item.kickoff)) && Date.parse(item.kickoff)>Date.now());
+ const requestAi=async()=>{
+  if(!eligibleForAi||aiLoading)return;
+  setAiLoading(true);setAiError("");
+  try{
+   const response=await fetch("/api/v1/predictions/daily/ai-preview",{
+    method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({match_id:item.match_id,input_sha256:item.input_sha256}),
+   });
+   const value=await response.json();
+   if(!response.ok)throw new Error(
+    value.detail==="AI_PREVIEW_DISABLED"?"AI yorumlama henüz etkinleştirilmedi.":
+    value.detail==="AI_PREVIEW_HOURLY_LIMIT"?"Saatlik AI analiz sınırına ulaşıldı.":
+    value.detail==="VERIFIED_PREMATCH_PREVIEW_NOT_AVAILABLE"?"Maç öncesi kanıt süresi doldu veya doğrulanamadı.":
+    "AI yorumu kullanılamıyor."
+   );
+   if(value.match_id!==item.match_id || value.input_sha256!==item.input_sha256 || value.publication_status!=="UNPUBLISHED")
+    throw new Error("AI yanıtının maç kimliği doğrulanamadı.");
+   setAiPreview(value);
+  }catch(error){setAiError(error instanceof Error?error.message:"AI yorumu alınamadı.");}
+  finally{setAiLoading(false);}
+ };
  const published = item.publication_status === "PUBLISHED" && Boolean(item.publication_receipt);
- const commentary = item.ai.sections?.summary ?? [];
+ const commentary = aiPreview?.status==="AVAILABLE" ? (aiPreview.sections?.summary??[]) : (item.ai.sections?.summary??[]);
  return <article className="stitch-home-prediction-card">
   <div className="stitch-home-card-head">
    <div><div className="stitch-home-card-meta"><span>{item.league_name}</span>
@@ -115,13 +143,13 @@ export function FootballHome() {
  const dateLabel=today ? new Date(today+"T12:00:00+03:00").toLocaleDateString("tr-TR",{day:"numeric",month:"short",year:"numeric"}) : "Türkiye saati";
  const refresh=()=>{matches.refresh();setFeed({});setFeedVersion(value=>value+1);};
  const tabs: {id:HomeTab;label:string}[]=[
-  {id:"predictions",label:"AI Tahminleri"},
+  {id:"predictions",label:"Analiz & AI"},
   {id:"fixtures",label:"Yaklaşan Bülten"},
   {id:"results",label:"Sonuçlananlar"},
  ];
  return <div className="premium-dashboard stitch-home" data-testid="stitch-home">
   <header className="stitch-home-header">
-   <div><h1>Genel Bakış</h1><p>Kaydedilmiş AI tahminleri, analiz sonuçları ve model performansı.</p></div>
+   <div><h1>Genel Bakış</h1><p>Kaynakla desteklenen maç analizleri, isteğe bağlı AI yorumları ve model performansı.</p></div>
    <div className="stitch-home-header-actions">
     <span className="stitch-home-date"><CalendarDays size={15} aria-hidden="true"/> TSİ · {dateLabel}</span>
     <Link className="stitch-home-action" href="/analysis"><Sparkles size={17} aria-hidden="true"/> Analizleri İncele</Link>
@@ -131,7 +159,7 @@ export function FootballHome() {
 
   <section className="stitch-home-kpis" aria-label="Özet metrikler">
    <SummaryTile label="BUGÜN SQL MAÇLARI" value={matches.error?"—":todayMatches?.total??"—"} note={matches.error?"Veri okunamadı":todayMatches?"SQL'de kayıtlı maçlar":"Veri okunuyor"} Icon={CalendarDays}/>
-   <SummaryTile label="AI TAHMİNİ HAZIR" value={feed.data?published.length:"—"} note="Maç öncesi yayın kaydı" Icon={BrainCircuit} tone="mint"/>
+   <SummaryTile label="YAYINLANMIŞ TAHMİN" value={feed.data?published.length:"—"} note="Maç öncesi yayın kaydı" Icon={BrainCircuit} tone="mint"/>
    <SummaryTile label="MODEL İSABETİ (30G)" value="—" note="Kalıcı yayın/sonuç kanıtı bekleniyor" Icon={ShieldCheck} tone="mint"/>
    <SummaryTile label="ÖNERİLEN KOMBİNASYON" value="—" note="Doğrulanmış oran ve kupon yok" Icon={Layers3} tone="amber"/>
   </section>
@@ -153,10 +181,10 @@ export function FootballHome() {
      : !feed.data ? <div className="stitch-home-blank" role="status">Günlük tahmin kayıtları yükleniyor…</div>
      : <>
        {published.length > 0 && <section aria-label="Yayımlanmış tahminler">
-        <div className="stitch-home-predictions">{published.map(item=><DailyPredictionCard key={item.match_id} item={item}/>)}</div>
+        <div className="stitch-home-predictions">{published.map(item=><DailyPredictionCard key={item.match_id} item={item} aiConfigured={Boolean(feed.data?.ai_configured)}/>)}</div>
        </section>}
        {statistical.length > 0 && <section aria-label="İstatistiksel analizler">
-        <div className="stitch-home-predictions">{statistical.map(item=><DailyPredictionCard key={item.match_id} item={item}/>)}</div>
+        <div className="stitch-home-predictions">{statistical.map(item=><DailyPredictionCard key={item.match_id} item={item} aiConfigured={Boolean(feed.data?.ai_configured)}/>)}</div>
        </section>}
        {feed.data.pending && feed.data.pending.length > 0 && <section aria-label="Analizi hazırlanamayan maçlar" className="stitch-home-blank">
         <strong>Geçmiş maç kanıtı şu anda okunamıyor</strong>
@@ -168,7 +196,7 @@ export function FootballHome() {
         </li>)}</ul>
        </section>}
        {!published.length && !statistical.length && !feed.data.pending?.length && <div className="stitch-home-blank">
-        <BrainCircuit size={26} aria-hidden="true"/><strong>Henüz yayınlanmış AI tahmini bulunmuyor</strong>
+        <BrainCircuit size={26} aria-hidden="true"/><strong>Henüz yayınlanmış tahmin bulunmuyor</strong>
         <p>{reasons[feed.data.status] ?? "Bugün gösterilebilecek analiz kaydı yok."}</p>
         {!feed.data.ai_configured && <p>AI sağlayıcısı kullanılamıyor.</p>}
         <Link className="stitch-home-blank-link" href="/predictions">Tahmin kayıtlarını aç</Link>
