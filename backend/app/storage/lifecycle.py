@@ -48,7 +48,10 @@ def json_bytes(value):
 
 
 def sql_snapshot(entity):
-    return {c.name: canonical(getattr(entity, c.name)) for c in entity.__table__.columns}
+    # V4.6 proof belongs to the versioned results archive. Keep legacy snapshot
+    # bytes and retention verification compatible with existing objects.
+    v46_fields = {"source_sha256", "source_observed_at", "verification_receipt"}
+    return {c.name: canonical(getattr(entity, c.name)) for c in entity.__table__.columns if c.name not in v46_fields}
 
 
 def identity(entity):
@@ -140,6 +143,8 @@ def make_record(session, match, entity, *, now, hours):
     snapshot = sql_snapshot(entity)
     policy = policy_for(session, match, dataset, entity)
     reasons = [] if policy else ["REUSE_PERMISSION_NOT_CONFIRMED"]
+    if match.source_observed_at is not None:
+        reasons.append("V46_VERIFIED_ARCHIVE_RETENTION_NOT_ENABLED")
     anchor = time_anchor(entity)
     if anchor is None: reasons.append("RETENTION_CLOCK_MISSING")
     elif aware(anchor) > now - timedelta(hours=hours): reasons.append("WITHIN_RETENTION_WINDOW")
@@ -425,7 +430,8 @@ def archive_early(session, store, *, now, hours=48, limit=25, after=None, child_
         result = next((e for e in entities if isinstance(e, MatchResult)), None)
         for entity in entities:
             record = make_record(session, match, entity, now=now, hours=hours)
-            forbidden = [r for r in record.blockers if r in {"REUSE_PERMISSION_NOT_CONFIRMED", "RESULT_NOT_VERIFIED", "PARTITION_IDENTITY_MISSING"}]
+            forbidden = [r for r in record.blockers if r in {"REUSE_PERMISSION_NOT_CONFIRMED", "RESULT_NOT_VERIFIED",
+                         "PARTITION_IDENTITY_MISSING", "V46_VERIFIED_ARCHIVE_RETENTION_NOT_ENABLED"}]
             if isinstance(entity, ActiveStatistic) and not technical_valid(entity, result, now, match):
                 forbidden.append("TECHNICAL_VALIDATION_FAILED")
             if isinstance(entity, ActiveStatistic) and (entity.licence != record.row["licence"] or entity.permission_reference != record.row["permission_reference"]):
