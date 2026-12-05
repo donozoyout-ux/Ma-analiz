@@ -5,6 +5,8 @@ The default entry point creates only an InMemoryObjectStore plan. A separate
 operator must supply both an independently scoped writer and exact-key grants.
 """
 from datetime import date, datetime
+from types import SimpleNamespace
+from urllib.parse import urlsplit
 from collections import Counter
 
 from app.analysis import prematch_evidence as evidence
@@ -17,6 +19,36 @@ from app.storage.r2 import InMemoryObjectStore, R2ObjectStore
 LEAGUE = "de.bl1"
 MAX_PILOT = 3
 MAX_READS = 300
+
+
+def writer_with_temporary_credentials(*, day, endpoint, access_key_id,
+                                      secret_access_key, session_token,
+                                      verified_prefix):
+    """Create an isolated S3 writer using externally issued scoped credentials.
+
+    This does not mint/verify Cloudflare permissions. The operator must verify
+    the Cloudflare-issued session is restricted to this exact date prefix.
+    Never pass the long-lived production R2 token here.
+    """
+    expected = evidence.scope_prefix(evidence.EVIDENCE, LEAGUE,
+                                     _season(day), day.isoformat())
+    url = urlsplit(endpoint)
+    if (type(day) is not date or verified_prefix != expected
+            or url.scheme != "https" or not url.hostname
+            or not url.hostname.endswith(".r2.cloudflarestorage.com")
+            or not all(isinstance(value, str) and value.strip() for value in
+                       (access_key_id, secret_access_key, session_token))):
+        raise PermissionError("PILOT_TEMP_CREDENTIALS_UNVERIFIED")
+    # A session token is mandatory; the regular permanent production token is
+    # intentionally not accepted for a pilot write.
+    cfg = SimpleNamespace(r2_configured=True, r2_bucket=BUCKET,
+                          r2_endpoint=endpoint, r2_region="auto",
+                          r2_access_key_id=access_key_id,
+                          r2_secret_access_key=secret_access_key)
+    writer = R2ObjectStore(settings=cfg, session_token=session_token)
+    writer._pilot_session_scoped = True
+    writer._pilot_scope_prefix = expected
+    return writer
 
 
 def plan(day, read_store, *, clock=None, max_matches=3, fixture_loader=None):
@@ -80,6 +112,10 @@ def apply_exact_plan(planned, scratch, writer, *, approvals, clock=None,
             or type(scratch) is not InMemoryObjectStore
             or not isinstance(writer, R2ObjectStore) or writer.bucket != BUCKET
             or scoped_credentials_verified is not True
+            or getattr(writer, "_pilot_session_scoped", False) is not True
+            or getattr(writer, "_pilot_scope_prefix", None) != evidence.scope_prefix(
+                evidence.EVIDENCE, LEAGUE, _season(now.astimezone(ISTANBUL).date()),
+                now.astimezone(ISTANBUL).date().isoformat())
             or type(approvals) is not dict
             or set(approvals) != {row["key"] for row in items}):
         raise PermissionError("PILOT_NOT_AUTHORIZED")
