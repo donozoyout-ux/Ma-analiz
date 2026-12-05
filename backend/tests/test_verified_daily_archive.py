@@ -94,7 +94,7 @@ def test_verified_result_requires_exact_approval_and_replays_in_memory(sql):
     assert denied["archive_status"] == "NOT_RUN"
     assert store.list_objects("verified-match-results-v1/") == []
     first = rehearse_verified_archive(sql, DAY, approval_sha256=plan["plan_sha256"], store=store, verification_receipts=receipts)
-    second = rehearse_verified_archive(sql, DAY, approval_sha256=plan["plan_sha256"], store=store)
+    second = rehearse_verified_archive(sql, DAY, approval_sha256=plan["plan_sha256"], store=store, verification_receipts=receipts)
     assert first["archive_status"] == second["archive_status"] == "VERIFIED_IN_MEMORY"
     assert first["archive_sha256"] == second["archive_sha256"]
     assert first["archive_key"] == second["archive_key"]
