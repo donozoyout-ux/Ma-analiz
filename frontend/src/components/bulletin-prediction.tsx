@@ -81,6 +81,7 @@ const statuses: Record<string, string> = {
   HISTORY_UNAVAILABLE: "Analiz kaynağına ulaşılamadı",
   KICKOFF_UNVERIFIED: "Başlama saati doğrulanamadı",
   NO_PREMATCH_RECORD: "Doğrulanmış maç önü tahmini yok",
+  PREMATCH_WINDOW_CLOSED: "Maç önü tahmin süresi doldu",
 };
 
 export function BulletinPrediction({ response, day, league, matchId, kickoff, outsideWindow, blocked, linkLabel }: {
@@ -98,9 +99,17 @@ export function BulletinPrediction({ response, day, league, matchId, kickoff, ou
     (row.match_id === matchId || (league === "de.bl1" && matchId === "openligadb:" + row.source_match_id && row.kickoff)));
   const licensed = blocked || report?.blocked_leagues.some(row => row.league_id === league && row.reason === "BLOCKED_SOURCE_LICENSE");
   const sourceMissing = report?.failures.some(row => row.league_id === league || row.league_id === "all");
-  const proof = prediction?.prediction_status === "CALIBRATED" && prediction.kickoff &&
-    (!kickoff || Date.parse(kickoff) === Date.parse(prediction.kickoff)) &&
-    (prediction.publication_status === "PUBLISHED" || Date.parse(prediction.kickoff) > Date.now());
+  const kickoffTime = Date.parse(prediction?.kickoff ?? "");
+  const [clock, setClock] = useState(0);
+  useEffect(() => {
+    const remaining = kickoffTime - Date.now();
+    if (!(remaining > 0) || prediction?.prediction_status !== "CALIBRATED") return;
+    const timer = window.setTimeout(() => setClock(Date.now()), remaining);
+    return () => window.clearTimeout(timer);
+  }, [kickoffTime, prediction?.prediction_status]);
+  const closed = kickoffTime <= Math.max(clock, Date.now());
+  const proof = prediction?.prediction_status === "CALIBRATED" && !closed &&
+    (!kickoff || Date.parse(kickoff) === kickoffTime);
   const selections = proof ? (Object.keys(marketLabels) as MarketName[]).flatMap(key => {
     const market = prediction.markets[key];
     if (!market || !Number.isFinite(market.probability) || market.probability < 0 || market.probability > 1) return [];
@@ -111,6 +120,7 @@ export function BulletinPrediction({ response, day, league, matchId, kickoff, ou
   const status = licensed ? "Kaynak / lisans engeli"
     : !league.startsWith("uefa.") && !response && !outsideWindow ? statuses.AWAITING_ANALYSIS
     : response?.error ? "Tahmin verisine ulaşılamadı"
+    : prediction?.prediction_status === "CALIBRATED" && closed ? statuses.PREMATCH_WINDOW_CLOSED
     : prediction ? statuses[prediction.prediction_status] ?? statuses.NO_PREMATCH_RECORD
     : sourceMissing || league.startsWith("uefa.") ? "Tahmin kaynağı doğrulanamadı"
     : statuses.NO_PREMATCH_RECORD;
@@ -131,7 +141,7 @@ export function BulletinPrediction({ response, day, league, matchId, kickoff, ou
     {!licensed && selections.length > 0 && prediction?.publication_status !== "PUBLISHED" &&
       <span className="bulletin-prediction-note">Kalibre edilmiş önizleme</span>}
     {!licensed && prediction?.ai_summary && <p className="bulletin-prediction-note">{prediction.ai_summary}</p>}
-    {!licensed && goals && <p className="bulletin-prediction-note">İstatistik · Son 5 maç gol ort. {goals}</p>}
+    {!licensed && goals && <p className="bulletin-prediction-note">İstatistiksel önizleme · Son 5 maç gol ort. {goals}</p>}
     {linkLabel && <span className="bulletin-prediction-link" aria-hidden="true">{linkLabel} ↗</span>}
   </div>;
 }

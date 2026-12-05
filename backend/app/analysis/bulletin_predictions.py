@@ -24,7 +24,7 @@ def saved_records(reads, day, fixtures, now, load_publications):
         if fixture is None or f"/model={model.VERSION}/" not in item.key:
             continue
         try:
-            record, checksum = read_record(reads, item.key)
+            record, checksum = read_record(reads, item.key, info=item, packed_read=True)
             created = archive_stamp(record["created_at"])
             cutoff = archive_stamp(record["cutoff"])
             stored = archive_stamp(item.last_modified)
@@ -86,6 +86,7 @@ def bulletin_card(fixture, record, status, *, published=False, archived=False):
         evidence.update(model_version=record["model_version"], input_sha256=record["input_sha256"],
                         observation_cutoff=record["cutoff"], generated_at=record["created_at"],
                         delivery="SNAPSHOT" if archived else "PREVIEW",
+                        history_coverage=record.get("history_coverage"),
                         calibration={market: forecast["calibration"]["markets"][market] for market in markets})
         windows = record.get("statistics", [])
         for team in windows:
@@ -99,6 +100,8 @@ def bulletin_card(fixture, record, status, *, published=False, archived=False):
                             and line.get("text") == statements[line["evidence_id"]]), None)
             if summary:
                 evidence["ai_model"] = ai["model"]
+        if not record["source"].get("observed_at"):
+            limitations.append("FIXTURE_OBSERVATION_UNVERIFIED")
         if status == "KICKOFF_UNVERIFIED" and kickoff:
             limitations.append("PREMATCH_TIME_UNVERIFIED")
         limitations.append("SOURCE_REPORTED_SCORES")
@@ -122,8 +125,15 @@ def build_prediction_bulletin(store, reads, fixture_report, day, now, *, load_pu
                 and row["league_id"] in LEAGUES and not source_block(row["league_id"], row["season"])):
             fixtures.setdefault(row["id"], row)
     failed = 0
+    ledger_lookups = 0
+
+    def look_up_publications():
+        nonlocal ledger_lookups
+        ledger_lookups += 1
+        return load_publications()
+
     try:
-        saved, failed = saved_records(reads, day, fixtures, now, load_publications) if fixtures else ({}, 0)
+        saved, failed = saved_records(reads, day, fixtures, now, look_up_publications) if fixtures else ({}, 0)
     except Exception:
         saved, failed = {}, 1
 
@@ -134,6 +144,8 @@ def build_prediction_bulletin(store, reads, fixture_report, day, now, *, load_pu
     previews = prepare_previews(store, pending_fixtures, as_of, clock=clock) if store is not None else {
         "records": [], "pending": [], "metrics": {"r2_history_requests": 0},
     }
+    history_ops = Counter(previews["metrics"].get("r2_history_operations", {}))
+    r2_operations = reads.calls + history_ops
     prepared = {record["match_id"]: record for record in previews["records"]}
     pending = {row["id"] for row in previews["pending"]}
     results = []
@@ -153,7 +165,9 @@ def build_prediction_bulletin(store, reads, fixture_report, day, now, *, load_pu
         "day": day.isoformat(), "season": fixture_report["season"], "matches": results,
         "failures": fixture_report["failures"], "blocked_leagues": fixture_report["blocked_leagues"],
         "metrics": {
-            **previews["metrics"], "r2_requests": reads.calls.total() + previews["metrics"]["r2_history_requests"],
+            **previews["metrics"], "r2_requests": r2_operations.total(),
+            "r2_operations": {kind: r2_operations[kind] for kind in ("head", "list", "get")},
+            "sql_ledger_lookups": ledger_lookups,
             "compute_ms": previews["metrics"].get("compute_ms", 0),
             "preview_ms": round((monotonic() - started) * 1000, 2),
             "snapshots_reused": len(saved), "snapshots_rejected": failed,

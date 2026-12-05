@@ -13,8 +13,9 @@ from sqlalchemy import text
 
 from app.analysis import advanced_match_analysis as descriptive
 from app.analysis import daily_prediction as model
+from app.analysis.archive_readback import archive_epoch, history_seasons, source_revisions
 from app.analysis.bulletin_predictions import build_prediction_bulletin
-from app.analysis.daily_preview import cached_history_for_day, history_cache_key, prepare_previews
+from app.analysis.daily_preview import cached_history_for_day, prepare_previews
 from app.analysis.prediction_publication import LEDGER, RECORD_COLUMNS, publication_matches
 from app.api.analysis_technical import attach_team_metrics
 from app.api.match_center import read_db
@@ -39,7 +40,7 @@ _FEED_LOCK = Lock()
 _BULLETIN = VerifiedReadCache(ttl_seconds=30, max_entries=18)
 _BULLETIN_PARTIAL = VerifiedReadCache(ttl_seconds=5, max_entries=18)
 _BULLETIN_LOCKS = tuple(Lock() for _ in range(8))
-_FIXTURE_LOCK = Lock()
+_FIXTURE_LOCKS = tuple(Lock() for _ in range(8))
 fixture_router = APIRouter(prefix="/fixtures", tags=["Verified daily fixtures"])
 feed_router = APIRouter(prefix="/predictions", tags=["Daily prediction feed"])
 LOGGER = logging.getLogger("uvicorn.error")
@@ -90,7 +91,7 @@ def match_scope(selection: ValidatedMatch):
         fixture = selected[0]
         store = open_read_store()
         try:
-            rows = cached_history_for_day(store, league, season, day)
+            rows = cached_history_for_day(store, league, season, day).rows
         except Exception as exc:
             raise HTTPException(503, detail="VERIFIED_ARCHIVE_UNAVAILABLE") from exc
         finally:
@@ -354,7 +355,7 @@ def build_feed(store, day, now, receipts, *, ai_configured, preview_loader=None)
 def open_read_store():
     try:
         store = R2ObjectStore(settings=get_settings(), client_config=Config(connect_timeout=2, read_timeout=3,
-                                                  retries={"total_max_attempts": 1}))
+                                                  retries={"total_max_attempts": 1}, max_pool_connections=32))
         if store.bucket != BUCKET:
             store.client.close()
             raise ValueError("ARCHIVE_BUCKET_MISMATCH")
@@ -363,13 +364,13 @@ def open_read_store():
         raise HTTPException(503, detail="R2_ARCHIVE_UNAVAILABLE") from exc
 
 
-def nearby_fixtures(day, now, *, reads=None, max_ahead=7):
+def nearby_fixtures(day, now, *, reads=None, max_ahead=7, with_history_hints=False):
     if not -3 <= (day - now.astimezone(ISTANBUL).date()).days <= max_ahead or _season(day) not in SEASONS:
         raise HTTPException(422, detail="DAY_OUT_OF_WINDOW")
 
     def load():
         if reads is not None:
-            return collect_fixtures(reads, day, now)
+            return collect_fixtures(reads, day, now, with_history_hints=with_history_hints)
         try:
             store = open_read_store()
         except HTTPException:
@@ -381,8 +382,11 @@ def nearby_fixtures(day, now, *, reads=None, max_ahead=7):
         finally:
             store.client.close()
 
-    with _FIXTURE_LOCK:
-        return _FIXTURES.get((BUCKET, "verified-fixtures", day.isoformat()), load)
+    season = _season(day)
+    key = (BUCKET, "verified-fixtures", season, day.isoformat(), archive_epoch(),
+           tuple(source_revisions(league, season) for league in LEAGUES if not source_block(league, season)))
+    with _FIXTURE_LOCKS[hash(key) % len(_FIXTURE_LOCKS)]:
+        return _FIXTURES.get(key, load)
 
 
 @fixture_router.get("/daily")
@@ -450,8 +454,9 @@ def prediction_bulletin(day: date):
     season = _season(day)
     if not -3 <= (day - now.date()).days <= 14 or season not in SEASONS:
         raise HTTPException(422, detail="DAY_OUT_OF_WINDOW")
-    key = (BUCKET, day.isoformat(), season, model.VERSION,
-           tuple(history_cache_key(league, season, day) for league in LEAGUES if not source_block(league, season)))
+    revisions = tuple((league, tuple(source_revisions(league, scope) for scope in history_seasons(league, season)))
+                      for league in LEAGUES if not source_block(league, season))
+    key = (BUCKET, day.isoformat(), season, model.VERSION, revisions, archive_epoch())
     hit = True
 
     class PartialReport(Exception):
@@ -468,7 +473,7 @@ def prediction_bulletin(day: date):
                                              load_publications=lambda: {}, clock=lambda: datetime.now(ISTANBUL))
         try:
             reads = ArchiveReads(store, limit=330, deadline=monotonic() + 15)
-            fixtures = nearby_fixtures(day, now, reads=reads, max_ahead=14)
+            fixtures = nearby_fixtures(day, now, reads=reads, max_ahead=14, with_history_hints=True)
             return build_prediction_bulletin(store, reads, fixtures, day, now,
                                              load_publications=lambda: publication_rows(day),
                                              clock=lambda: datetime.now(ISTANBUL))
@@ -480,7 +485,8 @@ def prediction_bulletin(day: date):
         transient = any("UNAVAILABLE" in item["reason"] or item["reason"] == "SOURCE_COOLDOWN"
                         for item in result["failures"])
         metrics = result["metrics"]
-        if transient or metrics["snapshots_rejected"] or "HISTORY_UNAVAILABLE" in metrics["prediction_status_counts"]:
+        if (not result["matches"] or transient or metrics["snapshots_rejected"]
+                or "HISTORY_UNAVAILABLE" in metrics["prediction_status_counts"]):
             raise PartialReport(result)
         return result
 
@@ -490,17 +496,21 @@ def prediction_bulletin(day: date):
     except PartialReport as partial:
         report = partial.args[0]
     finished_at = datetime.now(ISTANBUL)
+    matches = []
     for row in report["matches"]:
-        if (row["markets"] and row["evidence"]["delivery"] == "PREVIEW"
-                and archive_stamp(row["kickoff"]) <= finished_at):
-            row.update(markets={}, probabilities={}, prediction_status="NO_PREMATCH_RECORD")
-            row["evidence"].pop("calibration", None)
-            row["limitations"].append("NO_PREMATCH_RECORD")
-    metrics = report["metrics"]
-    metrics["prediction_status_counts"] = dict(Counter(row["prediction_status"] for row in report["matches"]))
+        if row["markets"] and archive_stamp(row["kickoff"]) <= finished_at:
+            evidence = {name: value for name, value in row["evidence"].items() if name != "calibration"}
+            row = {**row, "markets": {}, "probabilities": {}, "prediction_status": "PREMATCH_WINDOW_CLOSED",
+                   "evidence": evidence, "limitations": [*row["limitations"], "PREMATCH_WINDOW_CLOSED"]}
+        matches.append(row)
+    metrics = {**report["metrics"],
+               "prediction_status_counts": dict(Counter(row["prediction_status"] for row in matches))}
     if hit:
-        metrics.update(r2_requests=0, r2_history_requests=0, compute_ms=0, preview_ms=0)
+        metrics.update(r2_requests=0, r2_history_requests=0, r2_history_operations={},
+                       r2_operations=dict.fromkeys(("head", "list", "get"), 0), sql_ledger_lookups=0,
+                       compute_ms=0, preview_ms=0)
     metrics.update(cache="HIT" if hit else "MISS", duration_ms=round((monotonic() - started) * 1000, 2))
+    report = {**report, "matches": matches, "metrics": metrics}
     LOGGER.info("prediction_bulletin day=%s cache=%s fixtures=%d r2_requests=%d compute_ms=%.2f duration_ms=%.2f",
                 day, metrics["cache"], len(report["matches"]), metrics["r2_requests"], metrics["compute_ms"],
                 metrics["duration_ms"])

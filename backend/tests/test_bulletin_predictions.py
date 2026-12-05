@@ -6,6 +6,7 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.analysis import daily_prediction as model, daily_preview
+from app.analysis.archive_readback import HistoryIndex
 from app.analysis.r2_match_analysis import cutoff_at
 from app.api import daily_prediction as api
 from app.jobs.daily_analysis_snapshot import canonical
@@ -108,7 +109,7 @@ def test_absent_snapshot_uses_bounded_preview_without_unverified_percentages(set
         monkeypatch.setattr(daily_preview, "history_for_fixture_day", timed_out)
     else:
         monkeypatch.setattr(daily_preview, "history_for_fixture_day",
-                            lambda *args, **kwargs: ([] if mode == "empty" else make_history(), 0))
+                            lambda *args, **kwargs: (HistoryIndex([] if mode == "empty" else make_history(), [], True), 0))
         monkeypatch.setattr(model, "calibrate",
                             lambda history: {"markets": {"BTTS": {"passed": mode == "date-only"}}})
     card, = fetch(client)["matches"]
@@ -124,7 +125,7 @@ def test_rejects_unverified_snapshot_even_if_its_markets_are_calibrated(setup, m
     client, store, report = setup
     snapshot(store, report["matches"][0], unverified_source=case == "source", reverse=case == "wrong-pair",
              created=NOW + timedelta(hours=20) if case == "late" else None)
-    monkeypatch.setattr(daily_preview, "history_for_fixture_day", lambda *args, **kwargs: ([], 0))
+    monkeypatch.setattr(daily_preview, "history_for_fixture_day", lambda *args, **kwargs: (HistoryIndex([], [], True), 0))
     result = fetch(client)
     card, = result["matches"]
     assert result["metrics"]["snapshots_rejected"] == 1
@@ -159,7 +160,7 @@ def test_cached_preview_expires_at_kickoff(setup, monkeypatch):
     client, _, report = setup
     kickoff = NOW + timedelta(seconds=10)
     report["matches"] = [sample_fixture(kickoff.isoformat())]
-    monkeypatch.setattr(daily_preview, "history_for_fixture_day", lambda *args, **kwargs: (make_history(), 0))
+    monkeypatch.setattr(daily_preview, "history_for_fixture_day", lambda *args, **kwargs: (HistoryIndex(make_history(), [], True), 0))
     monkeypatch.setattr(model, "calibrate", lambda history: {"markets": {"BTTS": {"passed": True}}})
     assert fetch(client)["matches"][0]["markets"]
 
@@ -168,8 +169,15 @@ def test_cached_preview_expires_at_kickoff(setup, monkeypatch):
         def now(cls, tz=None):
             return kickoff
 
+    before_clock = api.datetime
+    monkeypatch.setattr(api, "archive_epoch", lambda: 1)
+    fetch(client)
     monkeypatch.setattr(api, "datetime", Later)
     warmed = fetch(client)
     assert warmed["metrics"]["cache"] == "HIT"
-    assert warmed["matches"][0]["prediction_status"] == "NO_PREMATCH_RECORD"
+    assert warmed["matches"][0]["prediction_status"] == "PREMATCH_WINDOW_CLOSED"
     assert warmed["matches"][0]["markets"] == {}
+    monkeypatch.setattr(api, "datetime", before_clock)
+    original = fetch(client)
+    assert original["matches"][0]["markets"]
+    assert original["matches"][0]["evidence"]["calibration"]

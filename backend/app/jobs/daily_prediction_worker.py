@@ -23,7 +23,7 @@ from app.jobs.daily_analysis_worker import ArchiveReads, MAX_MATCHES, MAX_READS,
 from app.jobs.es_en_season_r2 import archive_verified
 from app.jobs.european_league_r2 import BUCKET, LEAGUES, SEASONS, digest, source_block, source_for, source_versions
 from app.jobs.retention import storage_session
-from app.storage.r2 import InMemoryObjectStore, R2ObjectStore
+from app.storage.r2 import InMemoryObjectStore, R2ObjectStore, same_list_receipt
 
 MAX_RECORD_BYTES = 512 * 1024
 MAX_AI_CALLS = 5
@@ -122,15 +122,21 @@ def prediction_key(day, match_id, model_version, input_sha256):
     return f"{day_prefix(day)}match={digest(match_id.encode())}/model={model_version}/input={input_sha256}.json"
 
 
-def read_record(store, key, expected_sha256=None, *, info=None):
-    head = info if info is not None else store.head_object(key)
-    if head is None:
-        return None
+def read_record(store, key, expected_sha256=None, *, info=None, packed_read=False):
+    if packed_read:
+        body, head = store.get_object_with_info(key, MAX_RECORD_BYTES)
+        if info is not None and not same_list_receipt(info, head):
+            raise ValueError("PREDICTION_LIST_RECEIPT_CHANGED")
+    else:
+        head = info if info is not None else store.head_object(key)
+        if head is None:
+            return None
     checksum = (head.metadata or {}).get("sha256", "")
     if (not HEX_SHA.fullmatch(checksum) or (expected_sha256 is not None and checksum != expected_sha256)
             or not 0 < head.size <= MAX_RECORD_BYTES):
         raise ValueError("PREDICTION_RECEIPT_INVALID")
-    body = store.get_object_bounded(key, head.size)
+    if not packed_read:
+        body = store.get_object_bounded(key, head.size)
     if len(body) != head.size or digest(body) != checksum:
         raise ValueError("PREDICTION_READBACK_FAILED")
     row = json.loads(body)

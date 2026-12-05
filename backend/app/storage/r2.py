@@ -19,6 +19,15 @@ class ObjectInfo:
     etag: str | None = None
     metadata: dict[str, str] | None = None
     last_modified: datetime | None = None
+    timestamp_resolution_seconds: int = 0
+
+
+def same_list_receipt(listed: ObjectInfo, response: ObjectInfo) -> bool:
+    stamp = listed.last_modified
+    if stamp is not None and response.timestamp_resolution_seconds:
+        stamp = stamp.replace(microsecond=0)
+    return (listed.size == response.size and stamp == response.last_modified
+            and (not listed.etag or listed.etag == response.etag))
 
 
 @dataclass(frozen=True)
@@ -123,6 +132,10 @@ class R2ObjectStore(ParquetObjectStoreMixin):
             body.close()
 
     def get_object_bounded(self, key: str, limit: int) -> bytes:
+        return self.get_object_with_info(key, limit)[0]
+
+    def get_object_with_info(self, key: str, limit: int) -> tuple[bytes, ObjectInfo]:
+        """Read content and receipt headers from the same bounded GET."""
         if limit <= 0:
             raise ValueError("ARCHIVE_BYTE_BUDGET")
         response = self.client.get_object(Bucket=self.bucket, Key=key)
@@ -132,7 +145,8 @@ class R2ObjectStore(ParquetObjectStoreMixin):
             payload = body.read(limit + 1)
         if len(payload) > limit or len(payload) != response["ContentLength"]:
             raise ValueError("ARCHIVE_BYTE_BUDGET")
-        return payload
+        return payload, ObjectInfo(key, response["ContentLength"], response.get("ETag"),
+                                   response.get("Metadata", {}), response.get("LastModified"), timestamp_resolution_seconds=1)
 
     def list_objects_bounded(self, prefix: str, limit: int) -> list[ObjectInfo]:
         response = self.client.list_objects_v2(Bucket=self.bucket, Prefix=prefix, MaxKeys=limit)

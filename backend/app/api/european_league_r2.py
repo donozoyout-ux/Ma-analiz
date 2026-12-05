@@ -1,7 +1,9 @@
 """Read verified daily European league partitions from the existing R2 bucket."""
 from __future__ import annotations
 
-from datetime import date, datetime
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from datetime import date, datetime, timedelta
 import json
 import re
 from zoneinfo import ZoneInfo
@@ -10,7 +12,7 @@ from fastapi import APIRouter, HTTPException, Query
 
 from app.jobs.archive_inventory import merge_archives, read_legacy
 from app.jobs.european_league_r2 import BUCKET, digest, prefix_for, source_block, source_for, source_versions
-from app.storage.r2 import R2ObjectStore, parquet_rows
+from app.storage.r2 import R2ObjectStore, parquet_rows, same_list_receipt
 
 router = APIRouter(tags=["R2 European league archive"])
 
@@ -19,7 +21,7 @@ def observed_at(*objects):
     times = [obj.last_modified for obj in objects]
     if not times or any(not isinstance(ts, datetime) or ts.utcoffset() is None for ts in times):
         return None
-    return max(times)
+    return max(stamp + timedelta(seconds=obj.timestamp_resolution_seconds) for stamp, obj in zip(times, objects))
 
 
 def archive_receipt(pin, manifest, manifest_info, parquet_info):
@@ -34,7 +36,7 @@ def archive_receipt(pin, manifest, manifest_info, parquet_info):
 
 
 def read_season(store, source, *, expected_raw_sha=None, with_observation=False,
-                with_receipt=False, before=None):
+                with_receipt=False, before=None, manifest_items=None, parallel=1):
     prefix = prefix_for(source)
     manifest_prefix = f"{prefix}/manifests/"
     versions = {
@@ -46,17 +48,15 @@ def read_season(store, source, *, expected_raw_sha=None, with_observation=False,
     receipts = {}
     raw_hashes = {}
     score_evidence = {}
-    for item in store.list_objects(manifest_prefix):
-        if before is not None:
-            partition_day = date.fromisoformat(item.key[len(manifest_prefix):][:10])
-            if partition_day >= before:
-                continue
-        raw = store.get_object(item.key)
-        checksum = digest(raw)
-        manifest_info = verify_metadata(store, item.key, len(raw), checksum)
+    manifests = store.list_objects(manifest_prefix) if manifest_items is None else manifest_items
+    if before is not None:
+        manifests = [item for item in manifests if date.fromisoformat(item.key[len(manifest_prefix):][:10]) < before]
+    def read(item):
+        raw, manifest_info = verified_object(store, item.key, listed=item, limit=64 * 1024)
+        checksum = manifest_info.metadata["sha256"]
         manifest = json.loads(raw)
         day = date.fromisoformat(manifest["date"])
-        if before is not None and day != partition_day:
+        if day != date.fromisoformat(item.key[len(manifest_prefix):][:10]):
             raise ValueError("UNEXPECTED_MANIFEST_DAY")
         legacy = item.key == f"{manifest_prefix}{day}.json"
         sha = manifest["sha256"]
@@ -79,15 +79,9 @@ def read_season(store, source, *, expected_raw_sha=None, with_observation=False,
                 or manifest["licence_url"] != pin.licence_url
                 or not re.fullmatch(r"[0-9a-f]{64}", raw_sha)):
             raise ValueError("MANIFEST_SCOPE_MISMATCH")
-        if raw_hashes.setdefault(revision, raw_sha) != raw_sha:
-            raise ValueError("SOURCE_REVISION_CONFLICT")
-        if revision == source.revision and expected_raw_sha is not None and raw_sha != expected_raw_sha:
-            raise ValueError("PINNED_SOURCE_SHA_MISMATCH")
-
-        payload = store.get_object(key)
-        if len(payload) != manifest["size"] or digest(payload) != sha:
+        payload, parquet_info = verified_object(store, key, expected_sha=sha)
+        if len(payload) != manifest["size"]:
             raise ValueError("PARQUET_SHA_MISMATCH")
-        parquet_info = verify_metadata(store, key, len(payload), sha)
         day_rows = parquet_rows(payload)
         rows_by_id = {row["id"]: row for row in day_rows}
         if (not day_rows or len(day_rows) != manifest["row_count"]
@@ -97,6 +91,20 @@ def read_season(store, source, *, expected_raw_sha=None, with_observation=False,
                        or row["season"] != source.season or row["source_url"] != pin.url
                        or row["verification"] != "SOURCE_REPORTED" for row in day_rows)):
             raise ValueError("PARQUET_SCOPE_OR_ROW_COUNT_MISMATCH")
+        return rank, day, pin, manifest, manifest_info, parquet_info, rows_by_id
+
+    if parallel > 1 and len(manifests) > 1:
+        with ThreadPoolExecutor(max_workers=parallel) as pool:
+            partitions = list(pool.map(read, manifests))
+    else:
+        partitions = map(read, manifests)
+    for rank, day, pin, manifest, manifest_info, parquet_info, rows_by_id in partitions:
+        revision, raw_sha = pin.revision, manifest["raw_sha256"]
+        if raw_hashes.setdefault(revision, raw_sha) != raw_sha:
+            raise ValueError("SOURCE_REVISION_CONFLICT")
+        if revision == source.revision and expected_raw_sha is not None and raw_sha != expected_raw_sha:
+            raise ValueError("PINNED_SOURCE_SHA_MISMATCH")
+
         if snapshots.setdefault((rank, day), rows_by_id) != rows_by_id:
             raise ValueError("SOURCE_REVISION_CONFLICT")
         if with_observation or with_receipt:
@@ -106,7 +114,7 @@ def read_season(store, source, *, expected_raw_sha=None, with_observation=False,
                 observation_times[rank, day] = stamp
             if with_receipt:
                 receipts.setdefault((rank, day), []).append(archive_receipt(pin, manifest, manifest_info, parquet_info))
-        for row in day_rows:
+        for row in rows_by_id.values():
             if row["regulation"] is not None:
                 score = tuple(row["regulation"])
                 if score_evidence.setdefault(row["id"], score) != score:
@@ -139,6 +147,30 @@ def read_season(store, source, *, expected_raw_sha=None, with_observation=False,
             row = {**row, "archive_receipt": proof}
         output.append(row)
     return output
+
+
+def verified_object(store, key, *, expected_sha=None, listed=None, limit=4 * 1024 * 1024):
+    with_info = hasattr(store, "get_object_with_info")
+    if with_info:
+        body, info = store.get_object_with_info(key, limit)
+    else:
+        body = store.get_object(key)
+        if len(body) > limit:
+            raise ValueError("ARCHIVE_BYTE_BUDGET")
+    checksum = digest(body)
+    if expected_sha is not None and checksum != expected_sha:
+        raise ValueError("PARQUET_SHA_MISMATCH")
+    if with_info:
+        if info.size != len(body) or (info.metadata or {}).get("sha256") != checksum:
+            raise ValueError("ARCHIVE_METADATA_MISMATCH")
+    else:
+        info = verify_metadata(store, key, len(body), checksum)
+    if listed is not None:
+        if not same_list_receipt(listed, info):
+            raise ValueError("ARCHIVE_LIST_RECEIPT_CHANGED")
+        if listed.last_modified is not None and listed.last_modified.microsecond:
+            info = replace(info, last_modified=listed.last_modified, timestamp_resolution_seconds=0)
+    return body, info
 
 
 def verify_metadata(store, key, size, checksum):

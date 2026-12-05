@@ -184,10 +184,13 @@ def calibrate(history):
         passed = (len(sample) >= MIN_HOLDOUT and all(outcome_counts[key] >= MIN_OUTCOMES for key in MARKETS[market])
                   and reliability <= MAX_CALIBRATION_ERROR and metrics["brier"] <= baseline["brier"]
                   and metrics["log_loss"] <= baseline["log_loss"])
-        reports[market] = {"passed": passed, "n": len(sample), "calibration_error": reliability,
+        reports[market] = {"passed": passed, "n": len(sample), "outcomes": dict(outcome_counts),
+                           "calibration_error": reliability,
                            "brier": metrics["brier"], "baseline_brier": baseline["brier"],
                            "log_loss": metrics["log_loss"], "baseline_log_loss": baseline["log_loss"]}
-    return {"holdout_start": split, "evaluated": len(samples["1X2"]), "markets": reports}
+    return {"training_start": dates[0], "training_end": max(row["date"] for row in training),
+            "holdout_start": split, "holdout_end": dates[-1],
+            "evaluated": len(samples["1X2"]), "markets": reports}
 
 
 def statistical_only(history, match, cutoff, *, calibration=None):

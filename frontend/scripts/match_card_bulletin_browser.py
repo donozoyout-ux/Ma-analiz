@@ -21,7 +21,7 @@ def fixture(match_id, league, home, away, day=DAY, **extra):
 def exercise_bulletin(browser, base, width, *, recorded=False):
     context = browser.new_context(viewport={"width": width, "height": 844}, is_mobile=width == 390, has_touch=width == 390)
     page = context.new_page()
-    page.clock.set_fixed_time(datetime.fromisoformat(DAY + "T10:30:00+03:00"))
+    page.clock.install(time=datetime.fromisoformat(DAY + "T10:30:00+03:00"))
     timed = fixture("fixture-a", "de.bl1", "Bayern München", "Borussia Dortmund",
                     kickoff_time=KICKOFF, status="SCHEDULED", source="OpenLigaDB")
     date_only = fixture("fixture-b", "en.pl", "Manchester United", "Newcastle United")
@@ -81,9 +81,15 @@ def exercise_bulletin(browser, base, width, *, recorded=False):
         if recorded:
             expect(cards).to_have_count(len(feeds[DAY]))
             expect(region.get_by_text("Model kalibre edilmedi").first).to_be_visible()
-            expect(region.get_by_text("Analiz kaynağına ulaşılamadı").first).to_be_visible()
+            france = [row for row in predictions["matches"] if row["league"] == "fr.1"]
+            expected_form = sum(len(row.get("statistics", [])) == 2 and all(
+                team["windows"]["5"]["status"] == "AVAILABLE" for team in row["statistics"]) for row in france)
+            expected_unavailable = sum(row["prediction_status"] == "HISTORY_UNAVAILABLE" for row in france)
+            france_cards = cards.filter(has_text="Ligue 1")
+            expect(france_cards.get_by_text("İstatistiksel önizleme", exact=False)).to_have_count(expected_form)
+            expect(france_cards.get_by_text("Analiz kaynağına ulaşılamadı")).to_have_count(expected_unavailable)
             expect(region.get_by_label("Model olasılığı")).to_have_count(0)
-            print(f"Chromium {width}px 25 real bulletin fixtures and no fabricated percentages PASS")
+            print(f"Chromium {width}px 25 real bulletin fixtures, {expected_form} Ligue 1 previews and no percentages PASS")
             return
 
         expect(cards).to_have_count(2)
@@ -124,6 +130,10 @@ def exercise_bulletin(browser, base, width, *, recorded=False):
         home = page.get_by_role("region", name="Günlük ve yaklaşan futbol maçları")
         expect(home.locator(".fixture-match-card").first.get_by_text("AI Tahmin")).to_be_visible()
         expect(page.get_by_role("heading", name="7 Lig · Günlük maçlar")).to_have_count(0)
+        expect(home.get_by_text("%55")).to_be_visible()
+        page.clock.fast_forward(23_402_000)
+        expect(home.get_by_text("Maç önü tahmin süresi doldu")).to_be_visible()
+        expect(home.get_by_text("%55")).to_have_count(0)
         print(f"Chromium {width}px cards, list, filters, score, navigation and API timeout PASS")
     finally:
         context.close()
