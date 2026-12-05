@@ -1,0 +1,32 @@
+name: AI commentary preview (no production writes)
+on:
+  pull_request:
+    paths:
+      - "backend/app/api/ai_preview.py"
+      - "backend/app/main.py"
+      - "backend/tests/test_ai_preview.py"
+      - "frontend/src/components/football-home.tsx"
+      - ".github/workflows/ai-on-demand-preview.yml"
+permissions:
+  contents: read
+jobs:
+  ai-commentary-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt
+      - name: Proof-limited AI contract tests
+        env:
+          AI_ON_DEMAND_PREVIEW_ENABLED: "false"
+          AUTO_RETENTION_DELETE_ENABLED: "false"
+          OPERATIONAL_DELETE_ENABLED: "false"
+        run: python -m pytest -q tests/test_ai_preview.py tests/test_groq_daily_predictions.py
