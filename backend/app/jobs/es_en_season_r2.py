@@ -64,6 +64,10 @@ def _name(value: str) -> str:
     return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
 
 
+def archive_match_id(source: Source, native_id: str) -> str:
+    return str(uuid5(NAMESPACE_URL, f"ma-analiz/season/{source.league}/{source.season}/{source.provider}/{native_id}"))
+
+
 def parse_season(source: Source, raw: bytes) -> list[dict]:
     result = []
     for match in json.loads(raw)["matches"]:
@@ -81,7 +85,7 @@ def parse_season(source: Source, raw: bytes) -> list[dict]:
         identity = "|".join((match["round"], _name(home), _name(away)))
         value = lambda suffix: str(uuid5(NAMESPACE_URL, suffix))
         row = {
-            "id": value(f"ma-analiz/season/{source.league}/{source.season}/{source.provider}/{identity}"),
+            "id": archive_match_id(source, identity),
             "league": source.league, "season": source.season, "provider": source.provider,
             "source_match_id": identity, "home_team": home, "away_team": away,
             "home_team_id": value(f"ma-analiz/team/{source.provider}/{_name(home)}"),

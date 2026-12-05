@@ -87,3 +87,64 @@ def test_publication_clock_idempotency_and_feed_postgres():
                                   ai_configured=False)["published"]
     finally:
         engine.dispose()
+
+def test_captured_snapshot_uses_existing_isolated_postgres_ledger():
+    from datetime import datetime
+
+    from app.analysis import daily_prediction as model, prematch_evidence as evidence
+    from app.analysis.r2_match_analysis import cutoff_at
+    from test_prematch_evidence import captured_report, history, timed
+
+    url = os.environ.get("DAILY_ANALYSIS_TEST_POSTGRES_URL")
+    if not url:
+        pytest.skip("Dedicated loopback PostgreSQL database was not configured")
+    parsed = urlsplit(url)
+    assert parsed.scheme == "postgresql+psycopg"
+    assert parsed.hostname in {"127.0.0.1", "localhost"} and parsed.path == "/daily_analysis_ci"
+    engine = create_engine(url)
+    try:
+        with engine.begin() as conn:
+            assert conn.scalar(text("SELECT current_database()")) == "daily_analysis_ci"
+            conn.execute(text("""
+                CREATE TEMP TABLE daily_prediction_v3_ledger (
+                    league text, season text, match_id text, model_version text, created_at timestamptz,
+                    kickoff timestamptz, observation_cutoff timestamptz, source_evidence jsonb,
+                    training_ids jsonb, probabilities jsonb, publication_status text, published_at timestamptz,
+                    publication_receipt text, evaluation_status text,
+                    PRIMARY KEY (league, season, match_id, model_version))
+            """))
+            clock = lambda: datetime.now(ISTANBUL)
+            start = clock() + timedelta(minutes=10)
+            day = start.date()
+            season = f"{day.year - (day.month < 7)}-{day.year + (day.month >= 7)}"
+            cutoff = min(cutoff_at(day), cutoff_at(clock().date()))
+            fixture = {**timed(start), "season": season, "source_observed_at": (clock() - timedelta(minutes=1)).isoformat()}
+            if season != "2026-2027":
+                pytest.skip("Fixture adapter approves only 2026–27")
+            pin = source_for("de.bl1", season)
+            rows = history()
+            for i, row in enumerate(rows):
+                old = cutoff - timedelta(days=2 + i % 20)
+                if old.date() < datetime.fromisoformat(f"{season[:4]}-07-01").date():
+                    pytest.skip("Current season has not reached the fixture history window")
+                row.update(date=old.date().isoformat(), season=season, source_url=pin.url, observed_at=old)
+                row["history_proof"]["observed_at"] = old.isoformat()
+            calibration = captured_report(cutoff, passes=True)
+            calibration.update(training_start=(cutoff - timedelta(days=45)).date().isoformat(),
+                               training_end=(cutoff - timedelta(days=31)).date().isoformat(),
+                               holdout_start=(cutoff - timedelta(days=30)).date().isoformat(),
+                               holdout_end=(cutoff - timedelta(days=3)).date().isoformat(),
+                               available_at=(cutoff - timedelta(days=1)).isoformat())
+            output = InMemoryObjectStore()
+            snapshot = evidence.make_snapshot(fixture, rows, cutoff=cutoff, calibration=calibration, clock=clock)
+            snapshot, receipt, _ = evidence.save_snapshot(output, snapshot, clock=clock)
+            record = evidence.projection(snapshot, receipt)
+            key = prediction_key(day, fixture["id"], model.VERSION, record["input_sha256"])
+            saved = archive_verified(output, key, canonical(record), "application/json")
+            published = publish_isolated(conn, output, key, saved["sha256"])
+            assert published["source_evidence"]["input_sha256"] == snapshot["input_sha256"]
+            assert published["publication_status"] == "PUBLISHED"
+            assert publish_isolated(conn, output, key, saved["sha256"]) == published
+            assert conn.scalar(text("SELECT count(*) FROM pg_temp.daily_prediction_v3_ledger")) == 1
+    finally:
+        engine.dispose()

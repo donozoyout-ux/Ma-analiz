@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CalendarDays, RefreshCw, ShieldCheck } from "lucide-react";
 import { archiveHref } from "@/lib/archive-scope";
 import { dailyAnalysisHref, validDay } from "@/lib/daily-analysis-link";
+import { BulletinPrediction, inPredictionWindow, useBulletinPredictions } from "./bulletin-prediction";
 import { istanbulDay } from "@/lib/matches";
 
 type Row = {id:string; league_id:string; league_name:string; home_team:string; away_team:string; date:string;
@@ -48,6 +49,8 @@ export function R2DailyBulletin({initialLeague, initialDay}: {initialLeague?: st
   return ()=>controller.abort();
  },[day,today,version]);
  const selected=useMemo(()=>data?.matches.filter(x=>league==="all"||x.league_id===league)??[],[data,league]);
+ const predictionWindow=inPredictionWindow(day,today);
+ const predictions=useBulletinPredictions(predictionWindow && selected.some(row=>row.date===day)?[day]:[],version);
  const blocked=(data?.blocked_leagues??[]).some(item=>item.reason==="BLOCKED_SOURCE_LICENSE" && (league==="all"||item.league_id===league));
  const failures=(data?.failures??[]).filter(x=>league==="all"||x.league_id===league);
  const max=today?shiftDay(today,14):undefined;
@@ -78,12 +81,16 @@ export function R2DailyBulletin({initialLeague, initialDay}: {initialLeague?: st
       Bu tarih ve lig için okunabilen maç bulunamadı. Bu, maç oynanmadığının veya programlanmadığının kesin kanıtı değildir.
      </div>:
      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-      {selected.map(m=><article key={m.id} className="rounded-xl border border-slate-200 p-4">
+      {selected.map(m=><article key={m.id} className="relative min-w-0 rounded-xl border border-slate-200 p-4">
        <div className="mb-2 flex flex-wrap justify-between gap-2 text-xs text-slate-500"><span>{m.league_name}</span><span><CalendarDays size={12} className="inline"/> {m.date}</span></div>
-       <strong className="block text-sm text-slate-900">{m.home_team} – {m.away_team}</strong>
+       <div className="grid grid-cols-2 items-start gap-3">
+        <strong className="min-w-0 break-words text-sm text-slate-900">{m.home_team} – {m.away_team}</strong>
+        <BulletinPrediction response={predictions[m.date]} day={m.date} league={m.league_id}
+         matchId={m.id} kickoff={m.kickoff_time} outsideWindow={!predictionWindow}/>
+       </div>
        <div className="mt-2 flex items-center justify-between gap-2 text-xs text-slate-600"><span>{m.score?"Kaynak skoru: "+m.score.join("–"):"Saat/skor bildirilmedi"}</span>
         <span><ShieldCheck size={12} className="inline"/> R2</span></div>
-       {data && <Link className="mt-3 inline-block font-semibold text-red-700 underline"
+       {data && <Link prefetch={false} className="mt-3 inline-block font-semibold text-red-700 underline after:absolute after:inset-0 after:rounded-xl"
         href={dailyAnalysisHref({league:m.league_id,season:data.season,day:m.date,home:m.home_team,away:m.away_team,matchId:m.id})}>Analiz Et</Link>}
       </article>)}
      </div>}

@@ -10,6 +10,7 @@ import httpx
 from app.analysis.r2_match_analysis import team_key
 from app.api.r2_daily_bulletin import DOMESTIC_LEAGUES, _season, read_day
 from app.api.source_bulletin import build_bulletin
+from app.jobs.archive_inventory import has_legacy_archive
 from app.jobs.es_en_season_r2 import DownloadBudget, download
 from app.jobs.european_league_r2 import read_source, source_block, source_for
 from app.providers.openligadb import LICENCE, LICENCE_URL, OpenLigaDBProvider
@@ -37,18 +38,30 @@ def bundesliga_bulletin(day):
     return build_bulletin(day, leagues={"de.bl1"}, provider_factory=partial(OpenLigaDBProvider, timeout_seconds=4))
 
 
-def collect_fixtures(store, day, now, *, catalog_loader=approved_catalog, live_loader=bundesliga_bulletin):
+def collect_fixtures(store, day, now, *, catalog_loader=approved_catalog, live_loader=bundesliga_bulletin,
+                     with_history_hints=False, leagues=None):
     season = _season(day)
     archived, failures, blocked = {}, [], []
+    allowed = []
     for league in LEAGUE_ORDER:
+        if leagues is not None and league not in leagues:
+            continue
         if reason := source_block(league, season):
             blocked.append({"league_id": league, "reason": reason})
-            continue
+        else:
+            allowed.append(league)
+
+    def load_archive(league):
         try:
-            archived[league] = read_day(store, league, season, day, with_receipt=True) if store is not None else []
+            return league, read_day(store, league, season, day, with_receipt=True) if store is not None else [], None
         except Exception:
-            archived[league] = []
-            failures.append({"league_id": league, "reason": "ARCHIVE_PARTITION_UNAVAILABLE"})
+            return league, [], {"league_id": league, "reason": "ARCHIVE_PARTITION_UNAVAILABLE"}
+
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for league, rows, failure in pool.map(load_archive, allowed):
+            archived[league] = rows
+            if failure:
+                failures.append(failure)
 
     def load_pinned(league):
         pin = source_for(league, season)
@@ -59,21 +72,23 @@ def collect_fixtures(store, day, now, *, catalog_loader=approved_catalog, live_l
 
     catalogs = {}
     live = {}
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        # An exact-day archive partition is preferred; Bundesliga also needs the
-        # season's pair index to link actual kickoff dates that moved across days.
-        qualified = [league for league, rows in archived.items() if not rows or league == "de.bl1"]
-        requests = pool.map(load_pinned, qualified)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        # Fetch optional score-date hints alongside the sources required for fixture matching.
         today = now.astimezone(ISTANBUL).date()
+        required = {league for league, rows in archived.items() if not rows or league == "de.bl1"}
+        qualified = [league for league, rows in archived.items() if league in required or (
+            with_history_hints and day >= today and not has_legacy_archive(league, season)
+            and any(row["regulation"] is None for row in rows))]
+        requests = pool.map(load_pinned, qualified)
         if "de.bl1" in archived and season == "2026-2027" and -3 <= (day - today).days <= 7:
             live_future = pool.submit(live_loader, today)
         else:
             live_future = None
         for league, result in requests:
-            if result is None:
-                failures.append({"league_id": league, "reason": "PINNED_SOURCE_UNAVAILABLE"})
-            else:
+            if result is not None:
                 catalogs[league] = result
+            elif league in required:
+                failures.append({"league_id": league, "reason": "PINNED_SOURCE_UNAVAILABLE"})
         if live_future is not None:
             try:
                 live = live_future.result()
@@ -133,6 +148,15 @@ def collect_fixtures(store, day, now, *, catalog_loader=approved_catalog, live_l
                 matching = [r for r in dates.get(archive_day, []) if canonical and r["id"] == canonical["id"]
                             and fixture_pair(r, league) == pair]
                 verified = matching[0] if len(matching) == 1 else None
+                identity_source = None
+                if canonical and proof is not None:
+                    identity_source = {"revision": pin.revision, "url": pin.url, "licence": pin.licence,
+                                       "sha256": proof["raw_sha256"], "native_id": canonical["source_match_id"]}
+                elif verified:
+                    receipt = verified["archive_receipt"]
+                    identity_source = {"revision": receipt["revision"], "url": receipt["source_url"],
+                                       "licence": receipt["licence"], "sha256": receipt["raw_sha256"],
+                                       "native_id": verified["source_match_id"]}
                 result.append({
                     "id": canonical["id"] if canonical else f"openligadb:{item['provider_match_id']}",
                     "league_id": league, "league_name": DOMESTIC_LEAGUES[league], "season": season,
@@ -144,6 +168,9 @@ def collect_fixtures(store, day, now, *, catalog_loader=approved_catalog, live_l
                     "status": item["status"], "score": item.get("score"), "source": "OpenLigaDB",
                     "source_match_id": str(item["provider_match_id"]), "source_observed_at": observation.isoformat(),
                     "source_url": "https://api.openligadb.de/getmatchdata/bl1/2026",
+                    "source_sha256": item.get("source_sha256"),
+                    "source_revision": item.get("source_sha256"),
+                    "identity_source": identity_source,
                     "licence": LICENCE, "licence_url": LICENCE_URL,
                 })
         day_rows = archive_rows or [row for row in catalog if row["date"] == day.isoformat()]

@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query
 
-from app.api.european_league_r2 import archive_receipt, verify_metadata
+from app.api.european_league_r2 import archive_receipt, verified_object
 from app.jobs.european_league_r2 import BUCKET, digest, prefix_for, source_block, source_for, source_versions
 from app.jobs.archive_inventory import merge_archives, read_legacy
 from app.storage.r2 import R2ObjectStore, parquet_rows
@@ -50,12 +50,11 @@ def read_day(store, league: str, season: str, day: date, *, with_receipt=False) 
     raw_hashes: dict[int, str] = {}
     score_evidence: dict[str, tuple[int, int]] = {}
     for obj in manifests:
-        manifest_raw = store.get_object(obj.key)
-        manifest_sha = digest(manifest_raw)
+        manifest_raw, manifest_info = verified_object(store, obj.key, listed=obj, limit=64 * 1024)
+        manifest_sha = manifest_info.metadata["sha256"]
         legacy = obj.key == f"{manifest_prefix}.json"
         if not legacy and obj.key != f"{manifest_prefix}/{manifest_sha}.json":
             raise ValueError("DAILY_MANIFEST_KEY_MISMATCH")
-        manifest_info = verify_metadata(store, obj.key, len(manifest_raw), manifest_sha)
         m = json.loads(manifest_raw)
         if m.get("revision") not in approved:
             raise ValueError("DAILY_UNAPPROVED_REVISION")
@@ -74,10 +73,9 @@ def read_day(store, league: str, season: str, day: date, *, with_receipt=False) 
                 or m.get("season") != season or m.get("source") != pin.url
                 or m.get("licence") != pin.licence or m.get("licence_url") != pin.licence_url):
             raise ValueError("DAILY_SCOPE_MISMATCH")
-        payload = store.get_object(key)
-        if len(payload) != m.get("size") or digest(payload) != sha:
+        payload, parquet_info = verified_object(store, key, expected_sha=sha)
+        if len(payload) != m.get("size"):
             raise ValueError("DAILY_PARQUET_SHA_MISMATCH")
-        parquet_info = verify_metadata(store, key, len(payload), sha)
         rows = parquet_rows(payload)
         if (not rows or len(rows) != m.get("row_count")
                 or len({r["id"] for r in rows}) != len(rows)

@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from app.analysis import daily_prediction as model, daily_preview
+from app.analysis.archive_readback import HistoryIndex
 from app.analysis.r2_match_analysis import ISTANBUL, cutoff_at
 from app.api import daily_prediction as api
 from app.api.daily_fixtures import collect_fixtures
@@ -121,7 +122,7 @@ def test_prediction_feed_uses_combined_fixture_and_preserves_no_publish(monkeypa
     monkeypatch.setattr(api, "datetime", Clock)
     monkeypatch.setattr(api, "R2ObjectStore", lambda **_: store)
     monkeypatch.setattr(api, "nearby_fixtures", lambda *args, **kwargs: report)
-    monkeypatch.setattr(daily_preview, "history_for_fixture_day", lambda *args, **kwargs: (make_history(), 0))
+    monkeypatch.setattr(daily_preview, "history_for_fixture_day", lambda *args, **kwargs: (HistoryIndex(make_history(), [], True), 0))
     api._DAILY_FEED.clear()
     daily_preview._HISTORY.clear()
     try:

@@ -4,6 +4,7 @@ from collections import Counter
 from contextlib import nullcontext
 from datetime import date, datetime
 from pathlib import Path
+from threading import Lock
 from time import monotonic
 import json
 import os
@@ -40,13 +41,15 @@ class ArchiveReads:
         self.deadline = deadline
         self.calls = Counter()
         self.bytes = 0
+        self._lock = Lock()
 
     def charge(self, operation):
         if self.deadline is not None and monotonic() >= self.deadline:
             raise TimeoutError("SOURCE_READ_DEADLINE")
-        if self.calls.total() >= self.limit:
-            raise ValueError("SOURCE_READ_BUDGET")
-        self.calls[operation] += 1
+        with self._lock:
+            if self.calls.total() >= self.limit:
+                raise ValueError("SOURCE_READ_BUDGET")
+            self.calls[operation] += 1
 
     def list_objects(self, prefix):
         return self.list_objects_bounded(prefix, MAX_OBJECTS)
@@ -64,9 +67,30 @@ class ArchiveReads:
 
     def get_object_bounded(self, key, limit):
         self.charge("get")
-        body = self.store.get_object_bounded(key, min(MAX_BYTES - self.bytes, limit))
-        self.bytes += len(body)
-        return body
+        with self._lock:
+            body = self.store.get_object_bounded(key, min(MAX_BYTES - self.bytes, limit))
+            self.bytes += len(body)
+            return body
+
+    def get_object_with_info(self, key, limit):
+        getter = getattr(self.store, "get_object_with_info", None)
+        if (getter is None or (isinstance(self.store, R2ObjectStore)
+                              and not getattr(self.store, "client", None))):
+            info = self.head_object(key)
+            if info is None:
+                raise FileNotFoundError(key)
+            return self.get_object_bounded(key, min(limit, info.size)), info
+        self.charge("get")
+        with self._lock:
+            limit = min(limit, MAX_BYTES - self.bytes)
+            self.bytes += limit
+        payload = b""
+        try:
+            payload, info = getter(key, limit)
+            return payload, info
+        finally:
+            with self._lock:
+                self.bytes -= limit - len(payload)
 
 
 def build_analysis_entry(fixture, day, history, technical_session=None):
