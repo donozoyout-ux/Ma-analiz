@@ -50,8 +50,7 @@ def exercise(browser, width, delivery):
                 "teams": [team(HOME), team(AWAY)],
                 "ai_commentary": {"model": "test-model", "sections": {"summary": [
                     {"evidence_id": "test-form", "text": "Sentetik istatistiksel yorum"}
-                ]}},
-
+                ]}} if delivery == "SNAPSHOT" else None,
             })
         elif request.path.endswith("/analysis/r2/teams"):
             season_catalog.append(request.path)
@@ -67,7 +66,12 @@ def exercise(browser, width, delivery):
         bulletin.get_by_role("link", name="Analiz Et").click()
         expect(page.get_by_role("heading", name="Gelişmiş maç analizi")).to_be_visible()
         assert urlsplit(page.url).path == f"/matches/{MATCH}"
-        expect(page.get_by_role("article", name="İstatistiksel AI yorumu").get_by_text("Sentetik istatistiksel yorum")).to_be_visible()
+        commentary = page.get_by_role("article", name="İstatistiksel AI yorumu")
+        if delivery == "SNAPSHOT":
+            expect(commentary.get_by_text("Sentetik istatistiksel yorum")).to_be_visible()
+        else:
+            expect(commentary).to_have_count(0)
+            expect(page.get_by_text("Bu maç için arşivlenmiş AI yorumu bulunamadı.", exact=False)).to_be_visible()
         expect(page.get_by_role("combobox", name="Lig", exact=True)).to_have_value(LEAGUE)
         expect(page.get_by_role("combobox", name="Sezon", exact=True)).to_have_value(SEASON)
         expect(page.get_by_role("combobox", name="Ev sahibi", exact=True)).to_have_value(HOME)

@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from app.analysis import daily_prediction as model
 from app.analysis.ai import create_ai_provider
+from app.analysis.archive_readback import read_analysis_archive
 from app.analysis.groq import GroqError
 from app.analysis.r2_match_analysis import ISTANBUL, cutoff_at, deduplicate, team_key
 from app.api.european_league_r2 import read_season
@@ -88,11 +89,17 @@ def describe(entry, forecast):
             location = "iç sahada" if side == "home" else "deplasmanda"
             add(f"{side}_venue", group, f"{team} {location} {venue['matches']} maçta ortalama "
                 f"{venue['points_per_match']} puan aldı.")
+        technical = profile["technical"]["metrics"]
         for name, label in (("corners_for", "korner"), ("yellow_cards", "sarı kart"), ("red_cards", "kırmızı kart")):
-            value = profile["technical"]["metrics"][name]
+            value = technical[name]
             if value is not None:
                 add(f"{side}_{name}", "evidence", f"{team} için {value['matches']} maçta "
                     f"ortalama {value['average']} {label} kaydedildi.")
+        missing = [label for name, label in (("corners_for", "korner"), ("yellow_cards", "sarı kart"),
+                                             ("red_cards", "kırmızı kart")) if technical[name] is None]
+        if missing:
+            add(f"{side}_technical_coverage", "warnings",
+                f"{team} için doğrulanmış {', '.join(missing)} örneklemi bulunamadı.")
     if forecast["status"] != "CALIBRATED":
         add("model_coverage", "risks", "Bu maç için kalibrasyon ve örneklem kapılarını geçen bir olasılık bulunamadı.")
     add("archive_scope", "risks", "Skorlar arşiv sağlayıcısının kaynak bildirimleridir.")
@@ -284,8 +291,11 @@ def main():
     parser.add_argument("--max-matches", type=int, default=MAX_MATCHES)
     parser.add_argument("--with-groq", action="store_true", help="Explicit opt-in to at most five inference requests.")
     parser.add_argument("--max-ai-calls", type=int, choices=range(MAX_AI_CALLS + 1), default=MAX_AI_CALLS)
+    parser.add_argument("--backtest-league", choices=LEAGUES, help="Compare the 2024–25 training and 2025–26 holdout archives.")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
+    if args.backtest_league and args.with_groq:
+        parser.error("historical backtests do not use Groq")
     cfg = Settings(_env_file=None, **{
         name: os.getenv(f"DAILY_ANALYSIS_READ_{name.upper()}") or None
         for name in ("r2_endpoint", "r2_bucket", "r2_access_key_id", "r2_secret_access_key")
@@ -300,9 +310,22 @@ def main():
         provider = create_ai_provider(timeout_seconds=8) if args.with_groq else None
         try:
             context = storage_session(technical, readonly=True) if technical_url else nullcontext()
-            with context as sql:
-                report = run(args.day, store, provider=provider, max_matches=args.max_matches,
-                             technical_session=sql, max_ai_calls=args.max_ai_calls)
+            if args.backtest_league:
+                if store.bucket != BUCKET:
+                    raise ValueError("ARCHIVE_BUCKET_MISMATCH")
+                league = args.backtest_league
+                training = read_analysis_archive(ArchiveReads(store, 2200), league, "2024-2025")
+                holdout = read_analysis_archive(ArchiveReads(store, 2200), league, "2025-2026")
+                now = datetime.now(ISTANBUL)
+                report = {"mode": "UNPUBLISHED_HISTORICAL_BACKTEST", "league": league,
+                          "as_of": now.isoformat(), "training_season": "2024-2025", "holdout_season": "2025-2026",
+                          "point_in_time": model.historical_backtest(training, holdout, as_of=now),
+                          "retrospective": model.historical_backtest(training, holdout, as_of=now,
+                                                                      require_prematch_observations=False)}
+            else:
+                with context as sql:
+                    report = run(args.day, store, provider=provider, max_matches=args.max_matches,
+                                 technical_session=sql, max_ai_calls=args.max_ai_calls)
         except Exception:
             report.update(status="BLOCKED", reason="DRY_RUN_SOURCE_OR_CONFIGURATION_FAILED")
         finally:

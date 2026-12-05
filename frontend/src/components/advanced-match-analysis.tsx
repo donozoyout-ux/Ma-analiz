@@ -302,6 +302,9 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
           .map(claim => [claim.evidence_id, claim.text]))).map(([id, statement]) =>
           <li key={id}>{statement}</li>)}</ul>
       </article>}
+      {dailyEnabled && !report.ai_commentary && <p className={styles.muted}>
+        Bu maç için arşivlenmiş AI yorumu bulunamadı. İstatistiksel analiz kullanılabilir.
+      </p>}
       {report.status !== "AVAILABLE" && <p role="status">{messages[report.status]}</p>}
       {tab === 0 && <>
         <div className={styles.comparison}>{report.teams.map(team => <TeamAnalysisCard key={team.team} team={team} />)}</div>
