@@ -147,3 +147,47 @@
 }
 
 :is(.shell.stitch-live,.stitch-stage) .fixture-bulletin-source-note {margin:0 0 14px;color:#AFC0C9;font-size:12px;line-height:1.5}
+
+.bulletin-prediction {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #386257;
+  border-radius: 8px;
+  background: #142823;
+  color: #e6f3ee;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.bulletin-prediction-title, .bulletin-prediction-link {color:#9ee8c9;font-weight:700}
+.bulletin-prediction-link {font-size:11px}
+.bulletin-prediction-note {color:#c6d9d2;font-size:11px;margin:0}
+.bulletin-prediction-markets {display:grid;gap:3px;list-style:none;margin:0;padding:0}
+.bulletin-prediction-markets li {display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 6px}
+:is(.shell.stitch-live,.stitch-stage) .fixture-match-body {
+  grid-template-columns:minmax(0,1fr) minmax(0,46%);
+  align-items:start;
+}
+:is(.shell.stitch-live,.stitch-stage) .fixture-card-footer .fixture-score {
+  min-width:0;
+  font-size:11px;
+  line-height:16px;
+}
+:is(.shell.stitch-live,.stitch-stage) .source-fixtures-table td:last-child {min-width:134px}
+@media (max-width: 640px) {
+  :is(.shell.stitch-live,.stitch-stage) .fixture-match-body {gap:9px}
+  :is(.shell.stitch-live,.stitch-stage) .source-fixtures-table td:last-child {min-width:0}
+}
+
+.recorded-match-body {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(0,43%);
+  align-items:start;
+  gap:9px;
+}
+@media (max-width: 640px) {
+  .recorded-match-body {grid-template-columns:minmax(0,1fr)}
+}

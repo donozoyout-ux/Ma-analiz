@@ -10,6 +10,11 @@ def match_key(row):
     return row["date"], _name(row["home_team"]), _name(row["away_team"])
 
 
+def has_legacy_archive(league, season):
+    return ((league == "de.bl1" and season in DE_SEASONS)
+            or (league, season) in EXPECTED or (league == "tr.1" and season in SOURCES))
+
+
 def read_legacy(store, league, season):
     if league == "de.bl1" and season in DE_SEASONS:
         return read_bundesliga_season(store, season)

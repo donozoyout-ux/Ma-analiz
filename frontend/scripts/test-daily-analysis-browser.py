@@ -10,6 +10,8 @@ from urllib.request import urlopen
 
 from playwright.sync_api import sync_playwright, expect
 
+from match_card_bulletin_browser import exercise_bulletin
+
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "http://127.0.0.1:3107"
 DAY = date(2026, 11, 25).isoformat()
@@ -195,6 +197,9 @@ def main():
                             exercise(browser, width, delivery)
                         for empty in (False, True):
                             exercise_home(browser, width, empty=empty)
+                        exercise_bulletin(browser, BASE, width)
+                        if os.getenv("MA_REAL_BULLETIN_FIXTURES") and os.getenv("MA_REAL_BULLETIN_PREDICTIONS"):
+                            exercise_bulletin(browser, BASE, width, recorded=True)
                         if path := os.getenv("MA_REAL_DAILY_FEED"):
                             exercise_recorded_home(browser, width, path)
                 finally:
