@@ -59,3 +59,12 @@ Backend dizininden, mevcut DAILY_ANALYSIS_READ_R2_* salt okunur ortam değişken
 Komut plan.json ile onaya bağlanan snapshot.json baytlarını kaydeder. load_plan aynı baytları SHA-256 kontrolüyle belleğe yükler. Bu giriş noktasında kimlik bilgisi üretme veya uygulama komutu bulunmaz.
 
 **Üretim R2 PUT · NO-GO.** Cloudflare erişimi `CREDENTIALS_NOT_AVAILABLE` olarak kaydedildi. Geçici oturum ve canlı kapsam testleri `NOT_RUN`. Gerçek hesapta dar izin doğrulaması, ayrı kullanıcı onayı ve canlı LastModified geri okuması tamamlanmadı. PUT, SQL yazımı, migration, silme, cron ve tahmin yayını NOT_RUN. İzole testler yazım ve readback sözleşmesini doğrular.
+
+
+## Güncel Cloudflare kısıtı — yerel imzalama
+
+Cloudflare R2 Temporary Credentials belgeleri (16 Ekim 2026), **Temporary Credentials API'nin henüz `actions` listesini desteklemediğini** açıkça bildiriyor. Tam `GetObject`, `HeadObject`, `PutObject` izinlerini tek nesne için vermek üzere Cloudflare'ın tanımladığı **local JWT signing** yolunu kullan. Referans: https://developers.cloudflare.com/r2/api/s3/temporary-credentials/ ve https://developers.cloudflare.com/r2/examples/authenticate-r2-temp-credentials/ . API üzerinden eylem listesi gönderme yolu reddedilirse asla `object-read-write` gibi daha geniş bir scope'a otomatik düşme.
+
+Bu PR'da `local_exact_object_session()` yerel HS256 JWT ile yalnız `bucket=sdfgdsgdg`, `actions=[GetObject,HeadObject,PutObject]` ve `paths.objectPaths=[tam onaylı key]` içeren en fazla 900 saniyelik token üretir; `scope` talep etmez, çünkü Cloudflare ikisini aynı anda reddeder. Geçici secret = JWT metninin SHA-256 özeti, `sessionToken=base64('jwt/'+signed_jwt)`. Anahtarlar yalnız güvenli yürütme işleminin belleğinde kalır. Kod, token'ı yazdırmaz; bir referans nesne HEAD ve LIST reddini canlı R2 erişiminde doğrulamadan yazıcı döndürmez. Ön onay key ve SHA-256 olmadan token üretmez.
+
+**Canlı test yapılmadı:** Cloudflare yönetimi veya bucket yetkisi olan bir bağlı araç mevcut değil. Kullanıcının oluşturduğu Access Key ID ve Secret Access Key'i sohbete, GitHub Actions'a veya PR'a asla kopyalama. Güvenli yerel komut/operatör entegrasyonu hâlâ gerekli. 5 Aralık 2026 saat 20.30 TSİ geçtiyse Frankfurt–Werder Bremen planı da geçersiz olur ve yeni gün/maç seçilmelidir.
