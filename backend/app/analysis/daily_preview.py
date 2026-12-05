@@ -84,7 +84,8 @@ def statistical_preview(row, history, calibration, now, *, clock=None, coverage=
     }
 
 
-def prepare_previews(store, fixture_report, now, *, deadline=None, cached=True, clock=None):
+def prepare_previews(store, fixture_report, now, *, deadline=None, cached=True, clock=None,
+                     captured_only=False):
     day = date.fromisoformat(fixture_report["day"])
     season = fixture_report["season"]
     groups = {}
@@ -105,8 +106,9 @@ def prepare_previews(store, fixture_report, now, *, deadline=None, cached=True, 
             known = [row for row in index.rows if row["observed_at"] is not None
                      and row["observed_at"] < min(now, cutoff_at(day))]
             started = monotonic()
-            calibration = model.calibrate(known) if index.complete else {
-                "markets": {}, "evaluated": 0, "holdout_start": None, "status": "BOUNDED_HISTORY",
+            calibration = model.calibrate(known) if index.complete and not captured_only else {
+                "markets": {}, "evaluated": 0, "holdout_start": None,
+                "status": "CAPTURED_HOLDOUT_REQUIRED" if captured_only else "BOUNDED_HISTORY",
             }
             coverage = {"seasons": index.scopes, "complete": index.complete}
             return ([statistical_preview(row, index.rows, calibration, now, clock=clock, coverage=coverage)

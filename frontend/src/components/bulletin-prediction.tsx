@@ -18,6 +18,7 @@ type Prediction = {
   kickoff: string | null;
   publication_status: string;
   prediction_status: string;
+  display_status?: string;
   markets: Partial<Record<MarketName, Market>>;
   ai_summary: string | null;
   statistics: { windows: { "5"?: { status: string; goals_for?: number } } }[];
@@ -82,6 +83,8 @@ const statuses: Record<string, string> = {
   KICKOFF_UNVERIFIED: "Başlama saati doğrulanamadı",
   NO_PREMATCH_RECORD: "Doğrulanmış maç önü tahmini yok",
   PREMATCH_WINDOW_CLOSED: "Maç önü tahmin süresi doldu",
+  STATISTICAL_ONLY: "İstatistiksel analiz",
+  BLOCKED_SOURCE_LICENSE: "Kaynak / lisans engeli",
 };
 
 export function BulletinPrediction({ response, day, league, matchId, kickoff, outsideWindow, blocked, linkLabel }: {
@@ -121,7 +124,7 @@ export function BulletinPrediction({ response, day, league, matchId, kickoff, ou
     : !league.startsWith("uefa.") && !response && !outsideWindow ? statuses.AWAITING_ANALYSIS
     : response?.error ? "Tahmin verisine ulaşılamadı"
     : prediction?.prediction_status === "CALIBRATED" && closed ? statuses.PREMATCH_WINDOW_CLOSED
-    : prediction ? statuses[prediction.prediction_status] ?? statuses.NO_PREMATCH_RECORD
+    : prediction ? statuses[prediction.display_status ?? prediction.prediction_status] ?? statuses.NO_PREMATCH_RECORD
     : sourceMissing || league.startsWith("uefa.") ? "Tahmin kaynağı doğrulanamadı"
     : statuses.NO_PREMATCH_RECORD;
   const form = prediction?.statistics?.map(team => team.windows["5"]);
@@ -138,8 +141,9 @@ export function BulletinPrediction({ response, day, league, matchId, kickoff, ou
         </li>)}
       </ul>
       : <span className="bulletin-prediction-state">{status}</span>}
-    {!licensed && selections.length > 0 && prediction?.publication_status !== "PUBLISHED" &&
-      <span className="bulletin-prediction-note">Kalibre edilmiş önizleme</span>}
+    {!licensed && selections.length > 0 && <span className="bulletin-prediction-note">
+      {prediction?.publication_status === "PUBLISHED" ? "Yayımlanmış tahmin" : "Kalibre edilmiş önizleme"}
+    </span>}
     {!licensed && prediction?.ai_summary && <p className="bulletin-prediction-note">{prediction.ai_summary}</p>}
     {!licensed && goals && <p className="bulletin-prediction-note">İstatistiksel önizleme · Son 5 maç gol ort. {goals}</p>}
     {linkLabel && <span className="bulletin-prediction-link" aria-hidden="true">{linkLabel} ↗</span>}

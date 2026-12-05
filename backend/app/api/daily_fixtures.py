@@ -39,11 +39,13 @@ def bundesliga_bulletin(day):
 
 
 def collect_fixtures(store, day, now, *, catalog_loader=approved_catalog, live_loader=bundesliga_bulletin,
-                     with_history_hints=False):
+                     with_history_hints=False, leagues=None):
     season = _season(day)
     archived, failures, blocked = {}, [], []
     allowed = []
     for league in LEAGUE_ORDER:
+        if leagues is not None and league not in leagues:
+            continue
         if reason := source_block(league, season):
             blocked.append({"league_id": league, "reason": reason})
         else:
@@ -146,6 +148,15 @@ def collect_fixtures(store, day, now, *, catalog_loader=approved_catalog, live_l
                 matching = [r for r in dates.get(archive_day, []) if canonical and r["id"] == canonical["id"]
                             and fixture_pair(r, league) == pair]
                 verified = matching[0] if len(matching) == 1 else None
+                identity_source = None
+                if canonical and proof is not None:
+                    identity_source = {"revision": pin.revision, "url": pin.url, "licence": pin.licence,
+                                       "sha256": proof["raw_sha256"], "native_id": canonical["source_match_id"]}
+                elif verified:
+                    receipt = verified["archive_receipt"]
+                    identity_source = {"revision": receipt["revision"], "url": receipt["source_url"],
+                                       "licence": receipt["licence"], "sha256": receipt["raw_sha256"],
+                                       "native_id": verified["source_match_id"]}
                 result.append({
                     "id": canonical["id"] if canonical else f"openligadb:{item['provider_match_id']}",
                     "league_id": league, "league_name": DOMESTIC_LEAGUES[league], "season": season,
@@ -157,6 +168,9 @@ def collect_fixtures(store, day, now, *, catalog_loader=approved_catalog, live_l
                     "status": item["status"], "score": item.get("score"), "source": "OpenLigaDB",
                     "source_match_id": str(item["provider_match_id"]), "source_observed_at": observation.isoformat(),
                     "source_url": "https://api.openligadb.de/getmatchdata/bl1/2026",
+                    "source_sha256": item.get("source_sha256"),
+                    "source_revision": item.get("source_sha256"),
+                    "identity_source": identity_source,
                     "licence": LICENCE, "licence_url": LICENCE_URL,
                 })
         day_rows = archive_rows or [row for row in catalog if row["date"] == day.isoformat()]

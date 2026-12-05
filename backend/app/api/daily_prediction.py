@@ -250,11 +250,14 @@ def card(record, *, publication=None, preview=False):
     forecasts = record["forecast"]
     kickoff = archive_stamp(record["kickoff"])
     created = archive_stamp(record["created_at"])
-    usable = kickoff is not None and created is not None and created < kickoff
+    has_capture = bool(record.get("prematch_evidence") or publication)
+    usable = has_capture and kickoff is not None and created is not None and created < kickoff
     markets = {market: {"selection": max(values, key=values.get),
                         "probability": max(values.values())}
                for market, values in forecasts["probabilities"].items()} if usable else {}
-    status = "KICKOFF_UNVERIFIED" if forecasts["status"] == "CALIBRATED" and not usable else forecasts["status"]
+    status = forecasts["status"]
+    if status == "CALIBRATED" and not usable:
+        status = "KICKOFF_UNVERIFIED" if has_capture else "MODEL_NOT_CALIBRATED"
     return {**{name: record[name] for name in ("match_id", "day", "league", "season", "home_team", "away_team",
                                                "kickoff", "model_version", "created_at")},
             "league_name": SOURCE_NAMES[record["league"]], "status": status,
@@ -287,7 +290,7 @@ def build_feed(store, day, now, receipts, *, ai_configured, preview_loader=None)
                         for receipt in receipts.values() if isinstance(receipt.get("source_evidence"), dict)}
     for item in items:
         try:
-            row, checksum = read_record(reads, item.key)
+            row, checksum = read_record(reads, item.key, info=item, packed_read=True, now=now)
             if (row["day"] != day.isoformat() or row["league"] not in LEAGUES
                     or row["season"] != season or source_block(row["league"], season)
                     or archive_stamp(row["created_at"]) > now):
@@ -316,7 +319,7 @@ def build_feed(store, day, now, receipts, *, ai_configured, preview_loader=None)
         status = "AVAILABLE"
     elif fixtures is not None:
         prepared_at = fixtures.get("as_of", now)
-        preview = prepare_previews(store, fixtures, prepared_at)
+        preview = prepare_previews(store, fixtures, prepared_at, captured_only=True)
         fixture_count = preview["metrics"]["candidate_matches"]
         failed += len(fixtures["failures"])
         if preview["records"]:
@@ -501,7 +504,7 @@ def prediction_bulletin(day: date):
         if row["markets"] and archive_stamp(row["kickoff"]) <= finished_at:
             evidence = {name: value for name, value in row["evidence"].items() if name != "calibration"}
             row = {**row, "markets": {}, "probabilities": {}, "prediction_status": "PREMATCH_WINDOW_CLOSED",
-                   "evidence": evidence, "limitations": [*row["limitations"], "PREMATCH_WINDOW_CLOSED"]}
+                   "display_status": "PREMATCH_WINDOW_CLOSED", "evidence": evidence, "limitations": [*row["limitations"], "PREMATCH_WINDOW_CLOSED"]}
         matches.append(row)
     metrics = {**report["metrics"],
                "prediction_status_counts": dict(Counter(row["prediction_status"] for row in matches))}

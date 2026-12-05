@@ -164,14 +164,18 @@ def calibrate(history):
         _, means = fit(available, row)
         if means is None:
             continue
-        outcomes = [settled_outcomes(game["regulation"]) for game in available]
         actual = settled_outcomes(row["regulation"])
         for market, probabilities in market_probabilities(*means).items():
-            keys = MARKETS[market]
-            frequencies = Counter(item[market] for item in outcomes)
-            baseline = {key: (frequencies[key] + 1) / (len(outcomes) + len(keys)) for key in keys}
+            baseline = frequency_baseline(available, market)
             samples[market].append((probabilities, actual[market]))
             baselines[market].append((baseline, actual[market]))
+    reports = calibration_metrics(samples, baselines)
+    return {"training_start": dates[0], "training_end": max(row["date"] for row in training),
+            "holdout_start": split, "holdout_end": dates[-1],
+            "evaluated": len(samples["1X2"]), "markets": reports}
+
+
+def calibration_metrics(samples, baselines):
     reports = {}
     for market, sample in samples.items():
         if not sample:
@@ -188,10 +192,12 @@ def calibrate(history):
                            "calibration_error": reliability,
                            "brier": metrics["brier"], "baseline_brier": baseline["brier"],
                            "log_loss": metrics["log_loss"], "baseline_log_loss": baseline["log_loss"]}
-    return {"training_start": dates[0], "training_end": max(row["date"] for row in training),
-            "holdout_start": split, "holdout_end": dates[-1],
-            "evaluated": len(samples["1X2"]), "markets": reports}
+    return reports
 
+
+def frequency_baseline(rows, market):
+    counts = Counter(settled_outcomes(row["regulation"])[market] for row in rows)
+    return {key: (counts[key] + 1) / (len(rows) + len(MARKETS[market])) for key in MARKETS[market]}
 
 def statistical_only(history, match, cutoff, *, calibration=None):
     used = known_before(history, match, cutoff, require_evidence=True)

@@ -1,0 +1,85 @@
+name: Prematch evidence dry-run
+on:
+  workflow_dispatch:
+    inputs:
+      day:
+        description: Istanbul fixture date (YYYY-MM-DD), blank for today
+        type: string
+        required: false
+      league:
+        description: Approved league scope
+        type: choice
+        options: [all, de.bl1, en.pl, fr.1, es.1, it.1, be.1, tr.1]
+        default: all
+      max_matches:
+        description: Maximum matches
+        type: number
+        default: 25
+      max_r2_reads:
+        description: Maximum read-only R2 operations
+        type: number
+        default: 1000
+      max_groq_calls:
+        description: Keep at 0 for dry-run
+        type: number
+        default: 0
+      dry_run:
+        description: In-memory destination only
+        type: boolean
+        default: true
+      settle:
+        description: Check previously archived evidence against verified final scores
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prematch-dry-run-${{ inputs.day || 'today' }}-${{ inputs.league }}
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    if: inputs.dry_run && inputs.max_groq_calls == 0
+    timeout-minutes: 8
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - name: Verify the isolated snapshot and settlement contracts
+        run: python -m pytest -q tests/test_prematch_evidence.py
+      - name: Inspect fixture and archive evidence without a persistent destination
+        env:
+          DAY: ${{ inputs.day }}
+          LEAGUE: ${{ inputs.league }}
+          MAX_MATCHES: ${{ inputs.max_matches }}
+          MAX_R2_READS: ${{ inputs.max_r2_reads }}
+          SETTLE: ${{ inputs.settle }}
+          AUTO_RETENTION_DELETE_ENABLED: 'false'
+          OPERATIONAL_DELETE_ENABLED: 'false'
+          DAILY_ANALYSIS_READ_R2_ENDPOINT: ${{ secrets.DAILY_ANALYSIS_READ_R2_ENDPOINT }}
+          DAILY_ANALYSIS_READ_R2_BUCKET: ${{ secrets.DAILY_ANALYSIS_READ_R2_BUCKET }}
+          DAILY_ANALYSIS_READ_R2_ACCESS_KEY_ID: ${{ secrets.DAILY_ANALYSIS_READ_R2_ACCESS_KEY_ID }}
+          DAILY_ANALYSIS_READ_R2_SECRET_ACCESS_KEY: ${{ secrets.DAILY_ANALYSIS_READ_R2_SECRET_ACCESS_KEY }}
+        run: |
+          options=(--dry-run --prematch --league "$LEAGUE" --max-matches "$MAX_MATCHES"
+                   --max-r2-reads "$MAX_R2_READS" --max-groq-calls 0 --report prematch-report.json)
+          if [[ -n "$DAY" ]]; then options+=(--day "$DAY"); fi
+          if [[ "$SETTLE" == "true" ]]; then options+=(--settle); else options+=(--repeat); fi
+          python -m app.jobs.daily_prediction_worker "${options[@]}" > /dev/null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: prematch-evidence-dry-run
+          path: backend/prematch-report.json
+          if-no-files-found: ignore
+          retention-days: 14

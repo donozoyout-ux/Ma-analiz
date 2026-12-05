@@ -65,6 +65,24 @@ def commentary(provider, evidence):
         return {"status": "AI_INVALID_OUTPUT", "reason": "AI_EVIDENCE_VALIDATION_FAILED"}
 
 
+def verified_commentary(ai, evidence):
+    if (not isinstance(ai, dict) or set(ai) != {"status", "model", "sections"}
+            or ai.get("status") != "AVAILABLE" or not isinstance(ai.get("model"), str)
+            or not 0 < len(ai["model"]) <= 120):
+        return False
+    lookup = {item["id"]: item for item in evidence}
+    try:
+        sections = ai["sections"]
+        ids = {section: [line["evidence_id"] for line in lines] for section, lines in sections.items()}
+        EvidenceSelection.model_validate(ids)
+        return all(len(ids[section]) == len(set(ids[section])) and all(
+            set(line) == {"evidence_id", "text"} and lookup[line["evidence_id"]]["text"] == line["text"]
+            and (section == "summary" or lookup[line["evidence_id"]]["section"] == section) for line in lines)
+            for section, lines in sections.items())
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
 def describe(entry, forecast):
     evidence = []
     def add(key, section, statement):
@@ -89,7 +107,7 @@ def describe(entry, forecast):
             add(f"{side}_venue", group, f"{team} {location} {venue['matches']} maçta ortalama "
                 f"{venue['points_per_match']} puan aldı.")
         for name, label in (("corners_for", "korner"), ("yellow_cards", "sarı kart"), ("red_cards", "kırmızı kart")):
-            value = profile["technical"]["metrics"][name]
+            value = profile.get("technical", {}).get("metrics", {}).get(name)
             if value is not None:
                 add(f"{side}_{name}", "evidence", f"{team} için {value['matches']} maçta "
                     f"ortalama {value['average']} {label} kaydedildi.")
@@ -122,7 +140,7 @@ def prediction_key(day, match_id, model_version, input_sha256):
     return f"{day_prefix(day)}match={digest(match_id.encode())}/model={model_version}/input={input_sha256}.json"
 
 
-def read_record(store, key, expected_sha256=None, *, info=None, packed_read=False):
+def read_record(store, key, expected_sha256=None, *, info=None, packed_read=False, now=None, evidence_store=None):
     if packed_read:
         body, head = store.get_object_with_info(key, MAX_RECORD_BYTES)
         if info is not None and not same_list_receipt(info, head):
@@ -140,6 +158,24 @@ def read_record(store, key, expected_sha256=None, *, info=None, packed_read=Fals
     if len(body) != head.size or digest(body) != checksum:
         raise ValueError("PREDICTION_READBACK_FAILED")
     row = json.loads(body)
+    if row.get("prematch_evidence"):
+        from app.analysis import prematch_evidence as evidence
+
+        now = now or datetime.now(ISTANBUL)
+        link = row["prematch_evidence"]
+        snapshot, receipt = evidence.read_snapshot(evidence_store if evidence_store is not None else store,
+                                                    link["key"], now, expected_sha=link["sha256"])
+        expected = evidence.projection(snapshot, receipt)
+        if verified_commentary(row.get("ai"), expected["evidence"]):
+            expected["ai"] = row["ai"]
+        if (key != prediction_key(row["day"], row["match_id"], row["model_version"], row["input_sha256"])
+                or canonical(row) != canonical(expected)):
+            raise ValueError("PREMATCH_PREDICTION_READBACK_INVALID")
+        exact = info.last_modified if packed_read and info is not None else None
+        archived = evidence.stamp(exact if exact and exact.microsecond else evidence.observed_at(head))
+        if not evidence.stamp(row["created_at"]) <= archived <= now or archived >= evidence.stamp(row["kickoff"]):
+            raise ValueError("PREMATCH_PREDICTION_STORAGE_TIME_UNVERIFIED")
+        return row, checksum
     if (key != prediction_key(row["day"], row["match_id"], row["model_version"], row["input_sha256"])
             or not HEX_SHA.fullmatch(row["input_sha256"]) or row["source"]["licence"] != "CC0-1.0"
             or row["publication_status"] != "UNPUBLISHED"):
@@ -286,9 +322,18 @@ def main():
     parser.add_argument("--dry-run", action="store_true", required=True)
     parser.add_argument("--day", type=date.fromisoformat, default=datetime.now(ISTANBUL).date())
     parser.add_argument("--max-matches", type=int, default=MAX_MATCHES)
+    parser.add_argument("--prematch", action="store_true")
+    parser.add_argument("--settle", action="store_true", help="Join earlier prematch evidence to verified final scores.")
+    parser.add_argument("--league", choices=("all", *LEAGUES), default="all")
+    parser.add_argument("--max-r2-reads", type=int)
+    parser.add_argument("--max-groq-calls", type=int, default=0)
+    parser.add_argument("--repeat", action="store_true", help="Repeat the prematch dry-run in the same in-memory store.")
     parser.add_argument("--with-groq", action="store_true", help="Explicit opt-in to at most five inference requests.")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
+    if (args.prematch and (args.with_groq or args.max_groq_calls != 0)
+            or not args.prematch and (args.settle or args.repeat or args.league != "all" or args.max_groq_calls)):
+        parser.error("Prematch uses zero Groq calls. Settlement, league and repeat apply only to prematch.")
     cfg = Settings(_env_file=None, **{
         name: os.getenv(f"DAILY_ANALYSIS_READ_{name.upper()}") or None
         for name in ("r2_endpoint", "r2_bucket", "r2_access_key_id", "r2_secret_access_key")
@@ -296,15 +341,27 @@ def main():
     report = {"day": args.day.isoformat(), "mode": "DRY_RUN", "status": "NOT_RUN",
               "reason": "READ_ONLY_R2_CREDENTIALS_REQUIRED"}
     if cfg.r2_configured:
-        technical_url = os.getenv("DAILY_ANALYSIS_READ_DATABASE_URL")
+        technical_url = None if args.prematch else os.getenv("DAILY_ANALYSIS_READ_DATABASE_URL")
         technical = Settings(_env_file=None, database_url=technical_url)
         store = R2ObjectStore(settings=cfg, client_config=Config(connect_timeout=3, read_timeout=5,
                                                                 retries={"total_max_attempts": 1}))
         provider = create_ai_provider(timeout_seconds=8) if args.with_groq else None
         try:
-            context = storage_session(technical, readonly=True) if technical_url else nullcontext()
-            with context as sql:
-                report = run(args.day, store, provider=provider, max_matches=args.max_matches, technical_session=sql)
+            if args.prematch:
+                from app.jobs.prematch_dry_run import run as run_prematch
+
+                output = InMemoryObjectStore()
+                options = {"output": output, "league": args.league, "max_matches": args.max_matches,
+                           "max_reads": 1000 if args.max_r2_reads is None else args.max_r2_reads, "max_groq_calls": 0, "settle": args.settle}
+                report = run_prematch(args.day, store, **options)
+                if args.repeat:
+                    report["repeat_metrics"] = run_prematch(args.day, store, **options)["metrics"]
+            else:
+                context = storage_session(technical, readonly=True) if technical_url else nullcontext()
+                with context as sql:
+                    report = run(args.day, store, provider=provider, max_matches=args.max_matches,
+                                 max_reads=MAX_READS if args.max_r2_reads is None else args.max_r2_reads,
+                                 technical_session=sql)
         except Exception:
             report.update(status="BLOCKED", reason="DRY_RUN_SOURCE_OR_CONFIGURATION_FAILED")
         finally:
@@ -315,7 +372,7 @@ def main():
     if args.report:
         args.report.write_text(rendered + "\n", encoding="utf8")
     print(rendered)
-    return int(bool(report.get("status") or report.get("source_failures")))
+    return int(report.get("status") not in (None, "CHECKED") or bool(report.get("source_failures")))
 
 
 if __name__ == "__main__":

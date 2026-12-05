@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app.analysis import daily_prediction as model, daily_preview
+from app.analysis import daily_preview
 from app.analysis.archive_readback import HistoryIndex
 from app.analysis.r2_match_analysis import cutoff_at
 from app.api import daily_prediction as api
@@ -66,7 +66,7 @@ def snapshot(store, target, *, unverified_source=False, created=None, reverse=Fa
     # The fixture source is simulated as observed before the forecast was created.
     record["forecast"]["status"] = "CALIBRATED"
     record["forecast"]["probabilities"] = {"BTTS": {"YES": .6, "NO": .4}}
-    key = prediction_key(DAY, record["match_id"], model.VERSION, record["input_sha256"])
+    key = prediction_key(DAY, record["match_id"], record["model_version"], record["input_sha256"])
     body = canonical(record)
     store.put_object(key, body, content_type="application/json", metadata={"sha256": digest(body)})
     store._last_modified[key] = made + timedelta(seconds=1)
@@ -84,7 +84,7 @@ def test_snapshot_matches_one_verified_fixture_and_has_no_repeat_reads(setup, mo
     card, = cold["matches"]
     assert card["match_id"] == "stable"
     assert card["publication_status"] == "UNPUBLISHED" and card["analysis_status"] == "STATISTICAL_ONLY"
-    assert card["markets"] == {"BTTS": {"selection": "YES", "probability": .6}}
+    assert card["prediction_status"] == "MODEL_NOT_CALIBRATED" and not card["markets"]
     assert card["ai_summary"] == "Son beş maçta gol ortalaması yükseldi."
     assert card["evidence"]["ai_model"] == "mock-groq"
     assert warm["matches"] == cold["matches"]
@@ -96,7 +96,7 @@ def test_snapshot_matches_one_verified_fixture_and_has_no_repeat_reads(setup, mo
 @pytest.mark.parametrize("mode, expected", [
     ("empty", "INSUFFICIENT_DATA"),
     ("uncalibrated", "MODEL_NOT_CALIBRATED"),
-    ("date-only", "KICKOFF_UNVERIFIED"),
+    ("date-only", "MODEL_NOT_CALIBRATED"),
     ("timeout", "HISTORY_UNAVAILABLE"),
 ])
 def test_absent_snapshot_uses_bounded_preview_without_unverified_percentages(setup, monkeypatch, mode, expected):
@@ -110,8 +110,6 @@ def test_absent_snapshot_uses_bounded_preview_without_unverified_percentages(set
     else:
         monkeypatch.setattr(daily_preview, "history_for_fixture_day",
                             lambda *args, **kwargs: (HistoryIndex([] if mode == "empty" else make_history(), [], True), 0))
-        monkeypatch.setattr(model, "calibrate",
-                            lambda history: {"markets": {"BTTS": {"passed": mode == "date-only"}}})
     card, = fetch(client)["matches"]
     assert card["prediction_status"] == expected
     assert card["markets"] == card["probabilities"] == {}
@@ -157,11 +155,16 @@ def test_unavailable_store_keeps_fixture_and_exposes_missing_data(setup, monkeyp
 
 
 def test_cached_preview_expires_at_kickoff(setup, monkeypatch):
-    client, _, report = setup
+    from app.storage import r2
+    from test_prematch_evidence import install_prediction, timed
+
+    client, store, report = setup
     kickoff = NOW + timedelta(seconds=10)
-    report["matches"] = [sample_fixture(kickoff.isoformat())]
-    monkeypatch.setattr(daily_preview, "history_for_fixture_day", lambda *args, **kwargs: (HistoryIndex(make_history(), [], True), 0))
-    monkeypatch.setattr(model, "calibrate", lambda history: {"markets": {"BTTS": {"passed": True}}})
+    row = {**timed(kickoff), "source_observed_at": (NOW - timedelta(seconds=5)).isoformat()}
+    clock = [NOW]
+    monkeypatch.setattr(r2, "datetime", api.datetime)
+    report["matches"] = [row]
+    install_prediction(store, row, clock)
     assert fetch(client)["matches"][0]["markets"]
 
     class Later(datetime):

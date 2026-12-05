@@ -81,6 +81,7 @@ def build_bulletin(day: date, *, provider_factory=OpenLigaDBProvider, leagues=No
                     "score": row["score"],
                     "source": "OpenLigaDB",
                     "source_observed_at": observed,
+                    "source_sha256": row.get("source_payload_sha256"),
                 })
     matches.sort(key=lambda row: (row["start_time"], row["league_id"], row["provider_match_id"]))
     return {

@@ -24,7 +24,7 @@ def saved_records(reads, day, fixtures, now, load_publications):
         if fixture is None or f"/model={model.VERSION}/" not in item.key:
             continue
         try:
-            record, checksum = read_record(reads, item.key, info=item, packed_read=True)
+            record, checksum = read_record(reads, item.key, info=item, packed_read=True, now=now)
             created = archive_stamp(record["created_at"])
             cutoff = archive_stamp(record["cutoff"])
             stored = archive_stamp(item.last_modified)
@@ -35,6 +35,8 @@ def saved_records(reads, day, fixtures, now, load_publications):
             if (record["match_id"] != fixture["id"] or record["day"] != fixture["date"]
                     or record["season"] != fixture["season"] or record["league"] != fixture["league_id"]
                     or record["model_version"] != model.VERSION
+                    or (record.get("prematch_evidence") and kickoff and kickoff > now
+                        and record["source"]["revision"] != fixture.get("source_sha256"))
                     or fixture_pair(record, record["league"]) != fixture_pair(fixture, record["league"])
                     or not (cutoff and observed and created and stored and cutoff <= created <= now and created.replace(microsecond=0) <= stored <= now
                             and observed <= created < bound and stored < bound)
@@ -73,7 +75,8 @@ def bulletin_card(fixture, record, status, *, published=False, archived=False):
         status = forecast["status"]
         analysis_status = forecast["mode"]
         created = archive_stamp(record["created_at"])
-        if (status == "CALIBRATED" and kickoff and created and created < kickoff
+        has_capture = bool(record.get("prematch_evidence") or published)
+        if (has_capture and status == "CALIBRATED" and kickoff and created and created < kickoff
                 and archive_stamp(record["kickoff"]) == kickoff):
             calibration = forecast["calibration"]["markets"]
             probabilities = {market: values for market, values in forecast["probabilities"].items()
@@ -82,11 +85,12 @@ def bulletin_card(fixture, record, status, *, published=False, archived=False):
             markets = {market: {"selection": max(values, key=values.get), "probability": max(values.values())}
                        for market, values in probabilities.items()}
         if status == "CALIBRATED" and not markets:
-            status = "KICKOFF_UNVERIFIED"
+            status = "KICKOFF_UNVERIFIED" if has_capture else "MODEL_NOT_CALIBRATED"
         evidence.update(model_version=record["model_version"], input_sha256=record["input_sha256"],
                         observation_cutoff=record["cutoff"], generated_at=record["created_at"],
                         delivery="SNAPSHOT" if archived else "PREVIEW",
                         history_coverage=record.get("history_coverage"),
+                        prematch_sha256=(record.get("prematch_evidence") or {}).get("sha256"),
                         calibration={market: forecast["calibration"]["markets"][market] for market in markets})
         windows = record.get("statistics", [])
         for team in windows:
@@ -113,6 +117,7 @@ def bulletin_card(fixture, record, status, *, published=False, archived=False):
         "source_match_id": fixture["source_match_id"], "kickoff": fixture["kickoff_time"],
         "status": fixture["status"], "prediction_status": status, "analysis_status": analysis_status,
         "publication_status": "PUBLISHED" if published and markets else "UNPUBLISHED",
+        "display_status": ("PUBLISHED" if published else "CALIBRATED_PREVIEW") if markets else status,
         "markets": markets, "probabilities": probabilities, "probability_unit": "FRACTION",
         "ai_summary": summary, "evidence": evidence, "limitations": limitations, "statistics": statistics,
     }
@@ -141,7 +146,7 @@ def build_prediction_bulletin(store, reads, fixture_report, day, now, *, load_pu
     # Use a fresh clock after network I/O and only prepare rows missing a valid snapshot.
     as_of = clock()
     pending_fixtures = {**fixture_report, "matches": [row for key, row in fixtures.items() if key not in saved]}
-    previews = prepare_previews(store, pending_fixtures, as_of, clock=clock) if store is not None else {
+    previews = prepare_previews(store, pending_fixtures, as_of, clock=clock, captured_only=True) if store is not None else {
         "records": [], "pending": [], "metrics": {"r2_history_requests": 0},
     }
     history_ops = Counter(previews["metrics"].get("r2_history_operations", {}))

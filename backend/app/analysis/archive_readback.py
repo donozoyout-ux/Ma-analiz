@@ -7,7 +7,7 @@ from time import monotonic
 from app.analysis.verified_read_cache import VerifiedReadCache
 from app.api.european_league_r2 import observed_at, read_season
 from app.jobs.archive_inventory import has_legacy_archive, match_key, merge_archives, read_legacy
-from app.jobs.european_league_r2 import BUCKET, SEASONS, prefix_for, source_block, source_for, source_versions
+from app.jobs.european_league_r2 import BUCKET, SEASONS, digest, prefix_for, source_block, source_for, source_versions
 
 _MANIFESTS = VerifiedReadCache(ttl_seconds=30, max_entries=32)
 _SEASON_ROWS = VerifiedReadCache(ttl_seconds=30, max_entries=32)
@@ -40,9 +40,11 @@ def source_revisions(league, season):
 class LegacyEvidence:
     """Keep the same immutable receipt used by the production readers."""
 
-    def __init__(self, store, inventory=None):
+    def __init__(self, store, inventory=None, *, keep_hashes=False):
         self.store = store
         self.heads = {}
+        self.hashes = {}
+        self.keep_hashes = keep_hashes
         self.inventory = inventory
 
     def list_objects(self, prefix):
@@ -66,14 +68,18 @@ class LegacyEvidence:
             body = self.store.get_object(key)
         if len(body) != info.size:
             raise ValueError("LEGACY_OBJECT_SIZE_CHANGED")
+        if self.keep_hashes:
+            self.hashes[key] = digest(body)
         return body
 
 
-def read_legacy_history(store, league, season, *, inventory=None):
-    proof = LegacyEvidence(store, inventory)
+def read_legacy_history(store, league, season, *, inventory=None, with_receipts=False):
+    proof = LegacyEvidence(store, inventory, keep_hashes=with_receipts)
     rows = read_legacy(proof, league, season)
     stamp = observed_at(*proof.heads.values())
-    return [{**row, "observed_at": stamp} for row in rows]
+    evidence = ({"objects": sorted(proof.hashes.items()), "revision": source_for(league, season).revision,
+                 "observed_at": stamp.isoformat() if stamp else None} if with_receipts else None)
+    return [{**row, "observed_at": stamp, **({"history_proof": evidence} if with_receipts else {})} for row in rows]
 
 
 def read_analysis_archive(store, league, season, *, expected_raw_sha=None, before=None):
@@ -110,7 +116,8 @@ def merge_scored_history(rows):
     return sorted(by_match.values(), key=lambda row: (row["date"], row["id"]), reverse=True)
 
 
-def read_prediction_history(reads, league, season, before, *, full=False, cached=True, catalog_loader=None):
+def read_prediction_history(reads, league, season, before, *, full=False, cached=True, catalog_loader=None,
+                            with_receipts=False):
     """Index verified archives from the target season and up to two approved prior seasons."""
     history, coverage = [], []
     epoch = archive_epoch()
@@ -152,14 +159,15 @@ def read_prediction_history(reads, league, season, before, *, full=False, cached
         receipt_keys = tuple((obj.key, obj.etag, obj.size, obj.last_modified) for obj in selected)
 
         def load_season():
-            legacy = read_legacy_history(reads, league, scope, inventory=items) if bulk else []
-            daily = read_season(reads, source, with_observation=True, manifest_items=selected, parallel=8)
+            legacy = read_legacy_history(reads, league, scope, inventory=items, with_receipts=with_receipts) if bulk else []
+            daily = read_season(reads, source, with_observation=True, with_receipt=with_receipts,
+                                manifest_items=selected, parallel=8)
             return merge_scored_history(row for row in (*legacy, *daily) if row["date"] < before.isoformat())
 
         bulk_manifest_prefix = listing_prefix + "manifests/"
         bulk_receipts = tuple((item.key, item.etag, item.size, item.last_modified) for item in items
                               if bulk and item.key.startswith(bulk_manifest_prefix))
-        key = (*scope_key, before.isoformat(), bulk_receipts, receipt_keys)
+        key = (*scope_key, before.isoformat(), bulk_receipts, receipt_keys, with_receipts)
         rows = _SEASON_ROWS.get(key, load_season) if cached else load_season()
         coverage.append({"season": scope, "manifest_objects": eligible_partitions,
                          "verified_manifest_objects": len(selected), "scored_matches": len(rows),

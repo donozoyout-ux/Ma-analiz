@@ -9,6 +9,7 @@ Complies with OpenLigaDB terms:
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from hashlib import sha256
 import json
 import re
 import threading
@@ -349,6 +350,8 @@ class OpenLigaDBProvider:
                 "attribution": ATTRIBUTION,
                 "licence_url": LICENCE_URL,
                 "raw_source_updated_at": raw.get("lastUpdateDateTime"),
+                "source_payload_sha256": sha256(json.dumps(raw, sort_keys=True, ensure_ascii=False,
+                                                          separators=(",", ":")).encode()).hexdigest(),
             })
 
         return parsed
