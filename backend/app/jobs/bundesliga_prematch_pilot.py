@@ -9,7 +9,6 @@ import hmac
 import json
 import os
 import re
-import time
 
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
@@ -265,7 +264,7 @@ def local_exact_object_session(planned, read_store, *,
     ttl = min(ttl_seconds, int((evidence.stamp(item["kickoff"]) - clock()).total_seconds()))
     if ttl < 1:
         raise PermissionError("PILOT_TEMP_CREDENTIALS_EXPIRED")
-    issued_at = int(time.time())
+    issued_at = int(now.timestamp())
     payload = {
         "bucket": BUCKET,
         "actions": list(ACTIONS),
