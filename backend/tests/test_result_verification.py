@@ -4,7 +4,7 @@ from datetime import date,datetime,timezone,timedelta
 import httpx
 import pytest
 from app.providers.result_sources import parse_openligadb,parse_openfootball
-from app.analysis.result_verification import assess_result,assess_technical_statistics
+from app.analysis.result_verification import assess_result,assess_technical_statistics,verified_canonical_pair
 from app.providers.evidence_http import EvidenceHTTP,EvidenceFailure
 
 DAY=date(2026,11,20)
@@ -27,6 +27,19 @@ def chain():
 
 
 def decision(rows=None):return assess_result(chain() if rows is None else rows,goaloo_match_id="3018869")
+
+
+def test_canonical_result_receipts_ignore_observation_metadata_and_reject_content_drift():
+    second, first = chain()
+    context = {"reviewed_primary": first, "reviewed_secondary": second, "season": "2026-2027"}
+    baseline = verified_canonical_pair(first, second, **context)
+    newer = {**first, "observed_at": (AT + timedelta(hours=1)).isoformat(), "source_updated_at_raw": "metadata only"}
+    assert verified_canonical_pair(newer, second, **context) == baseline
+    assert len({receipt["sha256"] for receipt in baseline}) == 2
+    for change in ({"reported_score": [2, 1]}, {"source_match_id": "other"}, {"home_team": "Different team"},
+                   {"start_time": "2026-11-20T19:35:00Z"}, {"licence": "UNKNOWN"}, {"final_confirmed": False}):
+        with pytest.raises(ValueError, match="CANONICAL_SOURCE_CONFLICT|SOURCE_FINAL_OBSERVATION_INVALID"):
+            verified_canonical_pair({**first, **change}, second, **context)
 
 
 def test_explicit_finished_flag_and_final_type_are_required_not_elapsed_time_or_score():

@@ -13,6 +13,7 @@ from sqlalchemy import text
 
 from app.analysis import daily_prediction as model
 from app.analysis.ai import create_ai_provider
+from app.analysis.archive_readback import read_analysis_archive
 from app.analysis.groq import GroqError
 from app.analysis.r2_match_analysis import ISTANBUL, cutoff_at, deduplicate, team_key
 from app.api.european_league_r2 import read_season
@@ -33,13 +34,14 @@ SOURCE_NAMES = {**LEAGUE_NAMES, "tr.1": "Süper Lig"}
 
 class EvidenceSelection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    summary: list[str] = Field(min_length=1, max_length=2)
-    home_advantages: list[str] = Field(max_length=3)
-    away_advantages: list[str] = Field(max_length=3)
-    goals: list[str] = Field(max_length=3)
-    risks: list[str] = Field(max_length=3)
-    evidence: list[str] = Field(max_length=4)
-    warnings: list[str] = Field(max_length=3)
+    summary_id: str
+    ranked_ids: list[str] = Field(max_length=64)
+
+
+def groq_evidence_schema(ids):
+    evidence_id = {"type": "string", "enum": list(ids)}
+    return {"type": "object", "additionalProperties": False, "required": ["summary_id", "ranked_ids"],
+            "properties": {"summary_id": evidence_id, "ranked_ids": {"type": "array", "items": evidence_id}}}
 
 
 def commentary(provider, evidence):
@@ -47,14 +49,20 @@ def commentary(provider, evidence):
     if provider is None:
         return {"status": "AI_UNAVAILABLE", "reason": "NOT_CONFIGURED"}
     lookup = {item["id"]: item for item in evidence}
+    if not lookup:
+        return {"status": "NOT_REQUESTED", "reason": "INSUFFICIENT_DATA"}
     try:
-        raw = provider.daily_commentary({"evidence": evidence}, EvidenceSelection.model_json_schema())
-        chosen = EvidenceSelection.model_validate(raw).model_dump()
-        for group, ids in chosen.items():
-            if len(ids) != len(set(ids)) or any(
-                key not in lookup or (group != "summary" and group != lookup[key]["section"]) for key in ids
-            ):
-                raise ValueError("AI_EVIDENCE_REFERENCE_INVALID")
+        raw = provider.daily_commentary({"evidence": evidence}, groq_evidence_schema(lookup))
+        choice = EvidenceSelection.model_validate(raw)
+        if any(key not in lookup for key in (choice.summary_id, *choice.ranked_ids)):
+            return {"status": "AI_INVALID_OUTPUT", "reason": "AI_EVIDENCE_REFERENCE_INVALID"}
+        limits = {"home_advantages": 3, "away_advantages": 3, "goals": 3, "risks": 3, "evidence": 4, "warnings": 3}
+        chosen = {group: [] for group in limits}
+        chosen["summary"] = [choice.summary_id]
+        for key in dict.fromkeys(choice.ranked_ids):
+            section = lookup[key]["section"]
+            if len(chosen[section]) < limits[section]:
+                chosen[section].append(key)
         return {"status": "AVAILABLE", "model": provider.model, "sections": {
             group: [{"evidence_id": key, "text": lookup[key]["text"]} for key in ids]
             for group, ids in chosen.items()
@@ -88,11 +96,17 @@ def describe(entry, forecast):
             location = "iç sahada" if side == "home" else "deplasmanda"
             add(f"{side}_venue", group, f"{team} {location} {venue['matches']} maçta ortalama "
                 f"{venue['points_per_match']} puan aldı.")
+        technical = profile["technical"]["metrics"]
         for name, label in (("corners_for", "korner"), ("yellow_cards", "sarı kart"), ("red_cards", "kırmızı kart")):
-            value = profile["technical"]["metrics"][name]
+            value = technical[name]
             if value is not None:
                 add(f"{side}_{name}", "evidence", f"{team} için {value['matches']} maçta "
                     f"ortalama {value['average']} {label} kaydedildi.")
+        missing = [label for name, label in (("corners_for", "korner"), ("yellow_cards", "sarı kart"),
+                                             ("red_cards", "kırmızı kart")) if technical[name] is None]
+        if missing:
+            add(f"{side}_technical_coverage", "warnings",
+                f"{team} için doğrulanmış {', '.join(missing)} örneklemi bulunamadı.")
     if forecast["status"] != "CALIBRATED":
         add("model_coverage", "risks", "Bu maç için kalibrasyon ve örneklem kapılarını geçen bir olasılık bulunamadı.")
     add("archive_scope", "risks", "Skorlar arşiv sağlayıcısının kaynak bildirimleridir.")
@@ -150,7 +164,7 @@ def read_record(store, key, expected_sha256=None, *, info=None):
     return row, checksum
 
 
-def prepare(output, source, entry, fixture, history, now, provider, metrics, calibration, clock, ai_pause):
+def prepare(output, source, entry, fixture, history, now, provider, metrics, calibration, clock, ai_pause, max_ai_calls):
     day, match_id = entry["day"], fixture["id"]
     cutoff = cutoff_at(date.fromisoformat(day))
     used = model.known_before(history, fixture, cutoff, require_evidence=True)
@@ -174,7 +188,7 @@ def prepare(output, source, entry, fixture, history, now, provider, metrics, cal
     if min(team["coverage"]["eligible"] for team in analysis["teams"]) >= 5:
         if ai_pause:
             ai = {"status": "AI_UNAVAILABLE", "reason": ai_pause}
-        elif provider is not None and metrics["ai_requests"] >= MAX_AI_CALLS:
+        elif provider is not None and metrics["ai_requests"] >= max_ai_calls:
             ai = {"status": "AI_UNAVAILABLE", "reason": "REQUEST_BUDGET"}
         else:
             metrics["ai_requests"] += int(provider is not None)
@@ -201,12 +215,13 @@ def prepare(output, source, entry, fixture, history, now, provider, metrics, cal
 
 
 def run(day, source, *, now=None, provider=None, output=None, technical_session=None,
-        max_matches=MAX_MATCHES, max_reads=MAX_READS):
+        max_matches=MAX_MATCHES, max_reads=MAX_READS, max_ai_calls=MAX_AI_CALLS):
     clock = (lambda: datetime.now(ISTANBUL)) if now is None else (lambda: now)
     now = clock()
     season = _season(day)
     if (not model.ordered_time(now) or season not in SEASONS or day > now.astimezone(ISTANBUL).date()
-            or not 1 <= max_matches <= MAX_MATCHES or not 1 <= max_reads <= MAX_READS):
+            or not 1 <= max_matches <= MAX_MATCHES or not 1 <= max_reads <= MAX_READS
+            or not 0 <= max_ai_calls <= MAX_AI_CALLS):
         raise ValueError("INVALID_PREDICTION_SCOPE")
     if isinstance(source, R2ObjectStore) and source.bucket != BUCKET:
         raise ValueError("ARCHIVE_BUCKET_MISMATCH")
@@ -252,7 +267,8 @@ def run(day, source, *, now=None, provider=None, output=None, technical_session=
                 try:
                     entry = build_analysis_entry(fixture, day, history, technical_session)
                     ai_calls = metrics["ai_requests"]
-                    record = prepare(output, reads, entry, fixture, history, now, provider, metrics, calibration, clock, ai_pause)
+                    record = prepare(output, reads, entry, fixture, history, now, provider, metrics,
+                                     calibration, clock, ai_pause, max_ai_calls)
                     if metrics["ai_requests"] > ai_calls and record["ai"].get("reason") in {
                         "HTTP_401", "HTTP_403", "HTTP_429", "MODEL_NOT_FOUND",
                     }:
@@ -281,8 +297,12 @@ def main():
     parser.add_argument("--day", type=date.fromisoformat, default=datetime.now(ISTANBUL).date())
     parser.add_argument("--max-matches", type=int, default=MAX_MATCHES)
     parser.add_argument("--with-groq", action="store_true", help="Explicit opt-in to at most five inference requests.")
+    parser.add_argument("--max-ai-calls", type=int, choices=range(MAX_AI_CALLS + 1), default=MAX_AI_CALLS)
+    parser.add_argument("--backtest-league", choices=LEAGUES, help="Compare the 2024–25 training and 2025–26 holdout archives.")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
+    if args.backtest_league and args.with_groq:
+        parser.error("historical backtests do not use Groq")
     cfg = Settings(_env_file=None, **{
         name: os.getenv(f"DAILY_ANALYSIS_READ_{name.upper()}") or None
         for name in ("r2_endpoint", "r2_bucket", "r2_access_key_id", "r2_secret_access_key")
@@ -297,8 +317,22 @@ def main():
         provider = create_ai_provider(timeout_seconds=8) if args.with_groq else None
         try:
             context = storage_session(technical, readonly=True) if technical_url else nullcontext()
-            with context as sql:
-                report = run(args.day, store, provider=provider, max_matches=args.max_matches, technical_session=sql)
+            if args.backtest_league:
+                if store.bucket != BUCKET:
+                    raise ValueError("ARCHIVE_BUCKET_MISMATCH")
+                league = args.backtest_league
+                training = read_analysis_archive(ArchiveReads(store, 2200), league, "2024-2025")
+                holdout = read_analysis_archive(ArchiveReads(store, 2200), league, "2025-2026")
+                now = datetime.now(ISTANBUL)
+                report = {"mode": "UNPUBLISHED_HISTORICAL_BACKTEST", "league": league,
+                          "as_of": now.isoformat(), "training_season": "2024-2025", "holdout_season": "2025-2026",
+                          "point_in_time": model.historical_backtest(training, holdout, as_of=now),
+                          "retrospective": model.historical_backtest(training, holdout, as_of=now,
+                                                                      require_prematch_observations=False)}
+            else:
+                with context as sql:
+                    report = run(args.day, store, provider=provider, max_matches=args.max_matches,
+                                 technical_session=sql, max_ai_calls=args.max_ai_calls)
         except Exception:
             report.update(status="BLOCKED", reason="DRY_RUN_SOURCE_OR_CONFIGURATION_FAILED")
         finally:

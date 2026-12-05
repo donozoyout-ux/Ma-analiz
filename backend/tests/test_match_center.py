@@ -116,6 +116,22 @@ def test_reader_never_writes_or_lists_bucket(session,monkeypatch):
     assert api.detail_view(session,match.id,source="history",now=NOW,store=store)["result"]
 
 
+@pytest.mark.parametrize(("status", "storage", "with_evidence", "expected"), [
+    ("SCHEDULED", "R2", True, "FINISHED"),
+    ("SCHEDULED", "R2", False, "SCHEDULED"),
+    ("SCHEDULED", "POSTGRESQL", True, "SCHEDULED"),
+    ("CANCELLED", "R2", True, "CANCELLED"),
+])
+def test_only_verified_historical_result_can_close_stale_fixture(session, status, storage, with_evidence, expected):
+    match, result = fixture(session)
+    row = {**lc.sql_snapshot(match), "status": status}
+    outcome = lc.sql_snapshot(result) if with_evidence else None
+    policy = lc.policy_for(session, match, "matches")
+    readback = api.projection(row, outcome=outcome, policy=policy, storage=storage, now=NOW)
+    assert readback["status"] == expected
+    assert bool(readback["result"]) == (expected == "FINISHED")
+
+
 def test_historical_verified_analysis_summary_is_read_not_recomputed(session):
     match,result=fixture(session)
     session.add(MatchAnalysis(match_id=match.id,analysis_timestamp=NOW-timedelta(hours=49),analysis_status="ANALYZED",

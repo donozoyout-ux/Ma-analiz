@@ -57,7 +57,7 @@ function DailyPredictionCard({item}:{item:DailyCard}) {
    Lig {item.coverage.league} · İç saha {item.coverage.home} · Deplasman {item.coverage.away} maç</p>
   {item.ai.status === "AVAILABLE" && commentary.length > 0
     ? <p>{commentary.map(claim=>claim.text).join(" ")}</p>
-    : <p>{item.ai.status === "NOT_REQUESTED" ? "AI yorumu bekleniyor." : item.ai.status === "AI_INVALID_OUTPUT" ? "AI yorumu kanıt doğrulamasından geçemedi." : "AI değerlendirmesi kullanılamıyor."}</p>}
+    : <p>{item.ai.status === "NOT_REQUESTED" ? "Bu analiz için kayıtlı AI yorumu yok." : item.ai.status === "AI_INVALID_OUTPUT" ? "AI yorumu kanıt doğrulamasından geçemedi." : "AI değerlendirmesi kullanılamıyor."}</p>}
   <footer className="stitch-home-card-footer">
    <small>Fikstür {item.fixture_source ?? "OpenFootball"} {item.fixture_licence ?? ""} · Geçmiş {item.history_source ?? "R2 / OpenFootball"} {item.source_revision.slice(0,12)} · {item.model_version}</small>
    <Link href={dailyAnalysisHref({league:item.league,season:item.season,day:item.day,
@@ -86,7 +86,7 @@ function SummaryTile({label,value,note,Icon,tone}:{
 
 export function FootballHome() {
  const matches = useApiList<Match>("matches?limit=500");
- const [feed,setFeed] = useState<{data?:DailyFeed;error?:boolean}>({});
+ const [feed,setFeed] = useState<{data?:DailyFeed;error?:"timeout"|"request"}>({});
  const [feedVersion,setFeedVersion] = useState(0);
  useEffect(()=>{
   const controller = new AbortController();
@@ -98,7 +98,7 @@ export function FootballHome() {
     if(!Array.isArray(data.published)||!Array.isArray(data.statistical)) throw new Error();
     if(!controller.signal.aborted)setFeed({data});
    })
-   .catch(()=>{if(controller.signal.reason!=="unmount")setFeed({error:true});})
+   .catch(()=>{if(controller.signal.reason!=="unmount")setFeed({error:controller.signal.reason==="timeout"?"timeout":"request"});})
    .finally(()=>clearTimeout(timeout));
   return ()=>{clearTimeout(timeout);controller.abort("unmount");};
  },[feedVersion]);
@@ -131,9 +131,9 @@ export function FootballHome() {
 
   <section className="stitch-home-kpis" aria-label="Özet metrikler">
    <SummaryTile label="BUGÜN SQL MAÇLARI" value={matches.error?"—":todayMatches?.total??"—"} note={matches.error?"Veri okunamadı":todayMatches?"SQL'de kayıtlı maçlar":"Veri okunuyor"} Icon={CalendarDays}/>
-   <SummaryTile label="AI TAHMİNİ HAZIR" value={feed.data?published.length:"—"} note="Maç öncesi yayın kaydı" Icon={BrainCircuit} tone="mint"/>
+   <SummaryTile label="YAYIMLANMIŞ TAHMİN" value={feed.data?published.length:"—"} note="Maç öncesi yayın kaydı" Icon={BrainCircuit} tone="mint"/>
    <SummaryTile label="MODEL İSABETİ (30G)" value="—" note="Kalıcı yayın/sonuç kanıtı bekleniyor" Icon={ShieldCheck} tone="mint"/>
-   <SummaryTile label="ÖNERİLEN KOMBİNASYON" value="—" note="Doğrulanmış oran ve kupon yok" Icon={Layers3} tone="amber"/>
+   <SummaryTile label="İSTATİSTİKSEL ANALİZ" value={feed.data?statistical.length:"—"} note="Günlük analiz akışı" Icon={Layers3} tone="amber"/>
   </section>
 
   <section className="stitch-home-feed" aria-label="Maç ve tahmin akışı">
@@ -148,7 +148,7 @@ export function FootballHome() {
     <Link href="/matches" className="stitch-home-all-link">Tüm maçlar ve filtreler <ArrowUpRight size={16} aria-hidden="true"/></Link>
    </div>
    <div id="stitch-home-panel-predictions" role="tabpanel" aria-labelledby="stitch-home-tab-predictions" hidden={tab!=="predictions"}>
-    {feed.error ? <div className="stitch-home-blank" role="alert"><strong>Tahmin kayıtları okunamadı</strong>
+    {feed.error ? <div className="stitch-home-blank" role="alert"><strong>{feed.error==="timeout"?"Tahmin isteği zaman aşımına uğradı":"Tahmin kayıtları okunamadı"}</strong>
       <button type="button" className="quiet-button" onClick={refresh}>Tekrar dene</button></div>
      : !feed.data ? <div className="stitch-home-blank" role="status">Günlük tahmin kayıtları yükleniyor…</div>
      : <>

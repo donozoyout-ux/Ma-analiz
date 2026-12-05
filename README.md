@@ -1,10 +1,8 @@
-## GitHub Actions: ücretsiz retention scheduler
+## Üretim servisi ve bakım
 
-Yalnız Render web servisiyle kullanım: 15 dakikada R2 arşivi, saatte bir Stage 5 retention kontrolü GitHub Actions'ta çalışır. İlk kurulumda DELETE kapalıdır. Beş repository secret ve ileride tek `AUTO_RETENTION_DELETE_ENABLED` repository variable'ı kullanılır. Keepalive ve web Start Command korunur; ücretli worker/cron blueprint tanımları kaldırıldı. [Kurulum, Actions dry-run ve schedule/watchdog sınırları](docs/github-actions-retention.md).
+Render web servisi `codex/render-single-service` dalından çalışır. GitHub Actions zamanlamaları varsayılan `main` dalından yürür. Bu daldaki V5 bakım tanımında iki SQL silme bayrağı da `false` değerindedir. Mevcut 15 dakikalık erken arşiv ve saatlik plan akışı tanımlıdır. Ayrı bir Render worker veya cron tanımı yoktur. [Bakım ve arşiv](docs/github-actions-retention.md).
 
-## Beşinci aşama: otomatik 48 saat temizliği
-
-Bağımsız worker'da bir kez `AUTO_RETENTION_DELETE_ENABLED=true` ayarlandığında saatlik temizlik kendi güncel planını/hash'ini üretir; manuel `--approve-plan` istemez. Varsayılan false. 15 dakikalık arşivleme, içerik/SQL snapshot/ilişki doğrulamaları, atomik audit, ayrı scheduler döngüsü ve heartbeat korunur. Bu oturumda canlı silme veya aktivasyon yapılmadı. [Kurulum, kontroller, VACUUM değerlendirmesi ve test raporu](docs/scraping-first-stage5.md).
+`daily_analysis_worker` ve `daily_prediction_worker` hazır analiz kayıtlarını izole çıktı deposunda oluşturup doğrulayabilir. Genel Bakış doğrulanmış sürümlü R2 kayıtlarını ve eşleşen SQL yayın makbuzlarını okur. Hazır analiz bulunmayan maçlar için salt okunur istatistiksel önizleme gösterilir. [V5 üretim denetimi](docs/v5-production-integration.md).
 
 ## Dördüncü aşama: 48 saat PostgreSQL, kalıcı R2
 

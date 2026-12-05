@@ -220,3 +220,89 @@ def summarize(samples):
             "calibration": [{"selection": key, "range": [bucket / 10, (bucket + 1) / 10],
                              "n": n, "mean_probability": predicted / n, "observed_rate": observed / n}
                             for (key, bucket), (n, predicted, observed) in sorted(bins.items())]}
+
+
+def elo_1x2(history, target):
+    """Fixed K=20, home advantage 60, and a smoothed training draw rate."""
+    ratings = {}
+
+    def home_strength(match):
+        home = team_key(match["home_team"])
+        away = team_key(match["away_team"])
+        delta = ratings.get(home, 1500) + 60 - ratings.get(away, 1500)
+        return home, away, 1 / (1 + 10 ** (-delta / 400))
+
+    draws = 0
+    for game in reversed(history):
+        home, away, strength = home_strength(game)
+        outcome = settled_outcomes(game["regulation"])["1X2"]
+        draws += outcome == "X"
+        actual = {"1": 1, "X": .5, "2": 0}[outcome]
+        change = 20 * (actual - strength)
+        ratings[home] = ratings.get(home, 1500) + change
+        ratings[away] = ratings.get(away, 1500) - change
+    _, _, strength = home_strength(target)
+    draw = (draws + 1) / (len(history) + 3)
+    return {"1": (1 - draw) * strength, "X": draw, "2": (1 - draw) * (1 - strength)}
+
+
+def historical_backtest(training, holdout, *, as_of, require_prematch_observations=True):
+    """Compare frozen methods on one common holdout from integrity-checked R2 readers.
+
+    The retrospective lane preserves real observation times and relaxes only
+    their availability before the target. Neither lane supplies publication receipts.
+    """
+    if not ordered_time(as_of):
+        raise ValueError("BACKTEST_AS_OF_MUST_HAVE_TIMEZONE")
+    rows = [*training, *holdout]
+    if (len({row["id"] for row in rows}) != len(rows)
+            or len({row["league"] for row in rows}) > 1
+            or (training and holdout and max(row["date"] for row in training) >= min(row["date"] for row in holdout))):
+        raise ValueError("BACKTEST_SCOPE_NOT_CHRONOLOGICAL")
+
+    def observed_score(row):
+        score = row["regulation"]
+        stamp = row["observed_at"]
+        return (isinstance(score, (list, tuple)) and len(score) == 2
+                and all(type(goals) is int and goals >= 0 for goals in score)
+                and ordered_time(stamp) and stamp <= as_of
+                and row["date"] < as_of.astimezone(ISTANBUL).date().isoformat())
+
+    training = sorted((row for row in training if observed_score(row)),
+                      key=lambda row: (row["date"], row["id"]), reverse=True)
+    samples = {"league_poisson": {k: [] for k in MARKETS}, "elo": {"1X2": []},
+               VERSION: {k: [] for k in MARKETS}}
+    excluded = Counter()
+    retrospective_only = 0
+    for target in holdout:
+        if not observed_score(target):
+            excluded["OUTCOME_OR_OBSERVATION_UNAVAILABLE"] += 1
+            continue
+        cutoff = cutoff_at(datetime.fromisoformat(target["date"]).date())
+        strict_history = known_before(training, target, cutoff, require_evidence=True)
+        history = strict_history if require_prematch_observations else training
+        _, means = fit(history, target)
+        if means is None:
+            excluded["INSUFFICIENT_CHRONOLOGICAL_TRAINING"] += 1
+            continue
+        retrospective_only += not require_prematch_observations and len(history) != len(strict_history)
+        league_means = [max(.05, sum(row["regulation"][i] for row in history) / len(history)) for i in (0, 1)]
+        predictions = {"league_poisson": market_probabilities(*league_means),
+                       "elo": {"1X2": elo_1x2(history, target)}, VERSION: market_probabilities(*means)}
+        actual = settled_outcomes(target["regulation"])
+        for name, markets in predictions.items():
+            for market, probabilities in markets.items():
+                samples[name][market].append((probabilities, actual[market]))
+    metrics = {}
+    for name, markets in samples.items():
+        metrics[name] = {}
+        for market, sample in markets.items():
+            if sample:
+                summary = summarize(sample)
+                error = sum(bin["n"] * abs(bin["mean_probability"] - bin["observed_rate"])
+                            for bin in summary["calibration"]) / (len(sample) * len(MARKETS[market]))
+                metrics[name][market] = {"n": len(sample), "brier": summary["brier"],
+                                         "log_loss": summary["log_loss"], "calibration_error": error}
+    return {"mode": "POINT_IN_TIME_BACKTEST" if require_prematch_observations else "RETROSPECTIVE_SIMULATION",
+            "training": len(training), "holdout": len(holdout), "evaluated": len(samples[VERSION]["1X2"]),
+            "retrospective_only": retrospective_only, "excluded": dict(excluded), "models": metrics}

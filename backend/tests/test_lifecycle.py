@@ -79,6 +79,21 @@ def test_archive_is_early_not_waiting_for_48h_and_idempotent(session):
     assert original == store._objects and eligible(plan(session, store)) == 0
 
 
+def test_unverified_final_does_not_block_verified_other_match(session):
+    _, held = fixture(session, source_id="held")
+    _, verified = fixture(session, source_id="verified")
+    held.verified_at = None
+    session.commit()
+    store = InMemoryObjectStore()
+
+    first = archive(session, store)
+    assert first["status"] == "PARTIAL" and first["records_written"] == 3
+    assert first["records_failed"] == 1
+    assert any(row["record"] == lc.reference(held) and row["status"] == "HELD" for row in first["entries"])
+    assert any(row["record"] == lc.reference(verified) and row["status"] == "VERIFIED" for row in first["entries"])
+    assert archive(session, store)["records_written"] == 0
+
+
 def test_execute_requires_both_explicit_gates_and_preserves_critical_metadata(session):
     fixture(session)
     session.add_all([User(), SystemSetting(key="source-ids", value={"keep": True}),

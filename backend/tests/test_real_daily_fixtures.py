@@ -6,13 +6,13 @@ from fastapi.testclient import TestClient
 from app.analysis import daily_prediction as model, daily_preview
 from app.analysis.r2_match_analysis import ISTANBUL, cutoff_at
 from app.api import daily_prediction as api
-from app.api.daily_fixtures import collect_fixtures
-from app.jobs.daily_analysis_worker import ArchiveReads
+from app.api.daily_fixtures import collect_fixtures, reconcile_active
+from app.jobs.daily_analysis_worker import ArchiveReads, run
 from app.jobs.european_league_r2 import BUCKET, source_for
 from app.main import app
 from app.providers.openligadb import LICENCE, LICENCE_URL
 from app.storage.r2 import InMemoryObjectStore
-from test_daily_analysis_worker import put_day
+from test_daily_analysis_worker import history, put_day
 
 DAY = date(2026, 12, 5)
 NOW = datetime(2026, 12, 5, 0, 20, tzinfo=ISTANBUL)
@@ -143,3 +143,76 @@ def test_prediction_feed_uses_combined_fixture_and_preserves_no_publish(monkeypa
     finally:
         api._DAILY_FEED.clear()
         daily_preview._HISTORY.clear()
+
+
+
+def test_reconcile_exact_native_identity_and_keep_source_time():
+    fixture = sample_fixture("2026-12-05T15:30:00+00:00")
+    active = SimpleNamespace(id="test-sql-id", provider="openligadb", provider_match_id="35",
+                             league_id="bl1", season=SEASON, home_team="A", away_team="B",
+                             start_time=datetime(2026, 12, 5, 15, 30, tzinfo=timezone.utc), status="SCHEDULED")
+    other = SimpleNamespace(**{**vars(active), "id": "test-other", "provider": "other"})
+    report = {"matches": [fixture], "failures": []}
+    merged = reconcile_active(report, [active, other])
+    assert merged["sql_coverage"] == {"status": "AVAILABLE", "active_matches": 2,
+                                      "linked_matches": 1, "unmatched_matches": 1}
+    assert merged["matches"][0]["sql_match_id"] == active.id
+    assert merged["matches"][0]["kickoff_time"] == fixture["kickoff_time"]
+    assert "sql_match_id" not in fixture
+    assert reconcile_active(report, [other])["sql_coverage"]["linked_matches"] == 0
+
+    active.status = "FINISHED"
+    conflicted = reconcile_active(report, [active])["matches"][0]
+    assert conflicted["schedule_conflict"]
+    assert not daily_preview.candidate(conflicted, NOW)
+    assert not daily_preview.candidate({**fixture, "date": "2026-12-04", "kickoff_time": None}, NOW)
+    active.home_team, active.away_team = active.away_team, active.home_team
+    reversed_pair = reconcile_active(report, [active])
+    assert reversed_pair["sql_coverage"]["linked_matches"] == 0
+    assert reversed_pair["failures"] == [{"league_id": LEAGUE, "reason": "SQL_IDENTITY_CONFLICT"}]
+    duplicate = reconcile_active({"matches": [fixture, fixture], "failures": []}, [active])
+    assert duplicate["matches"] == []
+
+
+def test_combined_daily_fixture_to_snapshot_readback_is_idempotent(history, monkeypatch):
+    source, row, _ = history
+    day = date.fromisoformat(row["date"])
+    kickoff = (cutoff_at(day) + timedelta(hours=22)).isoformat()
+    now = cutoff_at(day) + timedelta(hours=21)
+    fixture = {**sample_fixture(kickoff), "id": row["id"], "date": row["date"], "archive_day": row["date"]}
+    archive = InMemoryObjectStore()
+    archive.bucket, archive.client = BUCKET, SimpleNamespace(close=lambda: None)
+    first = run(day, source, output=archive)
+    second = run(day, source, output=archive)
+    assert first["publication_plan_sha256"] == second["publication_plan_sha256"]
+    assert first["snapshot_readbacks"] == second["snapshot_readbacks"] == len(archive.list_objects()) == 1
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now
+
+    monkeypatch.setattr(api, "datetime", Clock)
+    monkeypatch.setattr(api, "nearby_fixtures", lambda *args: {"matches": [fixture]})
+    monkeypatch.setattr(api, "R2ObjectStore", lambda **kwargs: archive)
+
+    def fail_compute(*args, **kwargs):
+        raise AssertionError("Snapshot hit must avoid a history recompute")
+
+    monkeypatch.setattr(api, "fixture_history", fail_compute)
+    api._READY.clear()
+    try:
+        params = {"league": LEAGUE, "season": SEASON, "day": day.isoformat(),
+                  "home_team": "A", "away_team": "B", "match_id": "fixture:" + row["id"]}
+        client = TestClient(app)
+        response = client.get("/api/v1/analysis/v3/daily-match", params=params)
+        assert response.status_code == 200
+        result = response.json()
+        assert result["analysis_delivery"] == "SNAPSHOT"
+        assert result["match"]["id"] == row["id"] and result["match"]["kickoff_time"] == kickoff
+        windows = result["teams"][0]["windows"]
+        assert [windows[str(n)]["matches"] for n in (5, 10, 20)] == [5, 10, 20]
+        assert len({windows[str(n)]["first_date"] for n in (5, 10, 20)}) == 3
+        assert client.get("/api/v1/analysis/v3/daily-match", params={**params, "away_team": "Wrong"}).status_code == 404
+    finally:
+        api._READY.clear()

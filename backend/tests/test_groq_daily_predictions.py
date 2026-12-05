@@ -24,10 +24,7 @@ EVIDENCE = [{"id": "home_venue", "section": "home_advantages", "text": "Ev sahib
 
 
 def choices(evidence):
-    return {"summary": [evidence[0]["id"]], **{
-        group: [item["id"] for item in evidence if item["section"] == group][:1]
-        for group in ("home_advantages", "away_advantages", "goals", "risks", "evidence", "warnings")
-    }}
+    return {"summary_id": evidence[0]["id"], "ranked_ids": [item["id"] for item in evidence]}
 
 
 def groq_response(data):
@@ -38,35 +35,60 @@ def groq_response(data):
     ("good", "AVAILABLE"), ("unknown_id", "AI_INVALID_OUTPUT"), ("bad_json", "AI_INVALID_OUTPUT"),
     ("wrong_section", "AI_INVALID_OUTPUT"), ("free_text", "AI_INVALID_OUTPUT"),
     (401, "HTTP_401"), (403, "HTTP_403"), (404, "MODEL_NOT_FOUND"), (429, "HTTP_429"),
-    ("timeout", "TIMEOUT"),
+    ("timeout", "TIMEOUT"), ("schema_error", "HTTP_400"), ("truncated", "COMPLETION_LENGTH"),
+    ("empty_summary", "AI_INVALID_OUTPUT"), ("duplicate_rank", "AVAILABLE"),
 ])
 def test_groq_evidence_schema_and_errors(variant, expected):
     def respond(request):
         payload = json.loads(request.content)
         assert request.url.path.endswith("/chat/completions")
-        assert payload["response_format"]["json_schema"]["strict"]
+        contract = payload["response_format"]["json_schema"]
+        assert contract["strict"] and payload["reasoning_effort"] == "low"
+        schema = contract["schema"]
+        assert schema["additionalProperties"] is False
+        assert set(schema["required"]) == set(schema["properties"])
+        evidence_id = {"type": "string", "enum": ["home_venue"]}
+        assert schema["properties"] == {"summary_id": evidence_id,
+                                       "ranked_ids": {"type": "array", "items": evidence_id}}
         assert payload["max_completion_tokens"] == 1024
         result = choices(EVIDENCE)
         if variant == "timeout":
             raise httpx.ReadTimeout("sensitive upstream message", request=request)
         if isinstance(variant, int):
             return httpx.Response(variant, text="sensitive upstream message")
+        if variant == "schema_error":
+            return httpx.Response(400, json={"error": {"code": "invalid_json_schema", "message": "sensitive upstream message"}})
+        if variant == "truncated":
+            return httpx.Response(200, json={"choices": [{"finish_reason": "length"}],
+                                             "usage": {"prompt_tokens": 12, "completion_tokens": 4, "total_tokens": 16}})
+        if variant == "empty_summary":
+            result["summary_id"] = ""
         if variant == "unknown_id":
-            result["summary"] = ["unknown"]
+            result["ranked_ids"] = ["unknown"]
         if variant == "wrong_section":
             result["away_advantages"] = ["home_venue"]
         if variant == "free_text":
-            result["summary"] = ["Uydurulmuş %99"]
+            result["summary_id"] = "Uydurulmuş %99"
+        if variant == "duplicate_rank":
+            result["ranked_ids"] *= 2
         if variant == "bad_json":
             return httpx.Response(200, json={"choices": [{"message": {"content": "{oops"}}]})
         return groq_response(result)
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         provider = GroqProvider(api_key="mock-secret", model="openai/gpt-oss-20b", client=client)
         result = commentary(provider, EVIDENCE)
+    receipt = provider.last_request
+    assert receipt["model"] == provider.model and receipt["latency_ms"] >= 0
+    assert "mock-secret" not in str(receipt) and "sensitive upstream message" not in str(receipt)
+    if variant == "schema_error":
+        assert receipt["http_status"] == 400 and receipt["error_type"] == "invalid_json_schema"
+    if variant == "truncated":
+        assert receipt["http_status"] == 200 and receipt["usage"]["total_tokens"] == 16
     assert result.get("reason") == expected or result["status"] == expected
     assert "mock-secret" not in str(result) and "sensitive upstream message" not in str(result)
-    if variant == "good":
+    if variant in {"good", "duplicate_rank"}:
         assert result["sections"]["summary"] == [{"evidence_id": "home_venue", "text": EVIDENCE[0]["text"]}]
+        assert result["sections"]["home_advantages"] == result["sections"]["summary"]
 
 
 def test_existing_health_probe_checks_requested_model_and_caches(monkeypatch):
@@ -92,7 +114,7 @@ def test_worker_groq_mock_archives_once_and_feed_uses_records(history, monkeypat
         return groq_response(choices(facts["evidence"]))
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         provider = GroqProvider(api_key="stub-key", model="openai/gpt-oss-20b", client=client)
-        first = run(DAY, source, now=when, provider=provider, output=output)
+        first = run(DAY, source, now=when, provider=provider, output=output, max_ai_calls=1)
         again = run(DAY, source, now=when, provider=provider, output=output)
         assert first["metrics"]["eligible"] == 1
         assert first["metrics"]["ai_comments"] == 1 and again["metrics"]["cached_records"] == 1
@@ -104,6 +126,14 @@ def test_worker_groq_mock_archives_once_and_feed_uses_records(history, monkeypat
         assert row["forecast"]["status"] == "MODEL_NOT_CALIBRATED" and row["forecast"]["probabilities"] == {}
         assert [row["statistics"][0]["windows"][str(n)]["matches"] for n in (5, 10, 20)] == [5, 10, 20]
         assert len(checksum) == 64 and row["published_at"] is None
+        output.client = SimpleNamespace(close=lambda: None)
+        monkeypatch.setattr(api, "open_read_store", lambda: output)
+        scope = {"league": row["league"], "season": row["season"], "cutoff": row["cutoff"],
+                 "match": {"id": row["match_id"], "date": row["day"], "home_team": row["home_team"],
+                           "away_team": row["away_team"]}}
+        assert api.archived_commentary(scope, when)["status"] == "AVAILABLE"
+        assert api.archived_commentary({**scope, "season": "2025-2026"}, when) is None
+        assert len(calls) == 1
         source.put_object(obj.key, output.get_object(obj.key), content_type="application/json", metadata=obj.metadata)
         assert run(DAY, source, now=when, provider=provider)["metrics"]["cached_records"] == 1
         monkeypatch.setattr(model, "VERSION", model.VERSION + "-next")

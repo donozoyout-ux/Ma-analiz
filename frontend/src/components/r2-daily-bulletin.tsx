@@ -32,8 +32,9 @@ export function R2DailyBulletin({initialLeague, initialDay}: {initialLeague?: st
  useEffect(()=>{
   if(!today||!validDay(day))return;
   const controller=new AbortController();
+  const timeout=AbortSignal.timeout(15000);
   setLoading(true);setError("");setData(null);
-  fetch("/api/v1/archive/r2/daily-fixtures?"+new URLSearchParams({day}),{signal:controller.signal,cache:"no-store"})
+  fetch("/api/v1/archive/r2/daily-fixtures?"+new URLSearchParams({day}),{signal:AbortSignal.any([controller.signal,timeout]),cache:"no-store"})
    .then(async response=>{
     if(!response.ok)throw new Error(response.status===422?"Bu tarih için desteklenen R2 sezonu yok":"Doğrulanmış R2 günlük fikstürüne erişilemedi");
     return response.json() as Promise<Report>;
@@ -43,7 +44,7 @@ export function R2DailyBulletin({initialLeague, initialDay}: {initialLeague?: st
       ||report.matches.length>200||report.matches.some(x=>typeof x.id!=="string"||typeof x.date!=="string"))throw new Error("Arşiv yanıtı geçersiz");
     if(!controller.signal.aborted)setData(report);
    })
-   .catch(reason=>{if(!controller.signal.aborted)setError(reason instanceof Error?reason.message:"Arşiv hatası");})
+   .catch(reason=>{if(!controller.signal.aborted)setError(timeout.aborted?"R2 isteği zaman aşımına uğradı":reason instanceof Error?reason.message:"Arşiv hatası");})
    .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
   return ()=>controller.abort();
  },[day,today,version]);

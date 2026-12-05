@@ -1,5 +1,6 @@
 """Fail-closed reconciliation; no persistence and no fuzzy aliases or time guesses."""
 import unicodedata
+from app.providers.multileague import digest
 from app.providers.result_sources import utc
 
 # Manually reviewed for exactly one fixture, not a global fuzzy-name transform.
@@ -17,6 +18,39 @@ _REVIEWED_TEAMS = {
 def team_key(source,name,reviewed=False):
     key=" ".join(unicodedata.normalize("NFKC",str(name or "")).casefold().split())
     return _REVIEWED_TEAMS.get((source,key),key) if reviewed else key
+
+
+def canonical_final_observation(row, *, season):
+    """Bind the identity and result, independently of the seasonal response receipt."""
+    provider = row["provider"]
+    native_id = str(row.get("source_match_id") or "")
+    kickoff = utc(row.get("start_time"))
+    observation = utc(row.get("observed_at"))
+    teams = [team_key(provider, row.get(field)) for field in ("home_team", "away_team")]
+    goals = row.get("reported_score")
+    licence = {"openligadb": "ODbL-1.0", "goaloo": "REDISTRIBUTION_NOT_VERIFIED"}.get(provider)
+    if (not native_id or not all(teams) or teams[0] == teams[1] or row.get("league") != "de.bl1"
+            or not kickoff or not observation or kickoff >= observation or not licence or licence != row.get("licence")
+            or row.get("source_status") != "FINISHED" or row.get("final_confirmed") is not True or row.get("issues")
+            or not isinstance(goals, (list, tuple)) or len(goals) != 2
+            or any(type(value) is not int or value < 0 for value in goals)):
+        raise ValueError("SOURCE_FINAL_OBSERVATION_INVALID")
+    team_ids = [row.get(field) for field in ("home_source_id", "away_source_id")]
+    if provider == "openligadb" and (None in team_ids or team_ids[0] == team_ids[1]):
+        raise ValueError("SOURCE_TEAM_IDS_INVALID")
+    return {"provider": provider, "source_match_id": native_id, "league": row["league"], "season": season,
+            "teams": teams, "source_team_ids": team_ids, "kickoff_utc": kickoff.isoformat(),
+            "result_status": "FINAL", "score": list(goals), "licence": licence}
+
+
+def verified_canonical_pair(primary, secondary, *, reviewed_primary, reviewed_secondary, season):
+    current = [canonical_final_observation(row, season=season) for row in (primary, secondary)]
+    reviewed = [canonical_final_observation(row, season=season) for row in (reviewed_primary, reviewed_secondary)]
+    if ([row["provider"] for row in current] != ["openligadb", "goaloo"]
+            or current != reviewed
+            or any(current[0][field] != current[1][field] for field in ("kickoff_utc", "score"))):
+        raise ValueError("CANONICAL_SOURCE_CONFLICT")
+    return [{"content": row, "sha256": digest(row)} for row in current]
 
 
 def assess_result(observations, *, goaloo_match_id):
