@@ -1,0 +1,33 @@
+name: V4.5 verified final archive offline contract
+on:
+  pull_request:
+    paths:
+      - "backend/app/jobs/verified_daily_archive.py"
+      - "backend/app/jobs/bundesliga_pipeline.py"
+      - "backend/tests/test_verified_daily_archive.py"
+      - "backend/tests/test_bundesliga_ingestion.py"
+      - ".github/workflows/v45-verified-final-archive.yml"
+permissions:
+  contents: read
+jobs:
+  verified-final-archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install backend dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Prove isolated SQL to immutable in-memory R2 contract
+        env:
+          AUTO_RETENTION_DELETE_ENABLED: 'false'
+          OPERATIONAL_DELETE_ENABLED: 'false'
+          BUNDESLIGA_INGEST_ENABLED: 'false'
+        run: python -m pytest -q tests/test_verified_daily_archive.py tests/test_bundesliga_ingestion.py
