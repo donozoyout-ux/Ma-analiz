@@ -9,6 +9,7 @@ Complies with OpenLigaDB terms:
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from hashlib import sha256
 import json
 import re
 import threading
@@ -309,7 +310,8 @@ class OpenLigaDBProvider:
                 if s.get("resultTypeID") == 2
             ]
             valid_scores = [s for s in final_scores if s is not None]
-            full_time_score = valid_scores[0] if valid_scores and len(set(tuple(s) for s in valid_scores)) == 1 else None
+            full_time_score = valid_scores[0] if (valid_scores and len(valid_scores) == len(final_scores)
+                                                  and len({tuple(s) for s in valid_scores}) == 1) else None
 
             # Half time score (resultTypeID == 1)
             ht_scores = [
@@ -349,6 +351,9 @@ class OpenLigaDBProvider:
                 "attribution": ATTRIBUTION,
                 "licence_url": LICENCE_URL,
                 "raw_source_updated_at": raw.get("lastUpdateDateTime"),
+                "source_observed_at": observed_at,
+                "source_sha256": sha256(json.dumps(raw, ensure_ascii=False, sort_keys=True,
+                                                   separators=(",", ":")).encode("utf-8")).hexdigest(),
             })
 
         return parsed

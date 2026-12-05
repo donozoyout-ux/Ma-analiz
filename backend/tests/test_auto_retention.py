@@ -28,6 +28,17 @@ def test_disabled_auto_does_not_repair_write_or_delete(session):
     assert session.query(ActiveMatch).count()==1
 
 
+def test_v46_rows_are_held_by_legacy_retention_rehearsal(session):
+    match, _ = make_fixture(session)
+    match.source_observed_at = NOW
+    session.commit()
+    store = InMemoryObjectStore()
+    report, actions = lc.plan(session, store, now=NOW)
+    assert not actions and report["deleted"] == 0
+    assert all("V46_VERIFIED_ARCHIVE_RETENTION_NOT_ENABLED" in row["reasons"] for row in report["records"])
+    assert store.list_objects() == [] and session.query(ActiveMatch).count() == 1
+
+
 def test_auto_repairs_before_deleting_and_audits_atomically_without_manual_digest(session):
     match,_=make_fixture(session);store=InMemoryObjectStore()
     result=lc.automatic(session,store,enabled=True,now=NOW)
@@ -109,7 +120,7 @@ def configure_run(monkeypatch,session,store,*,enabled):
     monkeypatch.setattr(retention,"target_check",lambda *a:{"status":"OFFLINE_TEST"})
     monkeypatch.setattr(retention,"vacuum_assessment",lambda s:{"manual_vacuum":"NOT_RUN"})
     from alembic.runtime.migration import MigrationContext
-    monkeypatch.setattr(MigrationContext,"configure",lambda *a:SimpleNamespace(get_current_heads=lambda:{"0010_active_statistics"}))
+    monkeypatch.setattr(MigrationContext,"configure",lambda *a:SimpleNamespace(get_current_heads=lambda:{"0011_daily_result_evidence"}))
     cfg=Settings(_env_file=None,database_url="postgresql://offline:SECRET@localhost/offline",
         r2_endpoint="https://offline.invalid",r2_access_key_id="SECRET",r2_secret_access_key="SECRET",r2_bucket="offline-test",
         auto_retention_delete_enabled=enabled,operational_delete_enabled=False)

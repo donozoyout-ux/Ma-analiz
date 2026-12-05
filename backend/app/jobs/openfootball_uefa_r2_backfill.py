@@ -140,7 +140,7 @@ def sql_tracker_for_production():
     try:
         db = session.execute(text("SELECT current_database()")).scalar_one()
         migration = session.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        if db != "cbcxbcxbcv" or migration != "0010_active_statistics":
+        if db != "cbcxbcxbcv" or migration not in {"0010_active_statistics", "0011_daily_result_evidence"}:
             raise SourceArchiveBlocked("PRODUCTION_DATABASE_IDENTITY_OR_SCHEMA_MISMATCH")
     except Exception:
         session.close()

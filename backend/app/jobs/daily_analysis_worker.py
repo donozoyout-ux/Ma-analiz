@@ -125,7 +125,8 @@ def _compute_entry(archive, fixture, day, history, technical_session):
             **receipt}
 
 
-def run(day, source, *, max_matches=MAX_MATCHES, max_reads=MAX_READS, output=None, technical_session=None):
+def run(day, source, *, max_matches=MAX_MATCHES, max_reads=MAX_READS, output=None, technical_session=None,
+        leagues=None, fixture_filter=None):
     if not 1 <= max_matches <= MAX_MATCHES or not 1 <= max_reads <= MAX_READS:
         raise ValueError("INVALID_JOB_BOUNDS")
     if output is not None and type(output) is not InMemoryObjectStore:
@@ -143,6 +144,8 @@ def run(day, source, *, max_matches=MAX_MATCHES, max_reads=MAX_READS, output=Non
     reads = ArchiveReads(source, max_reads)
     results = []
     for league in LEAGUES:
+        if leagues is not None and league not in leagues:
+            continue
         if blocked := source_block(league, season):
             results.append({"league": league, "status": blocked})
             continue
@@ -152,6 +155,8 @@ def run(day, source, *, max_matches=MAX_MATCHES, max_reads=MAX_READS, output=Non
         try:
             fixtures = read_day(reads, league, season, day, with_receipt=True)
             result["fixtures"] = len(fixtures)
+            if fixture_filter is not None:
+                fixtures = [row for row in fixtures if fixture_filter(row)]
             pairs = {(team_key(row["home_team"]), team_key(row["away_team"])) for row in fixtures}
             if len(pairs) != len(fixtures):
                 result["status"] = "AMBIGUOUS_FIXTURES"
@@ -167,6 +172,8 @@ def run(day, source, *, max_matches=MAX_MATCHES, max_reads=MAX_READS, output=Non
                 reads, source_for(league, season), with_observation=True, with_receipt=True, before=day,
             ))
             for fixture in sorted(fixtures, key=lambda item: item["id"])[:remaining]:
+                if fixture_filter is not None and not fixture_filter(fixture):
+                    continue
                 try:
                     records.append(_compute_entry(archive, fixture, day, history, technical_session))
                 except PermissionError:

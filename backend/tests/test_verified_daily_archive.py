@@ -99,7 +99,9 @@ def test_verified_result_requires_exact_approval_and_replays_in_memory(sql):
     assert first["archive_sha256"] == second["archive_sha256"]
     assert first["archive_key"] == second["archive_key"]
     assert first["archive_rows"] == 1
-    assert len(store.list_objects("verified-match-results-v1/")) == 1
+    assert first["manifest_key"] == second["manifest_key"]
+    assert first["manifest_sha256"] == second["manifest_sha256"]
+    assert len(store.list_objects("verified-match-results-v1/")) == 2
 
 
 def test_status_and_score_conflicts_fail_closed(sql):

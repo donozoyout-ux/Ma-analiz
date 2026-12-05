@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 import hashlib
+import re
 from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -58,8 +59,11 @@ def run_bundesliga_ingest_pipeline(
     session: Session | None = None,
     store: ObjectStore | None = None,
     provider: OpenLigaDBProvider | None = None,
+    stage_observations: bool = False,
+    clock=None,
 ) -> dict[str, Any]:
     cfg = settings or get_settings()
+    clock = clock or (lambda: datetime.now(timezone.utc))
     check_pipeline_safety_gates(cfg)
 
     # Determine dry run mode: must be explicitly disabled and config must allow
@@ -75,10 +79,12 @@ def run_bundesliga_ingest_pipeline(
         if matchday is not None and (not isinstance(matchday, int) or isinstance(matchday, bool) or not 1 <= matchday <= 34):
             raise PipelineSafetyError("INVALID_MATCHDAY: Bundesliga matchday must be 1..34")
         # Automatic day scope is restricted to current or past dates, never to arbitrary future guesses.
-        if matchday is None and (target_day > datetime.now(ISTANBUL).date() or target_day.year not in (2026, 2027)):
+        if matchday is None and (target_day > clock().astimezone(ISTANBUL).date() or target_day.year not in (2026, 2027)):
             raise PipelineSafetyError("INVALID_DAY_SCOPE: automatic daily ingest must be in the pilot season and not future-dated")
-        if store is None:
+        if store is None and not stage_observations:
             raise PipelineSafetyError("ARCHIVE_STORE_REQUIRED: SQL-only Bundesliga ingest is forbidden")
+        if stage_observations and (matchday is not None or store is not None):
+            raise PipelineSafetyError("OBSERVATION_STAGE_REQUIRES_DAILY_SQL_SCOPE")
 
     if is_dry_run:
         from app.jobs.bundesliga_dryrun import run_bundesliga_dryrun
@@ -132,7 +138,11 @@ def run_bundesliga_ingest_pipeline(
             fetched = p.get_matches(target_day)
         else:
             fetched = p.get_matchdata_by_group("bl1", season_year, matchday)
-        unique_matches, _ = deduplicate_scope(fetched)
+        unique_matches, duplicates = deduplicate_scope(fetched)
+        if stage_observations:
+            from app.jobs.verified_daily_archive import MAX_MATCHES
+            if duplicates or len(unique_matches) > MAX_MATCHES:
+                raise PipelineSafetyError("AMBIGUOUS_OR_OVERSIZED_SOURCE_FIXTURES")
 
         if isinstance(quota, DurableQuotaTracker):
             quota.reserve_matches(len(unique_matches))
@@ -140,7 +150,7 @@ def run_bundesliga_ingest_pipeline(
             quota.check_matches_quota(len(unique_matches))
             quota.record_matches(len(unique_matches))
 
-        now = datetime.now(timezone.utc)
+        now = clock()
         archive_rows: list[dict[str, Any]] = []
 
         for m in unique_matches:
@@ -153,6 +163,21 @@ def run_bundesliga_ingest_pipeline(
             is_new = match_row is None
 
             start_dt = m["start_time"] if isinstance(m["start_time"], datetime) else datetime.fromisoformat(str(m["start_time"]))
+            status = m["status"]
+            result_state = "FINAL"
+            if stage_observations:
+                observed = m.get("source_observed_at")
+                if (m.get("provider") != "openligadb" or m.get("league_id") != "de.bl1"
+                        or m.get("season") != f"{season_year}-{season_year+1}" or not p_id.isascii() or not p_id.isdecimal()
+                        or start_dt.utcoffset() is None or start_dt.astimezone(ISTANBUL).date() != target_day
+                        or not isinstance(observed, datetime) or observed.utcoffset() is None or observed > now
+                        or not re.fullmatch(r"[a-f0-9]{64}", str(m.get("source_sha256", "")))):
+                    raise PipelineSafetyError("UNVERIFIED_SOURCE_OBSERVATION")
+                if status not in {"SCHEDULED", "LIVE", "FINISHED"} or status != "SCHEDULED" and observed <= start_dt:
+                    raise PipelineSafetyError("SOURCE_STATUS_TIME_CONFLICT")
+                if status == "LIVE" and m.get("live_verified") is not True:
+                    status = "IN_PROGRESS_UNCONFIRMED"
+                result_state = "SOURCE_REPORTED"
             if start_dt.tzinfo is None:
                 start_dt = start_dt.replace(tzinfo=timezone.utc)
 
@@ -170,7 +195,7 @@ def run_bundesliga_ingest_pipeline(
                     home_team=m["home_team"],
                     away_team=m["away_team"],
                     start_time=start_dt,
-                    status=m["status"],
+                    status=status,
                     round=m.get("round"),
                     country="Germany",
                     sport="football",
@@ -195,17 +220,28 @@ def run_bundesliga_ingest_pipeline(
                 # A stale provider reply must never reopen a previously FINISHED
                 # match. Fail the daily transaction instead of archiving a
                 # contradictory SCHEDULED revision.
-                if match_row.status == "FINISHED" and m["status"] != "FINISHED":
+                if match_row.status == "FINISHED" and status != "FINISHED":
                     raise PipelineSafetyError("FINAL_STATUS_REGRESSION: manual review required")
+                if stage_observations and match_row.source_observed_at and observed < match_row.source_observed_at:
+                    continue
+                if stage_observations and match_row.status in {"LIVE", "IN_PROGRESS_UNCONFIRMED"} and status == "SCHEDULED":
+                    raise PipelineSafetyError("LIVE_STATUS_REGRESSION")
+                if stage_observations and match_row.status == "FINISHED" and (
+                        match_row.start_time, match_row.home_team, match_row.away_team) != (
+                            start_dt, m["home_team"], m["away_team"]):
+                    raise PipelineSafetyError("FINISHED_IDENTITY_CONFLICT")
                 # Update existing match: preserve UUID!
                 match_id = match_row.id
-                match_row.status = m["status"]
+                match_row.status = status
                 match_row.start_time = start_dt
                 match_row.home_team = m["home_team"]
                 match_row.away_team = m["away_team"]
                 match_row.round = m.get("round")
                 match_row.expires_at = expires_at
                 report["updated_matches"] += 1
+            if stage_observations:
+                match_row.source_sha256 = m["source_sha256"]
+                match_row.source_observed_at = observed
 
             # Check if match is finished and has verified score
             if m["status"] == "FINISHED" and m.get("score") is not None:
@@ -221,8 +257,8 @@ def run_bundesliga_ingest_pipeline(
                         provider_result_id=f"openligadb-{p_id}",
                         home_score=score[0],
                         away_score=score[1],
-                        status="FINAL",
-                        finished_at=start_dt + timedelta(minutes=105),
+                        status=result_state,
+                        finished_at=None if stage_observations else start_dt + timedelta(minutes=105),
                         result_source=f"{ATTRIBUTION}; {LICENCE_URL}",
                         verified_at=None,  # Single-source final observation is not independently verified.
                     )
@@ -237,11 +273,13 @@ def run_bundesliga_ingest_pipeline(
                     if res_row.verified_at is None:
                         res_row.home_score = score[0]
                         res_row.away_score = score[1]
-                        res_row.status = "FINAL"
+                        res_row.status = result_state
                 # No RESULT_VERIFIED event: this source is only one observation.
                 # Verification is performed by the separate corroboration workflow.
 
             # Row for Parquet archival
+            if stage_observations:
+                continue
             archive_rows.append({
                 "match_id": str(match_id),
                 "provider": "openligadb",

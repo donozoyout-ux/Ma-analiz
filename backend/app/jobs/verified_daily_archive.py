@@ -15,8 +15,9 @@ from typing import Any
 from sqlalchemy import select
 
 from app.models import ActiveMatch, ActiveStatistic, MatchResult
+from app.jobs.es_en_season_r2 import archive_verified, canonical
 from app.storage.archive import archive_partition
-from app.storage.r2 import InMemoryObjectStore, parquet_rows
+from app.storage.r2 import InMemoryObjectStore, parquet_bytes, parquet_rows
 
 
 LEAGUE = "de.bl1"
@@ -138,7 +139,7 @@ def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES, verifi
                 or not result.result_source or not str(result.provider_result_id or "")):
             rejected.append({"match_id": str(match.id), "reason": "RESULT_PROVENANCE_MISSING"})
             continue
-        proof = (verification_receipts or {}).get(str(match.id))
+        proof = (verification_receipts or {}).get(str(match.id), result.verification_receipt)
         if not _confirmed_receipt(match, result, proof, kickoff, verified):
             rejected.append({"match_id": str(match.id), "reason": "INDEPENDENT_SOURCE_PROOF_MISSING"})
             continue
@@ -151,7 +152,7 @@ def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES, verifi
         for stat in stats:
             if (stat.name in technical or stat.period != "ftstat"
                     or not stat.verified_at or not stat.observed_at
-                    or not stat.source_url or not stat.permission_reference
+                    or not stat.source_url.startswith("https://") or not stat.permission_reference
                     or stat.licence not in {"ODbL-1.0", "CC0-1.0"}
                     or stat.unit != "count"
                     or stat.home_value is None or stat.away_value is None
@@ -163,7 +164,7 @@ def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES, verifi
             try:
                 observed = _iso(stat.observed_at, sqlite_fixture=sqlite_fixture)
                 stat_verified = _iso(stat.verified_at, sqlite_fixture=sqlite_fixture)
-                if datetime.fromisoformat(stat_verified) < datetime.fromisoformat(verified):
+                if (not kickoff < observed <= stat_verified or stat_verified < verified):
                     bad_stats = True
                     break
             except ValueError:
@@ -173,7 +174,7 @@ def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES, verifi
                 "home": int(stat.home_value), "away": int(stat.away_value),
                 "provider": stat.provider, "observed_at": observed,
                 "verified_at": stat_verified, "source_url": stat.source_url,
-                "licence": stat.licence, "permission_reference": stat.permission_reference,
+                "licence": stat.licence, "permission_reference": stat.permission_reference, "status": "VERIFIED",
             }
         if bad_stats:
             rejected.append({"match_id": str(match.id), "reason": "TECHNICAL_CONFLICT_OR_PROVENANCE"})
@@ -216,18 +217,32 @@ def rehearse_verified_archive(session, day: date, *,
     if type(store) is not InMemoryObjectStore:
         raise PermissionError("IN_MEMORY_ARCHIVE_ONLY")
     checksum = report["plan_sha256"]
+    part = f"sha{checksum[:32]}"
+    key = f"verified-match-results-v1/season={SEASON}/league={LEAGUE}/date={day.isoformat()}/part={part}.parquet"
+    manifest_key = key.rsplit("/", 1)[0] + "/manifest.json"
+    expected = parquet_bytes(report["rows"])
+    manifest = canonical({"schema": "verified-match-results-manifest-v1", "day": day.isoformat(),
+                          "league": LEAGUE, "season": SEASON, "plan_sha256": checksum,
+                          "parquet_key": key, "sha256": sha256(expected).hexdigest(),
+                          "row_count": len(report["rows"]), "size": len(expected)})
+    if store.head_object(manifest_key) is not None:
+        archive_verified(store, manifest_key, manifest, "application/json")
     receipt = archive_partition(
         store, dataset="verified-match-results-v1", season=SEASON,
         league=LEAGUE, day=day, rows=report["rows"],
-        part=f"sha{checksum[:32]}", retries=1,
+        part=part, retries=1,
     )
     payload = store.get_object(receipt.key)
     decoded = parquet_rows(payload)
     if decoded != report["rows"]:
         raise IOError("ARCHIVE_RESTORE_MISMATCH")
+    if receipt.key != key or receipt.checksum != sha256(expected).hexdigest():
+        raise IOError("ARCHIVE_MANIFEST_PARQUET_MISMATCH")
+    checked_manifest = archive_verified(store, manifest_key, manifest, "application/json")
     return {
         **{k: v for k, v in report.items() if k != "rows"},
         "archive_status": "VERIFIED_IN_MEMORY", "archive_key": receipt.key,
         "archive_sha256": receipt.checksum, "archive_rows": receipt.row_count,
+        "manifest_key": manifest_key, "manifest_sha256": checked_manifest["sha256"],
         "r2_put": "NOT_RUN", "sql_writes": 0,
     }
