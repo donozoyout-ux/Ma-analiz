@@ -25,9 +25,13 @@ TECHNICAL_NAMES = {"Corner Kicks", "Yellow Cards", "Red Cards"}
 BUCKET = "sdfgdsgdg"
 
 
-def _iso(value: datetime) -> str:
+def _iso(value: datetime, *, sqlite_fixture: bool = False) -> str:
     if value.tzinfo is None:
-        raise ValueError("UNVERIFIED_TIMESTAMP_TIMEZONE")
+        # SQLite drops timezone offsets when roundtripping aware UTC test values;
+        # production PostgreSQL must always provide timezone-aware timestamps.
+        if not sqlite_fixture:
+            raise ValueError("UNVERIFIED_TIMESTAMP_TIMEZONE")
+        value = value.replace(tzinfo=timezone.utc)
     return value.astimezone(timezone.utc).isoformat()
 
 
@@ -51,6 +55,7 @@ def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES) -> dic
         return {"status": "MATCH_LIMIT_EXCEEDED", "day": day.isoformat(),
                 "rows": [], "rejected": [], "plan_sha256": None, "sql_writes": 0, "r2_put": "NOT_RUN"}
     rows, rejected = [], []
+    sqlite_fixture = session.get_bind().dialect.name == "sqlite"
     for match in matches:
         result = session.scalar(select(MatchResult).where(MatchResult.match_id == match.id))
         if (match.status != "FINISHED" or result is None or result.status != "FINAL"
@@ -64,8 +69,8 @@ def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES) -> dic
             rejected.append({"match_id": str(match.id), "reason": "INVALID_SCORE"})
             continue
         try:
-            kickoff = _iso(match.start_time)
-            verified = _iso(result.verified_at)
+            kickoff = _iso(match.start_time, sqlite_fixture=sqlite_fixture)
+            verified = _iso(result.verified_at, sqlite_fixture=sqlite_fixture)
             if datetime.fromisoformat(verified) <= datetime.fromisoformat(kickoff):
                 raise ValueError("VERIFICATION_BEFORE_KICKOFF")
         except ValueError:
@@ -94,8 +99,8 @@ def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES) -> dic
                 bad_stats = True
                 break
             try:
-                observed = _iso(stat.observed_at)
-                stat_verified = _iso(stat.verified_at)
+                observed = _iso(stat.observed_at, sqlite_fixture=sqlite_fixture)
+                stat_verified = _iso(stat.verified_at, sqlite_fixture=sqlite_fixture)
                 if datetime.fromisoformat(stat_verified) < datetime.fromisoformat(verified):
                     bad_stats = True
                     break
