@@ -3,9 +3,13 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 import argparse
+import base64
+import hashlib
+import hmac
 import json
 import os
 import re
+import time
 
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
@@ -217,6 +221,91 @@ def writer_with_temporary_credentials(planned, read_store, *, endpoint, parent_a
         store.client.close()
         raise PermissionError("PILOT_TEMP_SCOPE_PROBE_FAILED") from None
     return ExactObjectWriter(store, item["key"], item["sha256"], expires, verified_scope=_VERIFIED_SCOPE,
+                             remaining_reads=MAX_READS - planned["r2_reads"] - 3)
+
+
+
+def _b64url(raw):
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+def local_exact_object_session(planned, read_store, *,
+                               endpoint, parent_access_key_id,
+                               parent_secret_access_key,
+                               approved_key, approved_sha256,
+                               clock=None, ttl_seconds=900,
+                               s3_factory=None):
+    """Cloudflare-documented local JWT signing; *never* broad API permissions.
+
+    Cloudflare's API does not yet support action arrays. Local signing permits
+    exact-object action gates. Parent token is supplied in-memory by operator.
+    No live S3 PUT occurs in this function.
+    """
+    clock = clock or _clock
+    day, item = _object(planned)
+    _require_approval(item, approved_key, approved_sha256)
+    now = clock()
+    match = re.fullmatch(
+        r"https://([a-f0-9]{32})(?:\\.(?:eu|fedramp|us))?\\.r2\\.cloudflarestorage\\.com/?",
+        endpoint)
+    outside_key = item.get("scope_probe_key")
+    if (not match or not outside_key or outside_key.startswith(_prefix(day))
+            or read_store.bucket != BUCKET
+            or not all(isinstance(v, str) and v.strip() for v in
+                       (parent_access_key_id, parent_secret_access_key))
+            or type(ttl_seconds) is not int or not 1 <= ttl_seconds <= MAX_SESSION_SECONDS
+            or day != now.astimezone(ISTANBUL).date()
+            or now >= evidence.stamp(item["kickoff"])):
+        raise PermissionError("PILOT_TEMP_CREDENTIALS_UNVERIFIED")
+    try:
+        if read_store.head_object(outside_key) is None:
+            raise PermissionError("PILOT_SCOPE_PROBE_REFERENCE_UNVERIFIED")
+    except READBACK_ERRORS:
+        raise PermissionError("PILOT_SCOPE_PROBE_REFERENCE_UNVERIFIED") from None
+    ttl = min(ttl_seconds, int((evidence.stamp(item["kickoff"]) - clock()).total_seconds()))
+    if ttl < 1:
+        raise PermissionError("PILOT_TEMP_CREDENTIALS_EXPIRED")
+    issued_at = int(time.time())
+    payload = {
+        "bucket": BUCKET,
+        "actions": list(ACTIONS),
+        "paths": {"prefixPaths": [], "objectPaths": [item["key"]]},
+        "iss": parent_access_key_id,
+        "sub": match[1],
+        "aud": endpoint.removeprefix("https://").rstrip("/"),
+        "iat": issued_at,
+        "exp": issued_at + ttl,
+    }
+    header = {"alg": "HS256", "typ": "JWT"}
+    enc = lambda value: _b64url(json.dumps(
+        value, separators=(",", ":"), sort_keys=True).encode("utf-8"))
+    signing_input = enc(header) + "." + enc(payload)
+    signature = hmac.new(parent_secret_access_key.encode("utf-8"),
+                         signing_input.encode("ascii"), hashlib.sha256).digest()
+    jwt = signing_input + "." + _b64url(signature)
+    temporary_secret = hashlib.sha256(jwt.encode("ascii")).hexdigest()
+    session_token = base64.b64encode(("jwt/" + jwt).encode("ascii")).decode("ascii")
+    cfg = SimpleNamespace(
+        r2_configured=True, r2_bucket=BUCKET, r2_endpoint=endpoint,
+        r2_region="auto", r2_access_key_id=parent_access_key_id,
+        r2_secret_access_key=temporary_secret)
+    builder = s3_factory or R2ObjectStore
+    store = builder(settings=cfg, session_token=session_token,
+                    client_config=Config(connect_timeout=2, read_timeout=3,
+                                         retries={"total_max_attempts": 1}))
+    expires = now + timedelta(seconds=ttl)
+    try:
+        if clock() >= expires or not _denied(lambda: store.head_object(outside_key)) or not _denied(
+                lambda: store.list_objects_bounded(_prefix(day), 1)):
+            raise PermissionError("PILOT_TEMP_SCOPE_PROBE_FAILED")
+    except READBACK_ERRORS:
+        store.client.close()
+        raise PermissionError("PILOT_TEMP_SCOPE_PROBE_FAILED") from None
+    except PermissionError:
+        store.client.close()
+        raise
+    return ExactObjectWriter(store, item["key"], item["sha256"], expires,
+                             verified_scope=_VERIFIED_SCOPE,
                              remaining_reads=MAX_READS - planned["r2_reads"] - 3)
 
 
