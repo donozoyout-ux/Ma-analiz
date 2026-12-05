@@ -78,3 +78,18 @@ any production credential or write gate.
 Operational SQL rows stay intact until end-to-end R2 readback, provenance,
 reader coverage, restore drill and documented retention policy have
 all passed. Do not enable either delete gate during this phase.
+
+
+## V4.5 günlük durum denetçisi (salt okunur)
+
+`app.jobs.v45_daily_readiness` mevcut PostgreSQL verisini İstanbul takvim günü ile sınırlar. Üretime bağlanan bağımsız salt-okunur veritabanı bağlantısı **yalnız operatörün güvenli ortamında** verilmelidir. Normal `DATABASE_URL` veya genel production servis konfigürasyonunu otomatik kullanmaz:
+
+```bash
+# URL'yi komut satırına, PR'a veya loglara yazmayın. Güvenli yerel
+# süreç tarafından V45_READ_DATABASE_URL ortam değişkeni tanımlanmalıdır.
+python -m app.jobs.v45_daily_readiness --day 2026-12-05 --provider-match-id 83259
+```
+
+Güvenli URL eksikse `READ_ONLY_DATABASE_URL_REQUIRED` ile durur. Bağlantıda `storage_session(..., readonly=True)` kullanır. `SCHEDULED` maçları FINAL yapmaz, PostgreSQL `verified_at` alanını ikinci bağımsız kaynak kanıtı saymaz, istatistik üretmez. Rapor alanları: `sql_writes=0`, `r2_put=NOT_RUN`, `cron=NOT_ENABLED`, `delete=NOT_RUN`.
+
+Gerçek Render Postgres'e 5 Aralık 2026 tarihinde salt-okunur sorgu uygulandı: `active_matches=18`, `match_results=12`, `active_statistics=0`, `archive_jobs=35`; OpenLigaDB `83259` için SQL `SCHEDULED`, skor NULL, sonuç kaydı yok. Bu rapor bir anlık gözlemdir; zaman ilerlediğinde canlı kaynaklar ayrı doğrulanmalıdır. Yazma ve otomatik toplama yetkisi verilmedi.
