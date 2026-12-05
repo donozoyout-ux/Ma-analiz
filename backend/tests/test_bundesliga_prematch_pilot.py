@@ -1,6 +1,9 @@
 """Isolated provider policy, exact grant, and append-only receipt contract."""
 from datetime import timedelta
 from io import BytesIO
+import base64
+import hashlib
+import hmac
 import json
 
 from botocore.exceptions import ClientError, EndpointConnectionError
@@ -308,3 +311,62 @@ def test_settlement_locks_to_exact_prematch_key_and_sha(prepared, clock, monkeyp
 
     monkeypatch.setattr(pilot, "run_dry", dry_run)
     assert pilot.plan_settlement(report, source, clock=lambda: clock[0])["mode"] == "SETTLEMENT_DRY_RUN"
+
+
+def test_local_signed_session_exact_object_actions_no_broad_scope(prepared, clock, monkeypatch):
+    report, _, source = prepared
+    item, = report["objects"]
+    s3 = ScopedS3(clock)
+    captured = {}
+
+    def fake_client(service, **kwargs):
+        captured.update(kwargs)
+        assert service == "s3"
+        return s3
+
+    monkeypatch.setattr("app.storage.r2.boto3.client", fake_client)
+    writer = pilot.local_exact_object_session(
+        report, source, endpoint="https://" + "a" * 32 + ".r2.cloudflarestorage.com",
+        parent_access_key_id="fixture-parent",
+        parent_secret_access_key="local-test-parent-secret",
+        approved_key=item["key"], approved_sha256=item["sha256"],
+        clock=lambda: clock[0], ttl_seconds=120)
+    assert writer.key == item["key"]
+    assert captured["aws_access_key_id"] == "fixture-parent"
+    token = base64.b64decode(captured["aws_session_token"]).decode("ascii")
+    assert token.startswith("jwt/")
+    jwt = token.removeprefix("jwt/")
+    head, encoded, signed = jwt.split(".")
+    def unpack(part):
+        return json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
+    claims = unpack(encoded)
+    assert claims["bucket"] == evidence.BUCKET
+    assert claims["actions"] == ["GetObject", "HeadObject", "PutObject"]
+    assert "scope" not in claims
+    assert claims["paths"] == {"prefixPaths": [], "objectPaths": [item["key"]]}
+    assert claims["exp"] - claims["iat"] == 120
+    assert claims["iss"] == "fixture-parent"
+    signature = hmac.new(b"local-test-parent-secret", (head+"."+encoded).encode(), hashlib.sha256).digest()
+    assert base64.urlsafe_b64decode(signed + "=" * (-len(signed) % 4)) == signature
+    assert captured["aws_secret_access_key"] == hashlib.sha256(jwt.encode()).hexdigest()
+    assert "PUT" not in s3.calls
+    assert apply(prepared, writer, clock)["counts"] == {"CREATED": 1}
+
+
+def test_local_signing_does_not_accept_broad_scope_or_missing_approval(prepared, clock, monkeypatch):
+    report, _, source = prepared
+    item, = report["objects"]
+    called = []
+    monkeypatch.setattr("app.storage.r2.boto3.client", lambda *a, **k: called.append(k))
+    with pytest.raises(PermissionError, match="PILOT_NOT_AUTHORIZED"):
+        pilot.local_exact_object_session(
+            report, source, endpoint="https://" + "a" * 32 + ".r2.cloudflarestorage.com",
+            parent_access_key_id="fixture-parent", parent_secret_access_key="test-secret",
+            approved_key=item["key"], approved_sha256="0" * 64, clock=lambda: clock[0])
+    with pytest.raises(PermissionError, match="PILOT_TEMP_CREDENTIALS_UNVERIFIED"):
+        pilot.local_exact_object_session(
+            report, source, endpoint="https://" + "a" * 32 + ".r2.cloudflarestorage.com",
+            parent_access_key_id="fixture-parent", parent_secret_access_key="test-secret",
+            approved_key=item["key"], approved_sha256=item["sha256"],
+            ttl_seconds=3600, clock=lambda: clock[0])
+    assert called == []
