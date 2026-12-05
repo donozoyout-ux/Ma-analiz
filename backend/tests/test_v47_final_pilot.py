@@ -4,6 +4,7 @@ from datetime import timedelta
 from hashlib import sha256
 import json
 from types import SimpleNamespace
+from uuid import uuid4
 
 from botocore.exceptions import ClientError
 import pytest
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.jobs import v47_final_pilot as pilot
 from app.jobs.european_league_r2 import build_day, publish_day, source_for
+from app.jobs.es_en_season_r2 import parse_season
 from app.models import ActiveMatch, MatchResult
 from app.storage.r2 import InMemoryObjectStore, parquet_rows
 from test_v46_daily_results import engine
@@ -36,32 +38,37 @@ def source(monkeypatch):
     return store
 
 
-def peer(store, score, *, swapped=False):
+def peer(store, score, *, swapped=False, finished=True, kickoff=pilot.KICKOFF, bad_hash=False):
     pin = source_for(pilot.LEAGUE, pilot.SEASON)
     home, away = pilot.TEAMS[::-1] if swapped else pilot.TEAMS
-    row = {"id": str(pilot.MATCH_ID), "source_match_id": "independent-83259", "league": pin.league,
-           "season": pin.season, "date": str(pilot.DAY), "home_team": home, "away_team": away,
-           "home_team_id": "home-source-id", "away_team_id": "away-source-id", "source_url": pin.url,
-           "regulation": score, "verification": "SOURCE_REPORTED", "status": "FINISHED"}
-    publish_day(store, *build_day(pin, "b" * 64, pilot.DAY, [row]))
+    raw = {"date": str(pilot.DAY), "round": "Matchday 12", "team1": home, "team2": away,
+           "score": {"ft": score}, "matchIsFinished": finished}
+    if kickoff is not None:
+        raw["utcDate"] = kickoff.isoformat()
+    store.pinned_fixture_bytes = json.dumps({"matches": [raw]}).encode("utf-8")
+    rows = parse_season(pin, store.pinned_fixture_bytes)
+    checksum = "b" * 64 if bad_hash else sha256(store.pinned_fixture_bytes).hexdigest()
+    publish_day(store, *build_day(pin, checksum, pilot.DAY, rows))
     for item in store.list_objects("season-bulk/"):
         store._last_modified[item.key] = AFTER - timedelta(minutes=1)
 
 
-def run(engine, source, output, *, when=AFTER, status="FINISHED", score=(1, 0)):
+def run(engine, source, output, *, when=AFTER, status="FINISHED", score=(1, 0), explicit=None):
     fixture = {"provider": "openligadb", "provider_match_id": pilot.PROVIDER_ID, "league_id": pilot.LEAGUE,
                "season": pilot.SEASON, "match_date": pilot.DAY, "start_time": pilot.KICKOFF, "status": status,
                "home_team": pilot.TEAMS[0], "away_team": pilot.TEAMS[1], "home_source_id": 91, "away_source_id": 134,
-               "licence": "ODbL-1.0", "score": score, "source_observed_at": when, "source_sha256": "a" * 64}
+               "licence": "ODbL-1.0", "score": score, "source_observed_at": when, "source_sha256": "a" * 64,
+               "source_explicit_finished": (status == "FINISHED") if explicit is None else explicit}
     return pilot.run(engine, source, output=output, provider=SimpleNamespace(get_match=lambda _: fixture),
-        settings=Settings(_env_file=None, bundesliga_ingest_enabled=True), clock=lambda: when)
+        settings=Settings(_env_file=None, bundesliga_ingest_enabled=True), clock=lambda: when,
+        fetch_independent=lambda _: source.pinned_fixture_bytes)
 
 
 def test_scheduled_no_final_even_with_foreign_score_and_uuid_survives(engine, source):
     peer(source, [1, 0])
     output = InMemoryObjectStore()
     first = run(engine, source, output, when=BEFORE, status="SCHEDULED", score=None)
-    assert first["status"] == "FINAL_NOT_INDEPENDENTLY_VERIFIED" and first["objects"] == []
+    assert first["status"] == "FINAL_PENDING" and first["objects"] == []
     assert first["prematch_snapshot"]["status"] == "VERIFIED"
     with Session(engine) as session:
         match, = session.scalars(select(ActiveMatch)).all()
@@ -70,7 +77,11 @@ def test_scheduled_no_final_even_with_foreign_score_and_uuid_survives(engine, so
     assert final["match_id"] == first["match_id"] and final["final_status"] == "RESULT_VERIFIED"
     with Session(engine) as session:
         result, = session.scalars(select(MatchResult)).all()
-        assert result.verified_at is not None and result.verification_receipt["sources"][1]["source_sha256"] == "b" * 64
+        proof = result.verification_receipt
+        assert result.verified_at is not None
+        assert proof["sources"][1]["source_sha256"] == sha256(source.pinned_fixture_bytes).hexdigest()
+        assert proof["independent_explicit_final"]["finished"] is True
+        assert proof["primary_explicit_finished"] is True
 
 
 @pytest.mark.parametrize(("kind", "expected"), [
@@ -100,6 +111,9 @@ def test_two_exact_objects_receive_deterministic_receipts_and_conflicts_stop(eng
     assert plan["status"] == "AWAITING_EXACT_WRITE_APPROVAL" and plan["planned_writes"] == 2
     assert plan["production_r2_put"] == "NOT_RUN"
     parquet, manifest = plan["objects"]
+    assert manifest["requires_verified_readback_of"] == parquet["key"]
+    assert all(obj["conditional_put"] == {"If-None-Match": "*", "metadata": {"sha256": obj["sha256"]}}
+               and obj["readback_required"] and obj["separate_exact_approval_required"] for obj in plan["objects"])
     original = source.get_object(pilot.SNAPSHOT_KEY)
     assert json.loads(output.get_object(manifest["key"]))["parquet_key"] == parquet["key"]
     row, = parquet_rows(output.get_object(parquet["key"]))
@@ -140,6 +154,8 @@ def test_scope_probe_uses_read_actions_for_one_exact_object(engine, source):
               "access_id": "fixture", "secret": "fixture-secret", "clock": lambda: AFTER, "client_factory": client}
     with pytest.raises(PermissionError):
         pilot.readonly_scope_probe(report, item["key"], "0" * 64, **kwargs)
+    with pytest.raises(PermissionError):
+        pilot.readonly_scope_probe({**report, "match_id": str(uuid4())}, item["key"], item["sha256"], **kwargs)
     assert requests == []
     result = pilot.readonly_scope_probe(report, item["key"], item["sha256"], **kwargs)
     assert result["status"] == "PASS" and requests[0][1]["Key"] == pilot.SNAPSHOT_KEY
@@ -174,3 +190,45 @@ def test_saved_scope_waits_for_final_without_prompting(tmp_path, monkeypatch):
     monkeypatch.setattr(pilot, "getpass", lambda _: pytest.fail("Unexpected credential request"))
     with pytest.raises(PermissionError):
         pilot._saved_scope_probe(tmp_path, "parquet", None, None)
+
+
+@pytest.mark.parametrize(("options", "reason"), [
+    ({"finished": False}, "INDEPENDENT_EXPLICIT_FINAL_OR_KICKOFF_MISSING"),
+    ({"kickoff": None}, "INDEPENDENT_EXPLICIT_FINAL_OR_KICKOFF_MISSING"),
+    ({"kickoff": pilot.KICKOFF + timedelta(minutes=15)}, "INDEPENDENT_EXPLICIT_FINAL_OR_KICKOFF_MISSING"),
+    ({"bad_hash": True}, "INDEPENDENT_SOURCE_SHA256_MISMATCH"),
+])
+def test_archive_score_is_not_a_substitute_for_explicit_source_final(engine, source, options, reason):
+    peer(source, [1, 0], **options)
+    output = InMemoryObjectStore()
+    report = run(engine, source, output)
+    assert report["status"] == "FINAL_NOT_INDEPENDENTLY_VERIFIED"
+    assert report["independent_final_reason"] == reason and not output.list_objects()
+    with Session(engine) as session:
+        result, = session.scalars(select(MatchResult)).all()
+        assert result.status == "SOURCE_REPORTED" and result.verified_at is None
+
+
+def test_passed_kickoff_and_live_observation_remain_pending(engine, source):
+    peer(source, [1, 0])
+    output = InMemoryObjectStore()
+    report = run(engine, source, output, status="LIVE", score=None)
+    assert report["status"] == "FINAL_PENDING" and not output.list_objects()
+    with Session(engine) as session:
+        assert session.scalar(select(MatchResult)) is None
+
+
+@pytest.mark.parametrize("occupied", [True, False])
+def test_database_uuid_conflict_leaves_original_row_unmodified(engine, source, occupied):
+    initial = pilot.MATCH_ID if occupied else uuid4()
+    native = "99999" if occupied else pilot.PROVIDER_ID
+    with Session(engine) as session:
+        session.add(ActiveMatch(id=initial, provider="openligadb", provider_match_id=native, league_id=pilot.LEAGUE,
+                                season=pilot.SEASON, home_team=pilot.TEAMS[0], away_team=pilot.TEAMS[1],
+                                start_time=pilot.KICKOFF, status="SCHEDULED", expires_at=AFTER))
+        session.commit()
+    report = run(engine, source, InMemoryObjectStore())
+    assert report["status"] == "STABLE_UUID_CONFLICT" and "ingest" not in report
+    with Session(engine) as session:
+        stored, = session.scalars(select(ActiveMatch)).all()
+        assert (stored.id, stored.provider_match_id, stored.status) == (initial, native, "SCHEDULED")

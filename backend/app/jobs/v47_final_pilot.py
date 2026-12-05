@@ -16,15 +16,17 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import boto3
+import httpx
 from botocore.config import Config
 from botocore.exceptions import ClientError
-from sqlalchemy import create_engine, select
+from sqlalchemy import and_, create_engine, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.r2_daily_bulletin import read_day
 from app.core.config import Settings
 from app.jobs.bundesliga_pipeline import check_pipeline_safety_gates, run_bundesliga_ingest_pipeline
 from app.jobs.daily_analysis_worker import ArchiveReads
+from app.jobs.final_source_evidence import fetch_pinned, verify_independent_final
 from app.jobs.v46_daily_results import (
     STATS_FIELDS, TECHNICAL_FIELDS, daily_lock, isolated_url, now_utc, ordered_pair, reconcile,
 )
@@ -80,7 +82,7 @@ def snapshot_receipt(reads, now):
             "status": "VERIFIED"}
 
 
-def run(engine, source, *, settings, provider, output, clock=now_utc):
+def run(engine, source, *, settings, provider, output, clock=now_utc, fetch_independent=fetch_pinned):
     """Keep source reads, isolated SQL, and memory output on separate paths."""
     isolated_url(engine.url)
     check_pipeline_safety_gates(settings)
@@ -94,6 +96,12 @@ def run(engine, source, *, settings, provider, output, clock=now_utc):
     with daily_lock(engine, DAY) as held, Session(engine) as session:
         if not held:
             return {**report, "status": "ALREADY_RUNNING"}
+        identity = and_(ActiveMatch.provider == "openligadb", ActiveMatch.provider_match_id == PROVIDER_ID)
+        bindings = session.scalars(select(ActiveMatch).where(or_(ActiveMatch.id == MATCH_ID, identity))
+                                  .with_for_update()).all()
+        if any((match.id, match.provider, match.provider_match_id, match.league_id, match.season)
+               != (MATCH_ID, "openligadb", PROVIDER_ID, LEAGUE, SEASON) for match in bindings):
+            return {**report, "stable_uuid": "FAIL", "status": "STABLE_UUID_CONFLICT"}
         try:
             report["prematch_snapshot"] = snapshot_receipt(reads, clock())
         except (ClientError, OSError, TypeError, ValueError, KeyError):
@@ -107,7 +115,10 @@ def run(engine, source, *, settings, provider, output, clock=now_utc):
             return {**report, "status": report["ingest"]["status"]}
         match, result = session.execute(select(ActiveMatch, MatchResult)
             .outerjoin(MatchResult, MatchResult.match_id == ActiveMatch.id)
-            .where(ActiveMatch.provider == "openligadb", ActiveMatch.provider_match_id == PROVIDER_ID)).one()
+            .where(identity)).one()
+        if match.id != MATCH_ID:
+            return {**report, "stable_uuid": "FAIL", "status": "STABLE_UUID_CONFLICT"}
+        report["stable_uuid"] = "PASS"
         report["match_id"] = str(match.id)
         now = clock()
         try:
@@ -127,15 +138,40 @@ def run(engine, source, *, settings, provider, output, clock=now_utc):
                 "licence": peer["archive_receipt"]["licence"], "source_sha256": peer["archive_receipt"]["raw_sha256"]}
         current_score = report["primary_observation"]["score"]
         if (now <= KICKOFF or report["primary_observation"]["status"] != "FINISHED"
-                or match.status != "FINISHED" or result is None
+                or report["primary_observation"]["source_explicit_finished"] is not True):
+            return {**report, "status": "FINAL_PENDING"}
+        if (match.status != "FINISHED" or result is None or len(peers) != 1
                 or not isinstance(current_score, (tuple, list)) or len(current_score) != 2
                 or score(*current_score) is None):
             return {**report, "status": "FINAL_NOT_INDEPENDENTLY_VERIFIED"}
         if list(current_score) != [result.home_score, result.away_score]:
             return {**report, "status": "FINAL_SCORE_CONFLICT"}
+        peer_score = peers[0].get("regulation")
+        if not isinstance(peer_score, list) or len(peer_score) != 2 or score(*peer_score) is None:
+            return {**report, "independent_final_reason": "INDEPENDENT_ARCHIVE_SCORE_MISSING",
+                    "status": "FINAL_NOT_INDEPENDENTLY_VERIFIED"}
+        if peer_score != list(current_score):
+            return {**report, "status": "FINAL_SCORE_CONFLICT"}
+        try:
+            declaration = verify_independent_final(peers[0], kickoff=KICKOFF, checked_at=clock(),
+                                                   primary_score=current_score, fetch=fetch_independent)
+        except (httpx.HTTPError, OSError, TypeError, ValueError, KeyError, AttributeError) as exc:
+            known = {"INDEPENDENT_SOURCE_OR_TIME_UNVERIFIED", "INDEPENDENT_SOURCE_SHA256_MISMATCH",
+                     "INDEPENDENT_MATCH_IDENTITY_UNVERIFIED", "INDEPENDENT_EXPLICIT_FINAL_OR_KICKOFF_MISSING",
+                     "INDEPENDENT_FINAL_SCORE_MISSING", "INDEPENDENT_ARCHIVE_SCORE_MISMATCH", "FINAL_SCORE_CONFLICT"}
+            reason = str(exc) if isinstance(exc, ValueError) and str(exc) in known else "PINNED_SOURCE_UNAVAILABLE"
+            report["independent_final_reason"] = reason
+            return {**report, "status": reason if reason == "FINAL_SCORE_CONFLICT" else "FINAL_NOT_INDEPENDENTLY_VERIFIED"}
+        existing_proof = result.verification_receipt
+        if existing_proof is not None and existing_proof.get("independent_explicit_final") != declaration:
+            return {**report, "status": "STORED_FINAL_EVIDENCE_CONFLICT"}
         outcome = reconcile(session, [(match, result)], peers, DAY, clock())[0]["status"]
         if outcome != "FINAL_VERIFIED":
             return {**report, "status": outcome}
+        if existing_proof is None:
+            result.verification_receipt = {**result.verification_receipt, "independent_explicit_final": declaration,
+                                           "primary_explicit_finished": True}
+        report["independent_final"] = declaration
         session.commit()
         if report["prematch_snapshot"]["status"] != "VERIFIED":
             return {**report, "status": "PREMATCH_SNAPSHOT_UNVERIFIED"}
@@ -161,8 +197,11 @@ def run(engine, source, *, settings, provider, output, clock=now_utc):
                 status, _ = checked_object(reads, key, checksum, len(body))
             except (ClientError, OSError, TypeError, ValueError, KeyError):
                 status = "UNVERIFIED_OR_CONFLICT"
-            objects.append({"kind": kind, "key": key, "sha256": checksum, "size": len(body), "existing": status})
+            objects.append({"kind": kind, "key": key, "sha256": checksum, "size": len(body), "existing": status,
+                            "conditional_put": {"If-None-Match": "*", "metadata": {"sha256": checksum}},
+                            "readback_required": True, "separate_exact_approval_required": True})
         conflict = any(item["existing"] == "UNVERIFIED_OR_CONFLICT" for item in objects)
+        objects[1]["requires_verified_readback_of"] = objects[0]["key"]
         return {**report, "objects": objects, "archive": archive, "final_status": "RESULT_VERIFIED",
                 "planned_writes": sum(item["existing"] == "ABSENT" for item in objects) if not conflict else 0,
                 "status": "DESTINATION_CONFLICT" if conflict else "AWAITING_EXACT_WRITE_APPROVAL"}
@@ -175,7 +214,8 @@ def _fetch_fixture(provider, report):
             != (PROVIDER_ID, LEAGUE, SEASON, DAY, *TEAMS, 91, 134, LICENCE) or row["start_time"] != KICKOFF):
         raise ValueError("PILOT_FIXTURE_IDENTITY_CHANGED")
     report["primary_observation"] = {key: row[key] for key in (
-        "status", "score", "home_source_id", "away_source_id", "source_observed_at", "source_sha256", "licence")}
+        "status", "score", "home_source_id", "away_source_id", "source_observed_at", "source_sha256",
+        "source_explicit_finished", "licence")}
     return [row]
 
 
@@ -184,9 +224,10 @@ def readonly_scope_probe(report, key, checksum, *, read_store, endpoint, access_
     """Mint a fresh exact-object read session. Return probe results, never credentials."""
     items = [item for item in report.get("objects", []) if (item["key"], item["sha256"]) == (key, checksum)]
     host = re.fullmatch(r"https://([a-f0-9]{32})(?:\.(?:eu|fedramp|us))?\.r2\.cloudflarestorage\.com", endpoint)
-    match_path = re.escape(RESULT_PREFIX) + r"(?:part=match-[a-f0-9-]{36}-sha[a-f0-9]{64}\.parquet|manifest-match-[a-f0-9-]{36}\.json)"
+    match_path = re.escape(RESULT_PREFIX) + rf"(?:part=match-{MATCH_ID}-sha[a-f0-9]{{64}}\.parquet|manifest-match-{MATCH_ID}\.json)"
     if (report.get("status") != "AWAITING_EXACT_WRITE_APPROVAL" or report.get("bucket") != BUCKET
             or report.get("final_status") != "RESULT_VERIFIED" or len(items) != 1 or not host
+            or report.get("match_id") != str(MATCH_ID)
             or not re.fullmatch(match_path, key) or not re.fullmatch(r"[a-f0-9]{64}", checksum)
             or not access_id or not secret or read_store.bucket != BUCKET
             or items[0].get("existing") not in {"ABSENT", "EXISTS_VERIFIED"}):
@@ -274,7 +315,8 @@ def main(argv=None):
         if engine is not None:
             engine.dispose()
     print(json.dumps(report, default=str))
-    return 0 if report["status"] in {"FINAL_NOT_INDEPENDENTLY_VERIFIED", "AWAITING_EXACT_WRITE_APPROVAL", "PASS"} else 2
+    return 0 if report["status"] in {"FINAL_PENDING", "FINAL_NOT_INDEPENDENTLY_VERIFIED",
+                                     "AWAITING_EXACT_WRITE_APPROVAL", "PASS"} else 2
 
 
 def _filename(kind):
