@@ -11,6 +11,7 @@ from hashlib import sha256
 import json
 import re
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import select
 
@@ -100,16 +101,21 @@ def _confirmed_receipt(match, result, receipt, kickoff: str, verified: str) -> b
             and max(observed) == datetime.fromisoformat(verified))
 
 
-def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES, verification_receipts=None) -> dict[str, Any]:
+def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES, verification_receipts=None,
+                         match_id: UUID | None = None) -> dict[str, Any]:
     """Read SQL only. Never promote one-provider FINAL to independently verified."""
-    if type(day) is not date or type(limit) is not int or not 1 <= limit <= MAX_MATCHES:
+    if (type(day) is not date or type(limit) is not int or not 1 <= limit <= MAX_MATCHES
+            or match_id is not None and not isinstance(match_id, UUID)):
         raise ValueError("INVALID_DAILY_ARCHIVE_SCOPE")
     start, end = _day_bounds(day)
-    matches = session.scalars(select(ActiveMatch).where(
+    query = select(ActiveMatch).where(
         ActiveMatch.league_id == LEAGUE,
         ActiveMatch.season == SEASON,
         ActiveMatch.start_time >= start, ActiveMatch.start_time < end,
-    ).order_by(ActiveMatch.start_time, ActiveMatch.id).limit(limit + 1)).all()
+    )
+    if match_id is not None:
+        query = query.where(ActiveMatch.id == match_id)
+    matches = session.scalars(query.order_by(ActiveMatch.start_time, ActiveMatch.id).limit(limit + 1)).all()
     if len(matches) > limit:
         return {"status": "MATCH_LIMIT_EXCEEDED", "day": day.isoformat(),
                 "rows": [], "rejected": [], "plan_sha256": None, "sql_writes": 0, "r2_put": "NOT_RUN"}
@@ -206,9 +212,9 @@ def plan_verified_finals(session, day: date, *, limit: int = MAX_MATCHES, verifi
 def rehearse_verified_archive(session, day: date, *,
                              approval_sha256: str | None = None,
                              store: InMemoryObjectStore | None = None,
-                             verification_receipts=None) -> dict[str, Any]:
+                             verification_receipts=None, match_id: UUID | None = None) -> dict[str, Any]:
     """Exercise immutable Parquet + readback in memory; never touch production R2."""
-    report = plan_verified_finals(session, day, verification_receipts=verification_receipts)
+    report = plan_verified_finals(session, day, verification_receipts=verification_receipts, match_id=match_id)
     if report["status"] != "READY" or not approval_sha256 or report["plan_sha256"] != approval_sha256:
         return {**{k: v for k, v in report.items() if k != "rows"},
                 "archive_status": "NOT_RUN", "reason": "PLAN_NOT_APPROVED_OR_INCOMPLETE"}
@@ -217,9 +223,10 @@ def rehearse_verified_archive(session, day: date, *,
     if type(store) is not InMemoryObjectStore:
         raise PermissionError("IN_MEMORY_ARCHIVE_ONLY")
     checksum = report["plan_sha256"]
-    part = f"sha{checksum[:32]}"
+    part = f"match-{match_id}-sha{checksum}" if match_id is not None else f"sha{checksum[:32]}"
     key = f"verified-match-results-v1/season={SEASON}/league={LEAGUE}/date={day.isoformat()}/part={part}.parquet"
-    manifest_key = key.rsplit("/", 1)[0] + "/manifest.json"
+    manifest_name = f"manifest-match-{match_id}.json" if match_id is not None else "manifest.json"
+    manifest_key = key.rsplit("/", 1)[0] + "/" + manifest_name
     expected = parquet_bytes(report["rows"])
     manifest = canonical({"schema": "verified-match-results-manifest-v1", "day": day.isoformat(),
                           "league": LEAGUE, "season": SEASON, "plan_sha256": checksum,

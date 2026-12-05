@@ -61,10 +61,13 @@ def run_bundesliga_ingest_pipeline(
     provider: OpenLigaDBProvider | None = None,
     stage_observations: bool = False,
     clock=None,
+    initial_match_ids: dict[str, UUID] | None = None,
 ) -> dict[str, Any]:
     cfg = settings or get_settings()
     clock = clock or (lambda: datetime.now(timezone.utc))
     check_pipeline_safety_gates(cfg)
+    if initial_match_ids and not stage_observations:
+        raise PipelineSafetyError("INITIAL_IDENTITIES_REQUIRE_OBSERVATION_STAGE")
 
     # Determine dry run mode: must be explicitly disabled and config must allow
     is_dry_run = dry_run if dry_run is not None else getattr(cfg, "bundesliga_ingest_dry_run", True)
@@ -184,7 +187,7 @@ def run_bundesliga_ingest_pipeline(
             expires_at = start_dt + timedelta(hours=48)
 
             if is_new:
-                match_id = uuid4()
+                match_id = (initial_match_ids or {}).get(p_id) or uuid4()
                 match_row = ActiveMatch(
                     id=match_id,
                     provider="openligadb",
