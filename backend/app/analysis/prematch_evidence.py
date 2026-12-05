@@ -180,7 +180,8 @@ def verified_json(store, key, *, expected_sha=None):
     if (not upper_bound or not 0 < len(body) == info.size <= MAX_BYTES
             or checksum != (info.metadata or {}).get("sha256") or (expected_sha and checksum != expected_sha)):
         raise ValueError("PREMATCH_READBACK_INVALID")
-    return json.loads(body), {"key": key, "sha256": checksum, "archived_at": upper_bound.isoformat()}
+    return json.loads(body), {"key": key, "sha256": checksum, "archived_at": upper_bound.isoformat(),
+                              "last_modified": info.last_modified.isoformat()}
 
 
 def valid_history_receipt(game, receipt, pins):

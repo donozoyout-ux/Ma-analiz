@@ -1,55 +1,43 @@
-# Bundesliga maç önü R2 kayıt pilotu — ayrı onay kapısı
+# Bundesliga maç önü R2 kayıt pilotu
 
-## Hedef ve gerçek durum
+## 5 Aralık 2026 salt okunur planı
 
-Mevcut PR #131, 5 Aralık 2026 için 25 gerçek fikstürden **6 doğrulanmış başlama saatli Bundesliga maçı** buldu ve **6 bellekte doğrulanan snapshot** üretti. Bunlar **kalıcı olarak R2'ye yüklenmiş değil**. Kalibre edilmiş gerçek tahmin **0**. Bu çalışma, mevcut kanıt kodunu kullanarak **tek bir İstanbul günü / Bundesliga / en fazla 3 maç** için append-only pilot mekanizmasını hazırlar.
+Durum **PLAN_ONLY**. 12.33 TSİ ölçümü R2 arşivinde **21 okuma** yaptı. Bir maç planlandı, beş uygun fikstür tek maç sınırı nedeniyle dışarıda kaldı.
 
-**Durum:** KOD / İZOLE TEST; ÜRETİM R2 PUT **NOT_RUN**. API, cron, Render veya varsayılan worker üzerinden etkinleştirilmez. Bu dal release'e merge edilmeden önce #131 ile beraber test edilir.
+| Alan | Değer |
+|---|---|
+| Maç | FC Augsburg – 1. FC Köln |
+| Sabit maç kimliği | 64b84876-898a-57a8-babe-b5aa93f66387 |
+| Lig / sezon | de.bl1 / 2026-2027 |
+| Doğrulanmış başlama | 5 Aralık 2026 17.30 TSİ |
+| Kaynak gözlemi | 5 Aralık 2026 12.33.28 TSİ |
+| Kaynak / lisans | OpenLigaDB / ODbL 1.0 |
+| Model / kalibrasyon | venue-poisson-v3.1 / MODEL_NOT_CALIBRATED |
+| Kullanılabilir geçmiş | 633 lig maçı, 10 iç saha ve 10 deplasman model girdisi |
+| Hedef bucket | sdfgdsgdg |
+| Input SHA-256 | dd5459142f62f24e3c847cee367ac34a69bae64b5125af9f6102e6496f6663e2 |
+| Snapshot SHA-256 | 149955fe44f6a415f6cedc10234a6824281eb40ab6a7eb6964233a10bb33b6af |
 
-## İki aşama
+Tam nesne anahtarı
 
-1. `plan(day, read_store, max_matches=1..3)`: üretim R2 kaynağını *salt okunur* kullanabilir; dışarıya her kayıt için `key`, `sha256`, `exact_object_approval`, match ID ve doğrulanmış kickoff döndürür. Üretim yazımı **sıfır**; hazırlanan JSON nesneleri `InMemoryObjectStore` içindedir. Plan verisi incelenir ve kaynak lisansı/atıf, maçın henüz başlamaması ve nesne kimlikleri kontrol edilir.
-2. `apply_exact_plan(..., approvals=..., scoped_credentials_verified=True)`: **sadece operatörün ayrı açacağı minimum yetkili R2 yazıcısı** ve insan tarafından bağımsız kontrol edilmiş nesne başına onay haritası varsa çağrılabilir. Başta bütün nesneler ve yetkiler doğrulanır; koşullu PUT `IfNoneMatch=*`, metadata SHA-256 ve gerçek R2 geri okuması kullanılır. Mevcut nesnede aynı içerik idempotent yeniden kullanılır; farklı içerik reddedilir. Başlama anına ulaşıldığında kayıt reddedilir.
+    prematch-evidence/v1/season=2026-2027/league=de.bl1/date=2026-12-05/match=fe90d38178d108a60457e450aaf958bf486073cf550d4fbbb67741263e8bd822/model=venue-poisson-v3.1/source=dd5459142f62f24e3c847cee367ac34a69bae64b5125af9f6102e6496f6663e2.json
 
-**Bu fonksiyon hiçbir API endpoint'ine, GitHub workflow'unun otomatik tetiklenmesine veya Render servis başlangıcına bağlanmamıştır.** Bu PR gerçek R2 yazıcısının bağlı olduğunu veya dar yetkili credential bulunduğunu iddia etmez.
+Plan ve snapshot yerel dosyalara aktarılıp tekrar geri okundu. OpenLigaDB’nin ayrı maç sorgusu saat, takım sırası ve sağlayıcı içerik hash’inin değişmediğini doğruladı. [OpenLigaDB fikstür kaynağı](https://api.openligadb.de/getmatchdata/bl1/2026) · [OpenLigaDB lisansı](https://www.openligadb.de/lizenz)
 
-## Operasyonel kontrol listesi
+## Geçici erişim ve yazım sözleşmesi
 
-- Kaynak: yalnız `de.bl1`; OpenLigaDB'nin onaylı Bundesliga kaynağı ve ODbL atıf/yeniden kullanım koşulları. `tr.1` veya Belçika'ya yazım yok.
-- Tarih: yerel İstanbul günü, **yalnız o gün ve maç başlamadan önce**. 5 Aralık maçları için kickoff geçtiyse yeni gün seçilir, geçmişe dönük snapshot yapılmaz.
-- Nicelik: ilk gerçek deneme **1 maç**, en fazla 3; 300 R2 okuma bütçesi; **0 Groq çağrısı**; SQL yazımı 0.
-- Credential: yayın servisinin geniş R2 anahtarı **kullanılmamalı**. Cloudflare R2 **Temporary Credentials API** (https://developers.cloudflare.com/r2/api/s3/temporary-credentials/) ile kısa ömürlü S3 access/secret/**sessionToken** üretilebilir. İstek `bucket`, `parentAccessKeyId`, `permission: object-read-write`, kısa `ttlSeconds` ve **tam gün prefix** `prematch-evidence/v1/season=2026-2027/league=de.bl1/date=YYYY-MM-DD/` içermelidir. Mümkünse `objects` ile yalnız onaylanan tam anahtarlara sınırla. Cloudflare, path kısıtını desteklediğini belgeliyor; bu hesabın gerçek geçici yetkisi **henüz üretilmedi/doğrulanmadı**. Erişim canlıda doğrulanmadan **NO-GO**.
-- Onay: tam key + SHA-256'ları içeren plan kullanıcı tarafından görülüp ayrı ayrı açıkça kabul edilmeli. Plan digest'i anahtar yerine geçmez; `scoped_credentials_verified=True` bayrağı yalnız tamamlanmış dış yetki kontrolünün beyanıdır.
-- Readback: geri okunan SHA-256 ve kaynak gözlem zamanı; gerçek R2 `LastModified` değeri kickoff'tan önce; aynı key'de çelişki varsa dur.
-- Kısmi hata: önceki append-only nesneler **silinmez**. Hata raporlanır ve sadece doğrulanmış nesneler korunur.
-- Sonraki gün: bağımsız FINAL skor doğrulaması, R2 sonuç kanıtı ve settlement; ancak bundan sonra tarihsel holdout veri setine eklenebilir. Eski skorların bugün bulunması geçmişe dönük maç önü kanıtı değildir.
-
-## Değişmeyen güvenlik sınırları
-
-`AUTO_RETENTION_DELETE_ENABLED=false` ve `OPERATIONAL_DELETE_ENABLED=false`.
-
-Otomatik cron yok. Tahmin yayın ledger'ına yazma yok. PostgreSQL INSERT/UPDATE/DELETE yok. Migration yok. Oran veya model olasılığı uydurma yok. Eşikleri düşürme yok. Eklenecek gerçek pilot veri de tek başına 80 holdout / sonuç sınıfı 12 kalibrasyon şartını geçirmez.
+- Pilot bugün için bir maçla sınırlı. Salt okunur planın bütçesi 296 R2 işlemi, kalan dört işlem kapsam ve geri okuma kontrollerine ayrılır. Uygulama oturumu kendi kalan okuma bütçesini izler. Daha geniş bir pilot ayrı onay gerektirir.
+- Geçici erişim isteği hedef bucket ve yalnız tam nesne anahtarını gönderir. Eylem listesi GetObject, HeadObject ve PutObject ile sınırlıdır. Süre en fazla 900 saniye ve maç başlangıcını aşamaz. Önce salt okunur kaynakla kapsam dışındaki referans nesnenin varlığı doğrulanır. Yeni oturumdan o nesneye HEAD ve pilot klasöründe LIST isteklerinin reddedilmesi gerekir. Nasıl kısıtlandığı doğrulanamayan oturum kullanılamaz. Eylem listesi hesap tarafından reddedilirse geniş izin grubuna geçiş yapılmaz. Cloudflare API referansı eylem listesini belgeliyor. S3 rehberinde farklı bir destek notu bulunduğu için gerçek hesap doğrulaması zorunludur. [Cloudflare Temporary Credentials API](https://developers.cloudflare.com/api/resources/r2/subresources/temporary_credentials/methods/create/) · [Cloudflare S3 rehberi](https://developers.cloudflare.com/r2/api/s3/temporary-credentials/)
+- Gerçek yazım için kullanıcı tam anahtar ve snapshot SHA-256 değerini ayrıca onaylar. Uygulama ayrı OpenLigaDB GET isteğiyle kimliği, kaynak revizyonunu, maç durumunu ve başlama zamanını yeniden doğrular. Dosyadan geri yüklenen snapshot’ın SHA-256 değeri onayla birebir eşleşmelidir. Planın saat, kaynak revizyonu veya içeriği değişirse yeni onay gerekir.
+- Koşullu PUT, mevcut nesnenin üzerine yazılmasını önler. Aynı anahtar ve baytlar doğrulanırsa işlem idempotent olarak raporlanır. Farklı içerik reddedilir. S3 LastModified değeri ve saniye hassasiyetindeki güvenli üst sınır başlama saatinden önce olmalıdır. PUT kabulü sonrası geri okuma kaybolursa sonuç kısmi olarak, PUT yanıtı kaybolursa belirsiz olarak kaydedilir. Silme veya üzerine yazma çağrısı yapılmaz.
+- Sonraki gün plan_settlement, aynı anahtarı ve SHA-256 değerini salt okunur yükler. Açılış saati ve kaynak kimliği eşleştikten sonra OpenLigaDB FINAL skoru bağımsız R2 skoruyla karşılaştırılır. Sonuç kanıtı ayrı append-only kayıt olarak bellekte denenir.
 
 ## Çalıştırma
 
-Bu PR yalnız Python modülü ve **yalıtılmış pytest sözleşmesi** sağlar. Varsayılan `daily_prediction_worker --dry-run --prematch` çalıştırması yine yalnız InMemory hedefle devam eder. Üretim credential'ı veya gerçek PUT bağlantısı içeren GitHub workflow hazırlanmadı; kullanıcı tarafından plan+kimlik+dar yetki onayı tamamlanmadan yeni otomatik yol açılmamalı.
+Backend dizininden, mevcut DAILY_ANALYSIS_READ_R2_* salt okunur ortam değişkenleriyle:
 
-Test:
-`cd backend && python -m pytest -q tests/test_bundesliga_prematch_pilot.py tests/test_prematch_evidence.py`
+    python -m app.jobs.bundesliga_prematch_pilot --day 2026-12-05 --output-dir <yeni-yerel-klasör>
 
-**Yayın:** Üretim R2 nesnesi 0. Pilot kodu ve testleri GO olması, gerçek R2 yazımı için otomatik GO anlamına gelmez.
+Komut plan.json ile onaya bağlanan snapshot.json baytlarını kaydeder. load_plan aynı baytları SHA-256 kontrolüyle belleğe yükler. Bu giriş noktasında kimlik bilgisi üretme veya uygulama komutu bulunmaz.
 
-
-## Cloudflare geçici kimlik bilgisi uygulaması — 5 Aralık 2026
-
-Kaynak: https://developers.cloudflare.com/r2/api/s3/temporary-credentials/ (16 Ekim 2026 güncellemesi) ve https://developers.cloudflare.com/api/resources/r2/subresources/temporary_credentials/methods/create/ . Cloudflare S3 geçici erişimi için **AWS session token** gerekir. Kalıcı genel R2 token'ı aynı amaçla kullanma.
-
-**Kullanıcı/Cloudflare yöneticisinin güvenli işlem adımları** (gerçek pilot için henüz uygulanmadı):
-
-1. Cloudflare panosunda amaçla sınırlı ebeveyn R2 token'ını ilgili bucket düzeyinde hazırla. Token'ı ChatGPT'ye veya PR yorumuna kopyalama.
-2. **Maç başlamadan önce** gerçek, zaman damgalı günlük `PLAN_ONLY` raporundaki exact key + SHA-256'ları bağımsız kontrol et. Yeni gün için yeni plan oluştur; 5 Aralık maçının saati geçtiyse geriye dönük kayıt yapma.
-3. Cloudflare Temporary Credentials API ile `ttlSeconds` örneğin 900, `permission=object-read-write`, `prefixes` olarak yalnız o günkü `prematch-evidence/v1/season=2026-2027/league=de.bl1/date=.../` ve mümkünse `objects` olarak yalnız izin verilen tam anahtarları belirt. Dönen access/secret/**sessionToken** değerlerini yalnız güvenli yürütme ortamında sakla.
-4. `writer_with_temporary_credentials` tam günlük prefix ve `sessionToken` bekler; `apply_exact_plan` yine her key için `exact_object_approval` ister. Bunlar **kod içi sınırlardır, gerçek Cloudflare token kapsamının bağımsız doğrulamasının yerine geçmez.** Yetki/bucket/son kullanma zamanını dış yönetim katmanında ayrıca doğrula.
-5. İlk gerçek pilotta **tek maç** seç; onaylanan nesne dışında PUT yapma. Sonra gerçek R2 metadata, SHA-256 geri okuma, `LastModified < kickoff`, aynı anahtarda tekrar idempotency ve sonradan bağımsız FINAL skor mutabakatı için rapor oluştur.
-
-Mevcut kod, token üretme, Cloudflare izin denetimi ve canlı operatör çağrısı içermez. Bunlar yapılıp ayrı onay alınmadan **üretim PUT yoktur**. Testlerde kullanılan `fake-session` sadece in-memory boto3 istemcisinin argümanını kontrol eden test değeridir ve gerçek yetki sayılmaz.
+**Üretim R2 PUT · NO-GO.** Ayrılmış Cloudflare geçici yazma kimlik bilgisi bu çalışmada mevcut değildi. Gerçek hesapta dar izin doğrulaması, ayrı kullanıcı onayı ve canlı LastModified geri okuması tamamlanmadı. PUT, SQL yazımı, migration, silme, cron ve tahmin yayını NOT_RUN. İzole testler yazım ve readback sözleşmesini doğrular.

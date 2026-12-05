@@ -1,158 +1,272 @@
-"""Guardrail tests for the manual Bundesliga single-day append-only pilot."""
+"""Isolated provider policy, exact grant, and append-only receipt contract."""
 from datetime import timedelta
-from types import SimpleNamespace
+from io import BytesIO
+import json
 
+from botocore.exceptions import ClientError, EndpointConnectionError
+import httpx
 import pytest
 
 from app.analysis import prematch_evidence as evidence
 from app.jobs import bundesliga_prematch_pilot as pilot
-from app.storage.r2 import InMemoryObjectStore, R2ObjectStore
+from app.storage.r2 import InMemoryObjectStore
 from test_prematch_evidence import NOW, KICKOFF, capture, clock, timed
 
 
-class FakeScopedR2(R2ObjectStore):
-    """No network, but exercises the exact same R2-only approval path."""
-    def __init__(self):
-        self.bucket = evidence.BUCKET
+def access_denied(action):
+    return ClientError({"ResponseMetadata": {"HTTPStatusCode": 403}, "Error": {"Code": "AccessDenied"}}, action)
+
+
+class ScopedS3:
+    def __init__(self, clock):
+        self.clock = clock
         self.memory = InMemoryObjectStore()
-        self._pilot_session_scoped = True
-        self._pilot_scope_prefix = evidence.scope_prefix(
-            evidence.EVIDENCE, pilot.LEAGUE, "2026-2027", NOW.date().isoformat())
+        self.calls = []
+        self.allow_outside = False
+        self.allow_list = False
+        self.fail_get = False
+        self.fail_put = False
+        self.after_put = None
+        self.closed = False
 
-    def put_object_if_absent(self, *args, **kwargs):
-        return self.memory.put_object_if_absent(*args, **kwargs)
+    def close(self):
+        self.closed = True
 
-    def head_object(self, key):
-        return self.memory.head_object(key)
+    def head_object(self, **_):
+        self.calls.append("HEAD")
+        if self.allow_outside:
+            return {"ContentLength": 2, "Metadata": {}, "LastModified": self.clock[0]}
+        raise access_denied("HeadObject")
 
-    def get_object_with_info(self, key, limit):
-        data = self.memory.get_object_bounded(key, limit)
-        return data, self.memory.head_object(key)
+    def list_objects_v2(self, **_):
+        self.calls.append("LIST")
+        if self.allow_list:
+            return {"Contents": []}
+        raise access_denied("ListObjectsV2")
+
+    def put_object(self, *, Bucket, Key, Body, ContentType, Metadata, IfNoneMatch):
+        assert Bucket == evidence.BUCKET and IfNoneMatch == "*"
+        self.calls.append("PUT")
+        if self.fail_put:
+            raise EndpointConnectionError(endpoint_url="https://example.invalid")
+        try:
+            self.memory.put_object_if_absent(Key, Body, content_type=ContentType, metadata=Metadata)
+        except FileExistsError:
+            raise ClientError({"ResponseMetadata": {"HTTPStatusCode": 412}}, "PutObject") from None
+        if self.after_put:
+            self.after_put(Key)
+        return {}
+
+    def get_object(self, *, Bucket, Key):
+        assert Bucket == evidence.BUCKET
+        self.calls.append("GET")
+        if self.fail_get:
+            raise EndpointConnectionError(endpoint_url="https://example.invalid")
+        info = self.memory.head_object(Key)
+        return {"Body": BytesIO(self.memory.get_object(Key)), "ContentLength": info.size,
+                "Metadata": info.metadata, "LastModified": info.last_modified.replace(microsecond=0)}
 
 
-def made_plan(clock, monkeypatch):
+@pytest.fixture
+def prepared(clock, monkeypatch):
     def dry_run(day, source, **options):
-        record = capture(timed(), clock)
-        evidence.save_snapshot(options["output"], record, clock=lambda: clock[0])
-        return {
-            "day": day.isoformat(), "blocked_leagues": [],
-            "skipped": {}, "sources": [], "metrics": {"r2_operations": {"get": 0}},
-        }
+        assert options["league"] == "de.bl1" and options["max_matches"] == 1
+        assert options["max_reads"] == 296 and options["max_groq_calls"] == 0
+        evidence.save_snapshot(options["output"], capture(timed(), clock), clock=lambda: clock[0])
+        return {"blocked_leagues": [], "skipped": {}, "sources": [],
+                "metrics": {"r2_operations": {"get": 1}}}
+
     monkeypatch.setattr(pilot, "run_dry", dry_run)
-    return pilot.plan(NOW.date(), InMemoryObjectStore(),
-                      clock=lambda: clock[0], max_matches=2)
+    read_source = InMemoryObjectStore()
+    read_source.bucket = evidence.BUCKET
+    report, scratch = pilot.plan(NOW.date(), read_source, clock=lambda: clock[0])
+    item, = report["objects"]
+    read_source.put_object(item["scope_probe_key"], b"known", content_type="application/octet-stream")
+    return report, scratch, read_source
 
 
-def test_plan_is_offline_and_uses_one_verified_match(clock, monkeypatch):
-    result, memory = made_plan(clock, monkeypatch)
-    assert result["mode"] == "PLAN_ONLY" and result["persisted"] == 0
-    assert len(result["objects"]) == 1
-    item = result["objects"][0]
-    assert item["league"] == "de.bl1" and item["match_id"] == "openligadb:35"
-    assert item["key"].startswith("prematch-evidence/v1/")
-    record, receipt = evidence.read_snapshot(memory, item["key"], clock[0])
-    assert receipt["sha256"] == item["sha256"]
-    assert item["exact_object_approval"] == evidence.fingerprint(
-        {"key": item["key"], "sha256": item["sha256"]})
+def issue(prepared, clock, monkeypatch, *, s3=None, ttl=120, status=200, capture=None):
+    report, _, source = prepared
+    item, = report["objects"]
+    s3 = s3 or ScopedS3(clock)
+    requests = [] if capture is None else capture
 
-
-def test_rejects_wrong_day_and_out_of_scope_count(clock):
-    with pytest.raises(ValueError, match="PILOT_SCOPE_INVALID"):
-        pilot.plan(NOW.date() - timedelta(days=1), InMemoryObjectStore(),
-                   clock=lambda: clock[0])
-    with pytest.raises(ValueError, match="PILOT_SCOPE_INVALID"):
-        pilot.plan(NOW.date(), InMemoryObjectStore(),
-                   clock=lambda: clock[0], max_matches=4)
-
-
-def test_persistence_needs_explicit_scoped_writer_and_exact_grants(clock, monkeypatch):
-    plan, memory = made_plan(clock, monkeypatch)
-    writer = FakeScopedR2()
-    approvals = {x["key"]: x["exact_object_approval"] for x in plan["objects"]}
-    with pytest.raises(PermissionError, match="PILOT_NOT_AUTHORIZED"):
-        pilot.apply_exact_plan(plan, memory, writer, approvals=approvals,
-                               clock=lambda: clock[0])
-    assert writer.memory.list_objects() == []
-    with pytest.raises(PermissionError, match="PILOT_OBJECT_GRANT_INVALID"):
-        pilot.apply_exact_plan(plan, memory, writer,
-                               approvals={list(approvals)[0]: "f" * 64},
-                               clock=lambda: clock[0],
-                               scoped_credentials_verified=True)
-    assert writer.memory.list_objects() == []
-    first = pilot.apply_exact_plan(plan, memory, writer, approvals=approvals,
-                                   clock=lambda: clock[0],
-                                   scoped_credentials_verified=True)
-    assert first["counts"] == {"CREATED": 1}
-    second = pilot.apply_exact_plan(plan, memory, writer, approvals=approvals,
-                                    clock=lambda: clock[0],
-                                    scoped_credentials_verified=True)
-    assert second["counts"] == {"IDEMPOTENT_REUSED": 1}
-    assert len(writer.memory.list_objects()) == 1
-
-
-def test_never_writes_after_kickoff(clock, monkeypatch):
-    plan, memory = made_plan(clock, monkeypatch)
-    writer = FakeScopedR2()
-    clock[0] = KICKOFF
-    with pytest.raises(PermissionError, match="PILOT_OBJECT_GRANT_INVALID"):
-        pilot.apply_exact_plan(plan, memory, writer,
-                               approvals={x["key"]: x["exact_object_approval"]
-                                          for x in plan["objects"]},
-                               clock=lambda: clock[0],
-                               scoped_credentials_verified=True)
-    assert writer.memory.list_objects() == []
-
-
-def test_never_writes_cross_day_or_with_extra_grants(clock, monkeypatch):
-    plan, memory = made_plan(clock, monkeypatch)
-    writer = FakeScopedR2()
-    grants = {x["key"]: x["exact_object_approval"] for x in plan["objects"]}
-    with pytest.raises(PermissionError, match="PILOT_NOT_AUTHORIZED"):
-        pilot.apply_exact_plan(plan, memory, writer,
-                               approvals={**grants, "another-key": "a" * 64},
-                               clock=lambda: clock[0], scoped_credentials_verified=True)
-    with pytest.raises(PermissionError, match="PILOT_NOT_AUTHORIZED"):
-        pilot.apply_exact_plan({**plan, "day": "2026-12-06"}, memory, writer,
-                               approvals=grants, clock=lambda: clock[0],
-                               scoped_credentials_verified=True)
-    assert writer.memory.list_objects() == []
-
-
-def test_scoped_writer_requires_session_token_and_exact_date(monkeypatch):
-    from types import SimpleNamespace
-    created = []
+    def api(request):
+        requests.append(request)
+        assert request.url.host == "api.cloudflare.com"
+        assert request.url.path == "/client/v4/accounts/" + "a" * 32 + "/r2/temp-access-credentials"
+        payload = json.loads(request.content)
+        assert payload == {"bucket": evidence.BUCKET, "parentAccessKeyId": "fixture-parent",
+                           "ttlSeconds": ttl, "objects": [item["key"]],
+                           "actions": ["GetObject", "HeadObject", "PutObject"]}
+        return httpx.Response(status, json={"success": status == 200, "result": {
+            "accessKeyId": "fixture-access", "secretAccessKey": "fixture-secret", "sessionToken": "fixture-session",
+        }})
 
     def fake_client(service, **kwargs):
-        created.append((service, kwargs))
-        return SimpleNamespace()
+        assert service == "s3" and kwargs["aws_session_token"] == "fixture-session"
+        return s3
 
     monkeypatch.setattr("app.storage.r2.boto3.client", fake_client)
-    url = "https://example.r2.cloudflarestorage.com"
-    prefix = evidence.scope_prefix(evidence.EVIDENCE, pilot.LEAGUE,
-                                   "2026-2027", NOW.date().isoformat())
-    with pytest.raises(PermissionError, match="PILOT_TEMP_CREDENTIALS_UNVERIFIED"):
-        pilot.writer_with_temporary_credentials(
-            day=NOW.date(), endpoint=url, access_key_id="test-access",
-            secret_access_key="test-secret", session_token="", verified_prefix=prefix)
-    with pytest.raises(PermissionError, match="PILOT_TEMP_CREDENTIALS_UNVERIFIED"):
-        pilot.writer_with_temporary_credentials(
-            day=NOW.date(), endpoint=url, access_key_id="test-access",
-            secret_access_key="test-secret", session_token="fake-session", verified_prefix="other/")
-    assert not created
     writer = pilot.writer_with_temporary_credentials(
-        day=NOW.date(), endpoint=url, access_key_id="test-access",
-        secret_access_key="test-secret", session_token="fake-session", verified_prefix=prefix)
-    assert writer._pilot_scope_prefix == prefix
-    assert created[0][1]["aws_session_token"] == "fake-session"
-    assert created[0][1]["aws_access_key_id"] == "test-access"
+        report, source, endpoint="https://" + "a" * 32 + ".r2.cloudflarestorage.com",
+        parent_access_key_id="fixture-parent", api_token="fixture-api", clock=lambda: clock[0],
+        ttl_seconds=ttl, transport=httpx.MockTransport(api))
+    return writer, s3
 
 
-def test_writer_without_validated_session_markers_rejected(clock, monkeypatch):
-    planned, memory = made_plan(clock, monkeypatch)
-    writer = FakeScopedR2()
-    del writer._pilot_session_scoped
-    grants = {x["key"]: x["exact_object_approval"] for x in planned["objects"]}
-    with pytest.raises(PermissionError, match="PILOT_NOT_AUTHORIZED"):
-        pilot.apply_exact_plan(planned, memory, writer, approvals=grants,
-                               clock=lambda: clock[0], scoped_credentials_verified=True)
-    assert writer.memory.list_objects() == []
+def fresh(fixture):
+    return {**fixture, "status": "SCHEDULED", "score": None, "provider_match_id": fixture["source_match_id"],
+            "start_time": fixture["kickoff_time"], "source_payload_sha256": fixture["source_sha256"]}
+
+
+def apply(prepared, writer, clock, **kwargs):
+    report, scratch, _ = prepared
+    item, = report["objects"]
+    return pilot.apply_exact_plan(report, scratch, writer, **{
+        "approved_key": item["key"], "approved_sha256": item["sha256"],
+        "clock": lambda: clock[0], "fixture_reader": fresh, **kwargs,
+    })
+
+
+def test_plan_exact_bytes_and_local_reload(prepared, clock, tmp_path):
+    report, memory, _ = prepared
+    item, = report["objects"]
+    assert report["mode"] == "PLAN_ONLY" and report["persisted"] == 0
+    assert report["sql_writes"] == report["groq_calls"] == 0
+    assert item["league"] == "de.bl1" and item["match_id"] == "openligadb:35"
+    assert item["licence"] == "ODbL-1.0" and item["calibration_status"] == "MODEL_NOT_CALIBRATED"
+    (tmp_path / "plan.json").write_text(json.dumps(report), encoding="utf-8")
+    (tmp_path / "snapshot.json").write_bytes(memory.get_object(item["key"]))
+    _, restored = pilot.load_plan(tmp_path, clock=lambda: clock[0])
+    assert evidence.digest(restored.get_object(item["key"])) == item["sha256"]
+    (tmp_path / "snapshot.json").write_bytes(b"different")
+    with pytest.raises(ValueError, match="APPROVED_BYTES_MISMATCH"):
+        pilot.load_plan(tmp_path, clock=lambda: clock[0])
+
+
+@pytest.mark.parametrize("limit", [0, 2, 3, True])
+def test_first_run_cannot_be_expanded(clock, limit):
+    with pytest.raises(ValueError, match="SCOPE_INVALID"):
+        pilot.plan(NOW.date(), InMemoryObjectStore(), clock=lambda: clock[0], max_matches=limit)
+
+
+def test_successful_put_and_idempotent_exact_retry(prepared, clock, monkeypatch):
+    writer, client = issue(prepared, clock, monkeypatch)
+    assert client.calls == ["HEAD", "LIST"]
+    first = apply(prepared, writer, clock)
+    second = apply(prepared, writer, clock)
+    assert first["counts"] == {"CREATED": 1} and second["counts"] == {"IDEMPOTENT_REUSED": 1}
+    assert evidence.stamp(first["objects"][0]["last_modified"]) == NOW.replace(microsecond=0)
+    assert first["sql_writes"] == first["groq_calls"] == 0
+    assert len(client.memory.list_objects()) == 1
+
+
+@pytest.mark.parametrize("outside, listing", [(True, False), (False, True)])
+def test_scope_probe_never_accepts_broader_session(prepared, clock, monkeypatch, outside, listing):
+    s3 = ScopedS3(clock)
+    s3.allow_outside, s3.allow_list = outside, listing
+    with pytest.raises(PermissionError, match="SCOPE_PROBE_FAILED"):
+        issue(prepared, clock, monkeypatch, s3=s3)
+    assert s3.closed and "PUT" not in s3.calls
+
+
+def test_action_rejection_never_falls_back_to_broad_scope(prepared, clock, monkeypatch):
+    requests = []
+    with pytest.raises(PermissionError, match="ISSUER_ACTION_SCOPE_UNVERIFIED"):
+        issue(prepared, clock, monkeypatch, status=400, capture=requests)
+    assert len(requests) == 1
+
+
+def test_known_outside_probe_must_exist(prepared, clock, monkeypatch):
+    report, _, source = prepared
+    source.delete_object(report["objects"][0]["scope_probe_key"])
+    calls = []
+    with pytest.raises(PermissionError, match="PROBE_REFERENCE_UNVERIFIED"):
+        issue(prepared, clock, monkeypatch, capture=calls)
+    assert not calls
+
+
+def test_wrong_object_and_unapproved_sha_rejected_before_put(prepared, clock, monkeypatch):
+    writer, client = issue(prepared, clock, monkeypatch)
+    with pytest.raises(PermissionError, match="OBJECT_SCOPE_MISMATCH"):
+        writer._put_approved_bytes("wrong/folder/test.json", b"wrong", approved_sha256=writer.sha256, clock=lambda: clock[0])
+    with pytest.raises(PermissionError, match="NOT_AUTHORIZED"):
+        apply(prepared, writer, clock, approved_sha256="f" * 64)
+    with pytest.raises(PermissionError, match="NOT_AUTHORIZED"):
+        apply(prepared, writer, clock, approved_key="wrong/folder/test.json")
+    assert "PUT" not in client.calls
+
+
+@pytest.mark.parametrize(("change", "expected"), [
+    ({"provider_match_id": "99"}, "FRESH_KICKOFF_UNVERIFIED"),
+    ({"source_payload_sha256": "f" * 64}, "FRESH_KICKOFF_UNVERIFIED"),
+    ({"status": "FINISHED"}, "FRESH_KICKOFF_UNVERIFIED"),
+    ({"start_time": KICKOFF + timedelta(minutes=1)}, "FRESH_KICKOFF_UNVERIFIED"),
+])
+def test_rechecks_confirmed_kickoff_and_source_before_put(prepared, clock, monkeypatch, change, expected):
+    writer, client = issue(prepared, clock, monkeypatch)
+    with pytest.raises(PermissionError, match=expected):
+        apply(prepared, writer, clock, fixture_reader=lambda fixture: {**fresh(fixture), **change})
+    assert "PUT" not in client.calls
+
+
+def test_expired_credentials_rejected(prepared, clock, monkeypatch):
+    writer, client = issue(prepared, clock, monkeypatch, ttl=1)
+    clock[0] += timedelta(seconds=1)
+    with pytest.raises(PermissionError, match="TEMP_CREDENTIALS_EXPIRED"):
+        apply(prepared, writer, clock)
+    assert "PUT" not in client.calls
+
+
+def test_kickoff_can_cross_during_fresh_check_and_prevents_put(prepared, clock, monkeypatch):
+    clock[0] = KICKOFF - timedelta(minutes=1)
+    writer, client = issue(prepared, clock, monkeypatch, ttl=60)
+
+    def delayed(fixture):
+        clock[0] = KICKOFF
+        return fresh(fixture)
+
+    with pytest.raises(PermissionError, match="PREMATCH_WINDOW_CLOSED"):
+        apply(prepared, writer, clock, fixture_reader=delayed)
+    assert "PUT" not in client.calls
+
+
+@pytest.mark.parametrize(("failure", "expected"), [
+    ("get", "PARTIAL_READBACK_UNVERIFIED"), ("put", "PUT_OUTCOME_UNKNOWN"), ("late-storage", "PARTIAL_READBACK_UNVERIFIED"),
+])
+def test_write_and_readback_failures_distinguished(prepared, clock, monkeypatch, failure, expected):
+    writer, client = issue(prepared, clock, monkeypatch)
+    client.fail_get = failure == "get"
+    client.fail_put = failure == "put"
+    if failure == "late-storage":
+        client.after_put = lambda key: client.memory._last_modified.__setitem__(key, KICKOFF)
+    assert apply(prepared, writer, clock)["counts"] == {expected: 1}
+    assert len(client.memory.list_objects()) == (failure != "put")
+
+
+def test_same_key_different_bytes_conflict_is_left_untouched(prepared, clock, monkeypatch):
+    report, _, _ = prepared
+    item, = report["objects"]
+    writer, client = issue(prepared, clock, monkeypatch)
+    client.memory.put_object(item["key"], b"different", content_type="application/json",
+                             metadata={"sha256": evidence.digest(b"different")})
+    assert apply(prepared, writer, clock)["counts"] == {"CONTENT_OR_READBACK_UNVERIFIED": 1}
+    assert client.memory.get_object(item["key"]) == b"different"
+
+
+def test_settlement_locks_to_exact_prematch_key_and_sha(prepared, clock, monkeypatch):
+    report, _, source = prepared
+    item, = report["objects"]
+    with pytest.raises(ValueError, match="SETTLEMENT_BEFORE_KICKOFF"):
+        pilot.plan_settlement(report, source, clock=lambda: clock[0])
+    clock[0] = KICKOFF + timedelta(hours=2)
+
+    def dry_run(day, read_store, **options):
+        assert options["settle"] and options["league"] == "de.bl1" and options["max_matches"] == 1
+        assert options["settlement_evidence"] == (item["key"], item["sha256"])
+        assert read_store is source
+        return {"mode": "SETTLEMENT_DRY_RUN"}
+
+    monkeypatch.setattr(pilot, "run_dry", dry_run)
+    assert pilot.plan_settlement(report, source, clock=lambda: clock[0])["mode"] == "SETTLEMENT_DRY_RUN"

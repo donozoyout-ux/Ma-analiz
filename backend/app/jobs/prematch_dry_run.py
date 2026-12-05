@@ -43,18 +43,22 @@ def archived_calibration(reads, league, season, cutoff):
     return evidence.calibration_report(league, completed, cutoff)
 
 
-def settle_day(reads, output, fixtures, day, season, clock, metrics, skipped, cap):
+def settle_day(reads, output, fixtures, day, season, clock, metrics, skipped, cap, evidence_filter=None):
     final = {row["id"]: row for row in fixtures if row["status"] == "FINISHED" and row["score"] is not None}
     receipts = []
     archive_days = {}
     final_leagues = {fixture["league_id"] for fixture in final.values()}
     for league in (league for league in PREMATCH_LEAGUES if league in final_leagues):
         prefix = evidence.scope_prefix(evidence.EVIDENCE, league, season, day.isoformat())
-        for item in reads.list_objects_bounded(prefix, 100):
+        if evidence_filter and not evidence_filter[0].startswith(prefix):
+            continue
+        keys = [evidence_filter] if evidence_filter else [(item.key, None)
+                for item in reads.list_objects_bounded(prefix, 100)]
+        for object_key, expected_sha in keys:
             if len(receipts) == cap:
                 return receipts
             try:
-                captured, receipt = evidence.read_snapshot(reads, item.key, clock())
+                captured, receipt = evidence.read_snapshot(reads, object_key, clock(), expected_sha=expected_sha)
                 target = captured["inputs"]["fixture"]
                 current = final.get(target["id"])
                 if not current or not target["archive_day"]:
@@ -79,7 +83,7 @@ def settle_day(reads, output, fixtures, day, season, clock, metrics, skipped, ca
 
 
 def run(day, source, *, league="all", output=None, max_matches=MAX_MATCHES, max_reads=1000,
-        max_groq_calls=0, settle=False, clock=None, fixture_loader=collect_fixtures):
+        max_groq_calls=0, settle=False, clock=None, fixture_loader=collect_fixtures, settlement_evidence=None):
     from app.jobs.daily_prediction_worker import prediction_key, read_record
 
     clock = clock or (lambda: datetime.now(ISTANBUL))
@@ -104,7 +108,8 @@ def run(day, source, *, league="all", output=None, max_matches=MAX_MATCHES, max_
                    verified_kickoffs=sum(bool(row["kickoff_time"]) for row in fixtures["matches"]))
     skipped, failures, calibrations, samples, completed = Counter(), list(fixtures["failures"]), {}, [], []
     if settle:
-        completed = settle_day(reads, output, fixtures["matches"], day, season, clock, metrics, skipped, max_matches)
+        completed = settle_day(reads, output, fixtures["matches"], day, season, clock, metrics, skipped, max_matches,
+                               evidence_filter=settlement_evidence)
     else:
         cutoff = min(cutoff_at(day), cutoff_at(today))
         groups = defaultdict(list)
