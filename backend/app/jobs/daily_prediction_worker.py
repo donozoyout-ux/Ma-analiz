@@ -34,13 +34,14 @@ SOURCE_NAMES = {**LEAGUE_NAMES, "tr.1": "Süper Lig"}
 
 class EvidenceSelection(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    summary: list[str] = Field(min_length=1, max_length=2)
-    home_advantages: list[str] = Field(max_length=3)
-    away_advantages: list[str] = Field(max_length=3)
-    goals: list[str] = Field(max_length=3)
-    risks: list[str] = Field(max_length=3)
-    evidence: list[str] = Field(max_length=4)
-    warnings: list[str] = Field(max_length=3)
+    summary_id: str
+    ranked_ids: list[str] = Field(max_length=64)
+
+
+def groq_evidence_schema(ids):
+    evidence_id = {"type": "string", "enum": list(ids)}
+    return {"type": "object", "additionalProperties": False, "required": ["summary_id", "ranked_ids"],
+            "properties": {"summary_id": evidence_id, "ranked_ids": {"type": "array", "items": evidence_id}}}
 
 
 def commentary(provider, evidence):
@@ -48,14 +49,20 @@ def commentary(provider, evidence):
     if provider is None:
         return {"status": "AI_UNAVAILABLE", "reason": "NOT_CONFIGURED"}
     lookup = {item["id"]: item for item in evidence}
+    if not lookup:
+        return {"status": "NOT_REQUESTED", "reason": "INSUFFICIENT_DATA"}
     try:
-        raw = provider.daily_commentary({"evidence": evidence}, EvidenceSelection.model_json_schema())
-        chosen = EvidenceSelection.model_validate(raw).model_dump()
-        for group, ids in chosen.items():
-            if len(ids) != len(set(ids)) or any(
-                key not in lookup or (group != "summary" and group != lookup[key]["section"]) for key in ids
-            ):
-                raise ValueError("AI_EVIDENCE_REFERENCE_INVALID")
+        raw = provider.daily_commentary({"evidence": evidence}, groq_evidence_schema(lookup))
+        choice = EvidenceSelection.model_validate(raw)
+        if any(key not in lookup for key in (choice.summary_id, *choice.ranked_ids)):
+            return {"status": "AI_INVALID_OUTPUT", "reason": "AI_EVIDENCE_REFERENCE_INVALID"}
+        limits = {"home_advantages": 3, "away_advantages": 3, "goals": 3, "risks": 3, "evidence": 4, "warnings": 3}
+        chosen = {group: [] for group in limits}
+        chosen["summary"] = [choice.summary_id]
+        for key in dict.fromkeys(choice.ranked_ids):
+            section = lookup[key]["section"]
+            if len(chosen[section]) < limits[section]:
+                chosen[section].append(key)
         return {"status": "AVAILABLE", "model": provider.model, "sections": {
             group: [{"evidence_id": key, "text": lookup[key]["text"]} for key in ids]
             for group, ids in chosen.items()

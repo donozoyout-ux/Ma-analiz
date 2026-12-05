@@ -17,6 +17,14 @@ class GroqError(RuntimeError):
     pass
 
 
+SAFE_API_CODES = frozenset({
+    "authentication_error", "insufficient_quota", "invalid_api_key", "invalid_request_error",
+    "invalid_json_schema", "context_length_exceeded", "json_validate_failed",
+    "model_decommissioned", "model_not_found", "rate_limit_exceeded",
+    "server_error", "unsupported_value",
+})
+
+
 def provider_error(status):
     return {401: "HTTP_401", 403: "HTTP_403", 404: "MODEL_NOT_FOUND", 429: "HTTP_429"}.get(
         status, "HTTP_5XX" if status >= 500 else f"HTTP_{status}" if 400 <= status < 500 else "HTTP_ERROR")
@@ -74,6 +82,7 @@ class GroqProvider:
         self.base_url = base_url.rstrip("/")
         self._client = client or httpx.Client(timeout=timeout_seconds)
         self._owns_client = client is None
+        self.last_request: dict[str, Any] | None = None
 
     def close(self) -> None:
         if self._owns_client:
@@ -89,29 +98,51 @@ class GroqProvider:
             request["max_completion_tokens"] = max_tokens
         if self.model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"} and response_format is not None:
             request["reasoning_effort"] = "low"
+        started = monotonic()
+        receipt = {"model": self.model, "http_status": None, "error_type": None, "usage": None}
+        self.last_request = receipt
         try:
             response = self._client.post(f"{self.base_url}/chat/completions", json=request,
                 headers={"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"})
         except httpx.TimeoutException:
+            receipt["error_type"] = "TIMEOUT"
             raise GroqError("TIMEOUT") from None
         except httpx.HTTPError:
+            receipt["error_type"] = "NETWORK"
             raise GroqError("NETWORK") from None
+        finally:
+            receipt["latency_ms"] = round((monotonic() - started) * 1000)
+        receipt["http_status"] = response.status_code
         if not response.is_success:
             code = provider_error(response.status_code)
-            if response.status_code == 400:
-                try:
-                    if response.json()["error"]["code"] in {"model_not_found", "model_decommissioned"}:
-                        code = "MODEL_NOT_FOUND"
-                except (ValueError, TypeError, KeyError):
-                    pass
+            receipt["error_type"] = code
+            try:
+                error = response.json()["error"]
+                safe_codes = [error.get(field) for field in ("code", "type")]
+                receipt["error_type"] = next((value for value in safe_codes
+                                              if isinstance(value, str) and value in SAFE_API_CODES), code)
+                if response.status_code == 400 and receipt["error_type"] in {"model_not_found", "model_decommissioned"}:
+                    code = "MODEL_NOT_FOUND"
+            except (ValueError, TypeError, KeyError, AttributeError):
+                pass
             raise GroqError(code)
         try:
             envelope = response.json()
-            content = envelope["choices"][0]["message"]["content"]
+            usage = envelope.get("usage")
+            if isinstance(usage, dict):
+                receipt["usage"] = {key: usage[key] for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+                                    if type(usage.get(key)) is int and usage[key] >= 0} or None
+            choice = envelope["choices"][0]
+            if choice.get("finish_reason") == "length":
+                receipt["error_type"] = "COMPLETION_LENGTH"
+                raise GroqError("COMPLETION_LENGTH")
+            content = choice["message"]["content"]
             result = json.loads(content)
-        except (ValueError, KeyError, IndexError, TypeError):
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            receipt["error_type"] = "AI_INVALID_OUTPUT"
             raise RuntimeError("AI_INVALID_OUTPUT: Groq response envelope was invalid") from None
         if not isinstance(result, dict):
+            receipt["error_type"] = "AI_INVALID_OUTPUT"
             raise RuntimeError("AI_INVALID_OUTPUT: Groq response was not a JSON object")
         return result
 
@@ -120,10 +151,9 @@ class GroqProvider:
             "name": "daily_evidence_selection", "strict": True, "schema": schema,
         }} if self.model in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"} else {"type": "json_object"}
         return self._chat(
-            "Türkçe maç yorumunu oluşturmak için yalnız verilen kanıt kimliklerini seç ve önem sırasına koy. "
-            "Her alan, aynı 'section' değerine sahip kanıt kimliklerinin listesidir. "
-            "summary alanına herhangi bir bölümden en fazla iki kimlik seç. "
-            "Her alanı döndür; yeni metin, sayı, oran, olasılık veya kimlik yazma.",
+            "Türkçe maç yorumu için verilen kanıtlardan bir özet kimliği seç ve diğer yararlı kimlikleri sırala. "
+            "summary_id alanı bir kanıt kimliğidir, ranked_ids alanı önem sırasıyla kanıt kimliklerinin listesidir. "
+            "İki alanı da döndür. Yalnız verilen kimlikleri kullan. Yeni metin, sayı veya olasılık yazma.",
             facts, response_format=response_format, max_tokens=1024)
 
     def analyze_match(self, facts: dict[str, Any]) -> dict[str, Any]:
