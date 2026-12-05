@@ -602,3 +602,33 @@ def test_notification_event_contract_determinism():
     assert payload["score"] == {"home": 1, "away": 1}
     assert payload["league_id"] == "de.bl1"
     assert "OpenLigaDB" in payload["attribution"]
+
+
+def test_finished_match_never_reopens_on_stale_schedule(session, store, mock_openligadb_matches):
+    mock_http = MagicMock()
+    mock_http.get.return_value.status_code = 200
+    mock_http.get.return_value.json.return_value = mock_openligadb_matches
+    provider = OpenLigaDBProvider(client=mock_http, requests_per_minute=60)
+    settings = Settings(bundesliga_ingest_enabled=True, bundesliga_ingest_dry_run=False, _env_file=None)
+    run_bundesliga_ingest_pipeline(
+        date(2026, 11, 20), matchday=10, dry_run=False,
+        settings=settings, session=session, store=store, provider=provider,
+    )
+    finished = session.scalar(select(ActiveMatch).where(ActiveMatch.provider_match_id == "83237"))
+    old_id = finished.id
+    old_result = session.scalar(select(MatchResult).where(MatchResult.match_id == old_id))
+    assert finished.status == "FINISHED" and old_result.home_score == 1
+    stale = json.loads(json.dumps(mock_openligadb_matches))
+    stale[0]["matchIsFinished"] = False
+    stale[0]["matchResults"] = []
+    mock_http.get.return_value.json.return_value = stale
+    with pytest.raises(PipelineSafetyError, match="FINAL_STATUS_REGRESSION"):
+        run_bundesliga_ingest_pipeline(
+            date(2026, 11, 20), matchday=10, dry_run=False,
+            settings=settings, session=session, store=store, provider=provider,
+        )
+    session.expire_all()
+    finished = session.scalar(select(ActiveMatch).where(ActiveMatch.provider_match_id == "83237"))
+    result = session.scalar(select(MatchResult).where(MatchResult.match_id == old_id))
+    assert finished.id == old_id and finished.status == "FINISHED"
+    assert (result.home_score, result.away_score) == (1, 1)
