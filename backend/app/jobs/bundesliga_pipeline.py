@@ -192,6 +192,11 @@ def run_bundesliga_ingest_pipeline(
                 )
                 report["events_generated"].append(event.model_dump())
             else:
+                # A stale provider reply must never reopen a previously FINISHED
+                # match. Fail the daily transaction instead of archiving a
+                # contradictory SCHEDULED revision.
+                if match_row.status == "FINISHED" and m["status"] != "FINISHED":
+                    raise PipelineSafetyError("FINAL_STATUS_REGRESSION: manual review required")
                 # Update existing match: preserve UUID!
                 match_id = match_row.id
                 match_row.status = m["status"]
