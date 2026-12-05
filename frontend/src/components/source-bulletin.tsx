@@ -78,7 +78,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
  const [query,setQuery]=useState("");
  const [today,setToday]=useState("");
  const [now,setNow]=useState(0);
- const day=selectedDay??today;
+ const day=selectedDay??(league==="all"?today:"");
  const [view,setView]=useState<"cards"|"table">("cards");
  const activeLeague=league;
  useEffect(()=>{
