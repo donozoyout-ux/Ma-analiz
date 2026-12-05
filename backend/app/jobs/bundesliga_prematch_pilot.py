@@ -9,6 +9,7 @@ from collections import Counter
 
 from app.analysis import prematch_evidence as evidence
 from app.analysis.r2_match_analysis import ISTANBUL
+from app.api.r2_daily_bulletin import _season
 from app.jobs.prematch_dry_run import run as run_dry
 from app.jobs.european_league_r2 import BUCKET
 from app.storage.r2 import InMemoryObjectStore, R2ObjectStore
@@ -36,7 +37,7 @@ def plan(day, read_store, *, clock=None, max_matches=3, fixture_loader=None):
     result = run_dry(day, read_store, **options)
     proposals = []
     matched = set()
-    prefix = evidence.scope_prefix(evidence.EVIDENCE, LEAGUE, result["day"])
+    prefix = evidence.scope_prefix(evidence.EVIDENCE, LEAGUE, _season(day), day.isoformat())
     for info in scratch.list_objects_bounded(prefix, MAX_PILOT):
         captured, receipt = evidence.read_snapshot(scratch, info.key, clock())
         fixture = captured["inputs"]["fixture"]
