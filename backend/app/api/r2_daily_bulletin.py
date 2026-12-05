@@ -162,8 +162,11 @@ def daily_fixtures(day: date = Query(...)):
     key = day.isoformat()
     with _LOCK:
         cached = _CACHE.get(key)
-        if cached and now - cached[0] < TTL_SECONDS:
-            return cached[1]
+        if cached:
+            stamp, saved = cached
+            lifetime = TTL_SECONDS if saved["matches"] and not saved["failures"] else 30
+            if now - stamp < lifetime:
+                return saved
     try:
         result = build_daily(day)
     except ValueError as exc:

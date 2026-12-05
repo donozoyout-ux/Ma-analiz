@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { archiveLeagues, archiveSeasons } from "@/lib/archive-scope";
+import { formatMatchTime } from "@/lib/matches";
 import { dailyQuery, type DailyMatch } from "@/lib/daily-analysis-link";
 import Link from "next/link";
 import styles from "./r2-learning.module.css";
@@ -38,6 +39,7 @@ type Team = { team: string; technical?: Technical; form: Form; windows: Record<s
     both_teams_score: { yes: Rate; no: Rate }; team_goals_over: Record<string, Rate>;
     half_time: Form & { status: string } } };
 type Report = { status: string; cutoff: string; mode: string; teams: [Team, Team];
+  match?: { kickoff_time?: string | null };
   analysis_delivery?: "SNAPSHOT" | "COMPUTED"; model_version?: string; generated_at?: string;
   source_evidence?: { fixture_revision?: string | null; input_revisions?: string[] };
   assessment: { advantage: keyof typeof edgeLabels; scores: [number, number]; gap: number; edge_threshold: number;
@@ -161,7 +163,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
     : season === "2027-2028" ? "WAITING_FOR_SOURCE" : "";
   const catalogReady = names?.scope === scope;
   const teams = catalogReady ? names.teams : dailyEnabled && daily ? [home, away] : [];
-  const ready = catalogReady && teams.includes(home) && teams.includes(away) && home !== away &&
+  const ready = !blocked && catalogReady && teams.includes(home) && teams.includes(away) && home !== away &&
     (mode !== "historical" || Boolean(before));
   const query = new URLSearchParams({ league, season, home_team: home, away_team: away, mode, last, include_technical: "true" });
   if (mode === "historical") query.set("before", before);
@@ -187,7 +189,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
   }, [blocked, daily, dailyEnabled]);
 
   useEffect(() => {
-    if (blocked || dailyEnabled) return;
+    if (blocked) return;
     const controller = new AbortController();
     read<{ teams: string[] }>("r2/teams", new URLSearchParams({ league, season }), controller.signal)
       .then(data => { if (!controller.signal.aborted) {
@@ -196,7 +198,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       } })
       .catch(error => { if (!controller.signal.aborted) setCatalogError({ scope, message: error.message }); });
     return () => controller.abort();
-  }, [blocked, dailyEnabled, league, scope, season]);
+  }, [blocked, league, scope, season]);
 
   useEffect(() => {
     if (!active) return;
@@ -221,7 +223,8 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       <p>Doğrulanmış R2 skorlarıyla takım formu, gol eğilimleri ve maç karşılaştırması.</p>
     </header>
     <AnalysisNotice />
-    {daily && dailyEnabled && <p>{daily.day} · Kesin başlama saati arşivde yok.
+    {daily && dailyEnabled && <p>{daily.day} · {report?.match?.kickoff_time
+      ? formatMatchTime(report.match.kickoff_time) + " TSİ" : "Kesin başlama saati arşivde yok."}
       {report && <Link className="ml-2 text-link"
         href={`/predictions?${dailyQuery(daily)}`}>Model olasılıklarını incele</Link>}
     </p>}
@@ -233,10 +236,10 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
         <label>Sezon<select value={season} onChange={event => { setSeason(event.target.value); setHome(""); setAway(""); }}>
           {archiveSeasons.map(value => <option key={value}>{value}</option>)}
         </select></label>
-        <label>Ev sahibi<select value={teams.includes(home) ? home : ""} disabled={!catalogReady} onChange={event => setHome(event.target.value)}>
+        <label>Ev sahibi<select value={teams.includes(home) ? home : ""} disabled={!catalogReady || Boolean(blocked)} onChange={event => setHome(event.target.value)}>
           <option value="">Takım seçin</option>{teams.map(team => <option key={team} disabled={team === away}>{team}</option>)}
         </select></label>
-        <label>Deplasman<select value={teams.includes(away) ? away : ""} disabled={!catalogReady} onChange={event => setAway(event.target.value)}>
+        <label>Deplasman<select value={teams.includes(away) ? away : ""} disabled={!catalogReady || Boolean(blocked)} onChange={event => setAway(event.target.value)}>
           <option value="">Takım seçin</option>{teams.map(team => <option key={team} disabled={team === home}>{team}</option>)}
         </select></label>
         <label>Örneklem<select value={last} onChange={event => setLast(event.target.value)}>
@@ -247,10 +250,10 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
         </select></label>
         {mode === "historical" && <label>Maç tarihi<input type="date" value={before} onChange={event => setBefore(event.target.value)} required /></label>}
       </div>
-      {dailyEnabled ? <button type="button" onClick={() => setDailyEnabled(false)}>Takım listesini aç</button>
-        : <button type="submit" disabled={!ready}>Analiz et</button>}
+      {dailyEnabled && <button type="button" onClick={() => setDailyEnabled(false)}>Takım listesini aç</button>}
+      <button type="submit" disabled={!ready}>Analiz et</button>
     </form>
-    {blocked ? <p role="status">{messages[blocked]}</p> : dailyEnabled ? null : catalogError?.scope === scope
+    {blocked ? <p role="status">{messages[blocked]}</p> : catalogError?.scope === scope
       ? <p role="alert">{catalogError.message}</p> : names?.scope !== scope
         ? <p role="status">Takım listesi okunuyor…</p> : !teams.length
           ? <p role="status">Bu sezonda arşivlenmiş takım bulunamadı.</p> : null}

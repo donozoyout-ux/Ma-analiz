@@ -11,7 +11,7 @@ import { dailyAnalysisHref, validDay } from "@/lib/daily-analysis-link";
 type Fixture = {
  id:string; provider_match_id:string; league_id:string; league_name:string;
  home_team:string; away_team:string; start_time:string|null; date?:string; status:string;
- score:[number,number]|null; source:string;
+ score:[number,number]|null; source:string; analysisId?:string;
 };
 type Bulletin = {
  matches:Fixture[]; available_leagues:string[];
@@ -19,7 +19,8 @@ type Bulletin = {
  window_start:string; window_end:string; last_observed_at:string;
  live_guaranteed:boolean;
 };
-type R2Bulletin = {day:string;days?:number;matches:{id:string;league_id:string;league_name:string;home_team:string;away_team:string;date:string;kickoff_time:null;status:string;score:[number,number]|null}[];
+type R2Bulletin = {day:string;days?:number;combined?:boolean;matches:{id:string;league_id:string;league_name:string;
+ home_team:string;away_team:string;date:string;kickoff_time:string|null;status:string;source?:string;score:[number,number]|null}[];
  failures:{league_id:string;reason:string}[];blocked_leagues:{league_id:string;reason:string}[];};
 const LEAGUES = [
  {id:"all",name:"Tümü",short:"Tüm ligler",tone:"all"},
@@ -40,18 +41,22 @@ const isLive=(status:string)=>["LIVE","IN_PROGRESS","IN_PLAY","HT","PAUSED"].inc
 const isScheduled=(status:string)=>["SCHEDULED","NS","NOT_STARTED","FIXTURE_ONLY"].includes(status.toUpperCase());
 const matchDate=(match:Fixture)=>match.date??(match.start_time?istanbulDay(match.start_time):"");
 const fixtureOnly=(match:Fixture)=>match.status==="FIXTURE_ONLY" || !match.start_time;
+const bundesligaPair=(match:Pick<Fixture,"home_team"|"away_team">)=>[match.home_team,match.away_team].map(name=>{
+ const normalized=name.normalize("NFKC").trim().toLowerCase().replace(/\s+/g," ");
+ return normalized==="tsg hoffenheim"?"tsg 1899 hoffenheim":normalized;
+}).join("|");
 const leagueTone=(id:string)=>LEAGUES.find(x=>x.id===id)?.tone??"other";
 const scoreText=(score:unknown)=>Array.isArray(score)&&score.length===2&&score.every(x=>Number.isSafeInteger(x)&&x>=0)?score[0]+" – "+score[1]:"—";
 // Only reviewed domestic archive scopes get an analysis link. Source kickoff and R2
 // date-only fixtures are distinct; no score, clock time or analysis is fabricated.
-export function bulletinAnalysisHref(match: Pick<Fixture,"league_id"|"date"|"start_time"|"home_team"|"away_team">): string | null {
+export function bulletinAnalysisHref(match: Pick<Fixture,"league_id"|"date"|"start_time"|"home_team"|"away_team"|"analysisId">): string | null {
  const day=match.date??(match.start_time?istanbulDay(match.start_time):"");
  if(!validDay(day)||!archiveLeagues.some(id=>id===match.league_id))return null;
  const year=Number(day.slice(0,4));
  const seasonStart=Number(day.slice(5,7))>=7?year:year-1;
  const season=seasonStart+"-"+(seasonStart+1);
- if(!archiveSeasons.some(id=>id===season))return null;
- return dailyAnalysisHref({league:match.league_id,season,day,home:match.home_team,away:match.away_team});
+ if(!archiveSeasons.some(id=>id===season) || (match.league_id==="tr.1" && season>="2026-2027"))return null;
+ return dailyAnalysisHref({league:match.league_id,season,day,home:match.home_team,away:match.away_team,matchId:match.analysisId});
 }
 
 
@@ -102,6 +107,8 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
   const controller=new AbortController();
   const requestedDay=day||today;
   const daily=Boolean(day) || status==="finished";
+  const near=(Date.parse(requestedDay)-Date.parse(today))/86400000;
+  const combined=daily && near>=-3 && near<=7;
   const domestic=["de.bl1","en.pl","es.1","it.1","fr.1","be.1","tr.1"];
   const selectedLeague=domestic.includes(league)?league:"all";
   const days=selectedLeague==="all"?7:14;
@@ -109,7 +116,8 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
   // A blank date means browse upcoming source-backed fixtures.
   const params=new URLSearchParams(daily?{day:requestedDay}:{day:requestedDay,league:selectedLeague,days:String(days)});
   setR2(null);setR2Error("");
-  fetch((daily?"/api/v1/archive/r2/daily-fixtures?":"/api/v1/archive/r2/upcoming-fixtures?")+params,
+  const endpoint=combined?"/api/v1/fixtures/daily":daily?"/api/v1/archive/r2/daily-fixtures":"/api/v1/archive/r2/upcoming-fixtures";
+  fetch(endpoint+"?"+params,
    {signal:controller.signal,cache:"no-store"})
    .then(async response=>{
     if(!response.ok)throw new Error("R2 günlük fikstürü okunamadı");
@@ -121,26 +129,29 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
        typeof match.id!=="string"||typeof match.league_id!=="string"||
        typeof match.date!=="string"||(daily?match.date!==requestedDay:match.date<requestedDay)||
        typeof match.home_team!=="string"||typeof match.away_team!=="string"||
-       match.kickoff_time!==null))throw new Error("R2 fikstür yanıtı geçersiz");
-    if(!controller.signal.aborted)setR2(value);
+       (match.kickoff_time!==null && (!combined || !Number.isFinite(Date.parse(match.kickoff_time))))))throw new Error("Günlük fikstür yanıtı geçersiz");
+    if(!controller.signal.aborted)setR2({...value,combined});
    })
    .catch(reason=>{if(!controller.signal.aborted)setR2Error(reason instanceof Error?reason.message:"R2 hatası");});
   return()=>controller.abort();
  },[today,day,league,status,version]);
  const allMatches=useMemo(()=>{
-  const matches=[...(data?.matches??[])];
+  const matches=(data?.matches??[])
+   .filter(match=>!r2?.combined || match.league_id!=="de.bl1" || matchDate(match)!==r2.day)
+   .map(match=>match.league_id==="de.bl1" && /^\d+$/.test(match.provider_match_id)
+    ? {...match,analysisId:"fixture:openligadb:"+match.provider_match_id}:match);
   // Prefer OpenLigaDB Bundesliga rows when that source returned a match.
   // R2 entries are date-only and must not be represented as live scores.
-  const observedBundesliga=new Set(matches.filter(match=>match.league_id==="de.bl1")
-   .map(match=>[matchDate(match),match.home_team,match.away_team].join("|").toLocaleLowerCase("tr-TR")));
+  const observedBundesliga=matches.filter(match=>match.league_id==="de.bl1");
   for(const match of r2?.matches??[]){
    if(!LEAGUES.some(league=>league.id===match.league_id))continue;
-   const identity=[match.date,match.home_team,match.away_team].join("|").toLocaleLowerCase("tr-TR");
-   if(match.league_id==="de.bl1" && observedBundesliga.has(identity))continue;
+   if(!r2?.combined && match.league_id==="de.bl1" && observedBundesliga.filter(row=>
+     bundesligaPair(row)===bundesligaPair(match) &&
+     Math.abs(Date.parse(matchDate(row))-Date.parse(match.date))<=3*86400000).length===1)continue;
    matches.push({id:"r2:"+match.id,provider_match_id:match.id,league_id:match.league_id,
     league_name:match.league_name,home_team:match.home_team,away_team:match.away_team,
-    start_time:null,date:match.date,status:match.score?"FINISHED":"FIXTURE_ONLY",
-    score:match.score,source:"R2_SOURCE_REPORTED"});
+    start_time:match.kickoff_time,date:match.date,status:match.kickoff_time?match.status:match.score?"FINISHED":"FIXTURE_ONLY",
+    score:match.score,source:match.source??"R2_SOURCE_REPORTED",analysisId:r2?.combined?"fixture:"+match.id:undefined});
   }
   return matches;
  },[data,r2]);
@@ -224,7 +235,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
     {sourceFailures&&<p className="fixture-bulletin-warning" role="alert">Bazı kaynaklar okunamadı: {failedLeagues}. Bu liglerde sıfır maç olduğu anlamına gelmez.</p>}
     {r2Error&&<p className="fixture-bulletin-warning" role="alert">{r2Error}. Diğer liglerin maçları eksik olabilir.</p>}
     {(r2?.blocked_leagues??[]).some(item=>item.league_id==="tr.1")&&(league==="tr.1"||league==="all")&&<p className="fixture-bulletin-warning">Süper Lig 2026–27 için kaynak/lisans engeli devam ediyor; <Link href="/archive?league=tr.1&season=2025-2026">önceki sezon arşivini</Link> inceleyebilirsiniz.</p>}
-    <p className="fixture-bulletin-source-note">{day?"Seçilen günün R2 maçları görüntüleniyor.":"Önümüzdeki "+(activeLeague==="all"?7:14)+" günün R2 lig fikstürleri aranıyor."} Kesin başlama saati veya canlı skor garantisi yoktur.</p>
+    <p className="fixture-bulletin-source-note">{day?"Seçilen günün kaynak fikstürleri görüntüleniyor.":"Önümüzdeki "+(activeLeague==="all"?7:14)+" günün R2 lig fikstürleri aranıyor."} Kesin başlama saati veya canlı skor garantisi yoktur.</p>
     {shown.length===0?<div className="fixture-bulletin-empty"><CalendarDays size={24} aria-hidden="true"/><strong>Seçilen filtrelerde maç bulunamadı</strong>
      <p>{statusMode==="live"?"Mevcut kaynak penceresinde canlı durum bildirilen maç yok. Bu, bugün hiç maç olmadığı anlamına gelmez.":statusMode==="finished"?"Kaynağın mevcut penceresinde tamamlanan maç yok. Doğrulanmış sonuçlar için aşağıdaki SQL/R2 bölümünü veya arşivi incele.":<>Filtreleri değiştir veya <Link href="/europe">Avrupa kupaları takviminden</Link> başka bir tarih seç.</>}</p></div>:
      view==="cards"?<div className="fixture-card-grid" aria-label="Maç kartları">
@@ -232,7 +243,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
        const tone=leagueTone(match.league_id);
        const finished=isFinished(match.status);
        const live=isLive(match.status);
-       const kickoff=match.start_time&&Number.isFinite(Date.parse(match.start_time))?formatMatchTime(match.start_time):match.date+" · Kesin saat yok (R2)";
+       const kickoff=match.start_time&&Number.isFinite(Date.parse(match.start_time))?formatMatchTime(match.start_time):match.date+" · Kesin saat yok";
        const href=bulletinAnalysisHref(match);
        return <article className={"fixture-match-card fixture-tone-"+tone+" relative"} key={match.id}>
         {href&&<Link href={href} className="absolute inset-0 z-10 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400" aria-label={match.home_team+" – "+match.away_team+" maç analizini aç"} title="Maç analizini aç"/>}
@@ -245,7 +256,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
          <div className="fixture-team-names"><strong>{match.home_team}</strong><span>VS</span><strong>{match.away_team}</strong></div>
          <div className="fixture-score" aria-label={finished||live?"Kaynak skoru":"Maç skoru henüz yok"}>{scoreText(match.score)}</div>
         </div>
-        <div className="fixture-card-footer"><span><ShieldCheck size={13} aria-hidden="true"/>{match.source==="R2_SOURCE_REPORTED"?"R2 kaynak arşivi":"OpenLigaDB"}</span><span>{href?"Analiz için maça dokun":finished?"Kaynak sonucu":fixtureOnly(match)?"Saat doğrulanmadı":"Oran verisi yok"}</span></div>
+        <div className="fixture-card-footer"><span><ShieldCheck size={13} aria-hidden="true"/>{match.source==="R2_SOURCE_REPORTED"?"R2 kaynak arşivi":match.source}</span><span>{href?"Analiz · Örneklem ayrıntıda":finished?"Kaynak sonucu":fixtureOnly(match)?"Saat doğrulanmadı":"Oran verisi yok"}</span></div>
        </article>;
       })}
      </div>:

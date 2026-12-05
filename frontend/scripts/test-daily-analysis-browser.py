@@ -1,5 +1,6 @@
 """Chromium bulletin-to-analysis smoke against the built Next.js app and an API fixture."""
 from datetime import date
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -74,7 +75,10 @@ def exercise(browser, width, delivery):
         expected = {"league": [LEAGUE], "season": [SEASON], "day": [DAY], "home_team": [HOME],
                     "away_team": [AWAY], "match_id": [MATCH], "include_technical": ["true"]}
         assert comparison_requests and all(request == expected for request in comparison_requests)
-        assert len(season_catalog) == catalog_before
+        expect(page.get_by_role("combobox", name="Ev sahibi", exact=True)).to_be_enabled()
+        expect(page.get_by_role("combobox", name="Deplasman", exact=True)).to_be_enabled()
+        expect(page.get_by_role("button", name="Analiz et", exact=True)).to_be_enabled()
+        assert len(season_catalog) > catalog_before
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         print(f"Chromium {width}px {delivery} PASS")
     finally:
@@ -140,6 +144,32 @@ def exercise_home(browser, width, *, empty):
         context.close()
 
 
+def exercise_recorded_home(browser, width, path):
+    data = json.loads(Path(path).read_text(encoding="utf8"))
+    assert data["status"] == "AVAILABLE" and not data["published"]
+    assert data["statistical"] and all(not row["markets"] for row in data["statistical"])
+    first = data["statistical"][0]
+    context = browser.new_context(viewport={"width": width, "height": 844},
+                                  is_mobile=width == 390, has_touch=width == 390)
+    page = context.new_page()
+    page.route("**/api/v1/predictions/daily", lambda route: route.fulfill(json=data))
+    page.route("**/api/v1/matches?*", lambda route: route.fulfill(json=[]))
+    try:
+        page.goto(BASE)
+        expect(page.get_by_role("tab", name="AI Tahminleri", exact=False)).to_have_attribute("aria-selected", "true")
+        panel = page.get_by_role("region", name="İstatistiksel analizler")
+        card = panel.locator("article").first
+        expect(card.get_by_role("heading", name=f"{first['home_team']} — {first['away_team']}")).to_be_visible()
+        expect(card.get_by_text("Önizleme", exact=False)).to_be_visible()
+        expect(card.get_by_text("model olasılığı", exact=False)).to_have_count(0)
+        href = card.get_by_role("link", name="Detaylı Analiz").get_attribute("href")
+        assert parse_qs(urlsplit(href).query)["match_id"] == ["fixture:" + first["match_id"]]
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        print(f"Chromium {width}px real read-only API cards PASS")
+    finally:
+        context.close()
+
+
 def main():
     with subprocess.Popen(
         ["node", str(ROOT / ".next/standalone/server.js")], cwd=ROOT,
@@ -165,6 +195,8 @@ def main():
                             exercise(browser, width, delivery)
                         for empty in (False, True):
                             exercise_home(browser, width, empty=empty)
+                        if path := os.getenv("MA_REAL_DAILY_FEED"):
+                            exercise_recorded_home(browser, width, path)
                 finally:
                     browser.close()
         finally:

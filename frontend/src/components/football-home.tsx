@@ -13,12 +13,16 @@ type DailyCard = {
  match_id: string; day: string; league: string; season: string; league_name: string;
  home_team: string; away_team: string; kickoff: string | null; model_version: string;
  source_revision: string; status: string; risk: string; publication_receipt: string | null;
+ delivery?: "PREVIEW" | "ARCHIVED"; fixture_resolved?: boolean; fixture_source?: string; fixture_licence?: string; history_source?: string;
  publication_status: "PUBLISHED" | "UNPUBLISHED";
  coverage: {league: number; home: number; away: number};
  markets: Record<string,{selection:string;probability:number}>;
  ai: { status: string; sections?: Record<string, {evidence_id:string;text:string}[]> };
 };
-type DailyFeed = { status: string; ai_configured: boolean; published: DailyCard[]; statistical: DailyCard[] };
+type PendingFixture = { id:string; date:string; league_id:string; league_name:string; season:string;
+ home_team:string; away_team:string; kickoff_time:string|null; source:string };
+type DailyFeed = { status: string; ai_configured: boolean; published: DailyCard[]; statistical: DailyCard[];
+ pending?: PendingFixture[] };
 
 const marketLabels: Record<string,string> = {"1X2":"Maç sonucu", OVER_UNDER_2_5:"2,5 gol", BTTS:"Karşılıklı gol"};
 const selectionLabels: Record<string,string> = {OVER:"Üst",UNDER:"Alt",YES:"Var",NO:"Yok"};
@@ -26,6 +30,8 @@ const reasons: Record<string,string> = {
  NO_ELIGIBLE_FIXTURES: "Bugün uygun maç yok.",
  AWAITING_ANALYSIS: "Doğrulanmış bülten maçları için analiz hazırlanması bekleniyor.",
  SOURCE_UNAVAILABLE: "Doğrulanmış kaynağa ulaşılamıyor.",
+ HISTORY_UNAVAILABLE: "Maç bulundu. Geçmiş maç kanıtı şu anda okunamıyor.",
+ KICKOFF_UNVERIFIED: "Doğrulanmış maç önü saat kanıtı bekleniyor.",
  INSUFFICIENT_DATA: "Maç öncesi örneklem yetersiz.",
  MODEL_NOT_CALIBRATED: "Model pazar eşiklerini geçmedi.",
 };
@@ -37,9 +43,9 @@ function DailyPredictionCard({item}:{item:DailyCard}) {
  return <article className="stitch-home-prediction-card">
   <div className="stitch-home-card-head">
    <div><div className="stitch-home-card-meta"><span>{item.league_name}</span>
-    <span>{item.kickoff ? formatMatchTime(item.kickoff) : item.day}</span></div>
+    <span>{item.kickoff ? formatMatchTime(item.kickoff) + " TSİ" : item.day + " · Saat doğrulanmadı"}</span></div>
     <h3>{item.home_team} — {item.away_team}</h3></div>
-   <span className="stitch-home-evidence">{published ? "Yayımlanmış tahmin" : "İstatistiksel analiz"}</span>
+   <span className="stitch-home-evidence">{published ? "Yayımlanmış tahmin" : item.delivery === "PREVIEW" ? "İstatistiksel analiz · Önizleme" : "İstatistiksel analiz"}</span>
   </div>
   {item.status === "CALIBRATED" && Object.keys(item.markets).length > 0 ? <div className="stitch-home-pick">
    {Object.entries(item.markets).map(([market,entry])=><div key={market}>
@@ -51,11 +57,11 @@ function DailyPredictionCard({item}:{item:DailyCard}) {
    Lig {item.coverage.league} · İç saha {item.coverage.home} · Deplasman {item.coverage.away} maç</p>
   {item.ai.status === "AVAILABLE" && commentary.length > 0
     ? <p>{commentary.map(claim=>claim.text).join(" ")}</p>
-    : <p>{item.ai.status === "AI_INVALID_OUTPUT" ? "AI yorumu kanıt doğrulamasından geçemedi." : "AI değerlendirmesi kullanılamıyor."}</p>}
+    : <p>{item.ai.status === "NOT_REQUESTED" ? "AI yorumu bekleniyor." : item.ai.status === "AI_INVALID_OUTPUT" ? "AI yorumu kanıt doğrulamasından geçemedi." : "AI değerlendirmesi kullanılamıyor."}</p>}
   <footer className="stitch-home-card-footer">
-   <small>OpenFootball {item.source_revision.slice(0,12)} · {item.model_version}</small>
+   <small>Fikstür {item.fixture_source ?? "OpenFootball"} {item.fixture_licence ?? ""} · Geçmiş {item.history_source ?? "R2 / OpenFootball"} {item.source_revision.slice(0,12)} · {item.model_version}</small>
    <Link href={dailyAnalysisHref({league:item.league,season:item.season,day:item.day,
-     home:item.home_team,away:item.away_team,matchId:item.match_id})}>Detaylı Analiz <ArrowUpRight size={14}/></Link>
+     home:item.home_team,away:item.away_team,matchId:item.delivery === "PREVIEW" || item.fixture_resolved ? "fixture:"+item.match_id : item.match_id})}>Detaylı Analiz <ArrowUpRight size={14}/></Link>
   </footer>
  </article>;
 }
@@ -130,21 +136,6 @@ export function FootballHome() {
    <SummaryTile label="ÖNERİLEN KOMBİNASYON" value="—" note="Doğrulanmış oran ve kupon yok" Icon={Layers3} tone="amber"/>
   </section>
 
-  <section aria-labelledby="home-leagues-title" className="mb-7">
-   <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-    <div><span className="navy-eyebrow">MA-ANALİZ / LİG ARŞİVLERİ</span><h2 id="home-leagues-title" className="mt-2 text-xl font-bold tracking-tight text-slate-900">Eklenen 7 lig</h2><p className="mt-1 text-sm text-slate-500">2024–25 sezonundan itibaren R2 kaynak fikstürleri. Canlı bülten kapsamından ayrıdır.</p></div>
-    <Link href="/archive" className="text-sm font-semibold text-red-700 hover:underline">Veri arşivine git <ArrowUpRight size={15} className="inline" aria-hidden="true"/></Link>
-   </div>
-   <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
-    {ARCHIVED_LEAGUES.map(league=><Link key={league.id} href={archiveHref(league.id)} aria-label={league.name+" arşivine git"} className="group flex min-h-[115px] flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-600 motion-reduce:transform-none motion-reduce:transition-none">
-     <span className="mb-3 h-1.5 w-10 rounded-full" style={{backgroundColor:league.accent}} aria-hidden="true"/>
-     <div><strong className="block text-sm font-bold text-slate-900">{league.name}</strong><span className="mt-1 block text-xs text-slate-500">{league.country}</span></div>
-     <span className="mt-3 text-[11px] font-medium text-red-700">R2 arşivi <ArrowUpRight size={12} className="inline" aria-hidden="true"/></span>
-    </Link>)}
-   </div>
-   <p className="mt-3 text-xs text-slate-500">Süper Lig 2026–27 verisi kaynak/lisans nedeniyle mevcut değil. Arşivdeki skorlar kaynak tarafından bildirilmiştir; tümü bağımsız doğrulanmış sonuç değildir.</p>
-  </section>
-
   <section className="stitch-home-feed" aria-label="Maç ve tahmin akışı">
    <div className="stitch-home-feed-header">
     <div className="stitch-home-tabs" role="tablist" aria-label="Genel bakış sekmeleri">
@@ -167,7 +158,16 @@ export function FootballHome() {
        {statistical.length > 0 && <section aria-label="İstatistiksel analizler">
         <div className="stitch-home-predictions">{statistical.map(item=><DailyPredictionCard key={item.match_id} item={item}/>)}</div>
        </section>}
-       {!published.length && !statistical.length && <div className="stitch-home-blank">
+       {feed.data.pending && feed.data.pending.length > 0 && <section aria-label="Analizi hazırlanamayan maçlar" className="stitch-home-blank">
+        <strong>Geçmiş maç kanıtı şu anda okunamıyor</strong>
+        <ul>{feed.data.pending.map(item=><li key={item.id}>
+         <Link href={dailyAnalysisHref({league:item.league_id,season:item.season,day:item.date,
+           home:item.home_team,away:item.away_team,matchId:"fixture:"+item.id})}>
+          {item.home_team} — {item.away_team} · {item.league_name} · {item.kickoff_time ? formatMatchTime(item.kickoff_time) : item.date} · {item.source}
+         </Link>
+        </li>)}</ul>
+       </section>}
+       {!published.length && !statistical.length && !feed.data.pending?.length && <div className="stitch-home-blank">
         <BrainCircuit size={26} aria-hidden="true"/><strong>Henüz yayınlanmış AI tahmini bulunmuyor</strong>
         <p>{reasons[feed.data.status] ?? "Bugün gösterilebilecek analiz kaydı yok."}</p>
         {!feed.data.ai_configured && <p>AI sağlayıcısı kullanılamıyor.</p>}
@@ -181,6 +181,21 @@ export function FootballHome() {
    <div id="stitch-home-panel-results" role="tabpanel" aria-labelledby="stitch-home-tab-results" hidden={tab!=="results"}>
     <div className="stitch-home-blank stitch-home-blank-results"><div><h3>Sonuçlandırılmış tahminler</h3><p>Kalıcı yayın ve sonuç doğrulama defteri henüz bulunmuyor. Doğrulanmış kayıtlar oluştuğunda burada listelenecek.</p></div><Link className="stitch-home-blank-link" href="/analysis">Geçmiş Performansı Aç</Link></div>
    </div>
+  </section>
+
+  <section aria-labelledby="home-leagues-title" className="mb-7">
+   <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+    <div><span className="navy-eyebrow">MA-ANALİZ / LİG ARŞİVLERİ</span><h2 id="home-leagues-title" className="mt-2 text-xl font-bold tracking-tight text-slate-900">Eklenen 7 lig</h2><p className="mt-1 text-sm text-slate-500">2024–25 sezonundan itibaren R2 kaynak fikstürleri. Canlı bülten kapsamından ayrıdır.</p></div>
+    <Link href="/archive" className="text-sm font-semibold text-red-700 hover:underline">Veri arşivine git <ArrowUpRight size={15} className="inline" aria-hidden="true"/></Link>
+   </div>
+   <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
+    {ARCHIVED_LEAGUES.map(league=><Link key={league.id} href={archiveHref(league.id)} aria-label={league.name+" arşivine git"} className="group flex min-h-[115px] flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-600 motion-reduce:transform-none motion-reduce:transition-none">
+     <span className="mb-3 h-1.5 w-10 rounded-full" style={{backgroundColor:league.accent}} aria-hidden="true"/>
+     <div><strong className="block text-sm font-bold text-slate-900">{league.name}</strong><span className="mt-1 block text-xs text-slate-500">{league.country}</span></div>
+     <span className="mt-3 text-[11px] font-medium text-red-700">R2 arşivi <ArrowUpRight size={12} className="inline" aria-hidden="true"/></span>
+    </Link>)}
+   </div>
+   <p className="mt-3 text-xs text-slate-500">Süper Lig 2026–27 verisi kaynak/lisans nedeniyle mevcut değil. Arşivdeki skorlar kaynak tarafından bildirilmiştir; tümü bağımsız doğrulanmış sonuç değildir.</p>
   </section>
 
   <section className="stitch-home-summary" aria-label="Model performans özeti">

@@ -44,12 +44,12 @@ class DownloadBudget:
     remaining_bytes: int = 12 * 1024 * 1024
 
 
-def download(source: Source, client, budget: DownloadBudget) -> bytes:
+def download(source: Source, client, budget: DownloadBudget, *, timeout_seconds=15) -> bytes:
     if budget.remaining_attempts <= 0:
         raise ValueError("SOURCE_DOWNLOAD_BUDGET")
     budget.remaining_attempts -= 1
     with client.stream("GET", source.url, follow_redirects=False,
-                       timeout=httpx.Timeout(15, connect=5)) as response:
+                       timeout=httpx.Timeout(timeout_seconds, connect=min(5, timeout_seconds))) as response:
         response.raise_for_status()
         data = bytearray()
         for chunk in response.iter_bytes(64 * 1024):
