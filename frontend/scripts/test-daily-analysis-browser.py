@@ -75,7 +75,10 @@ def exercise(browser, width, delivery):
         expected = {"league": [LEAGUE], "season": [SEASON], "day": [DAY], "home_team": [HOME],
                     "away_team": [AWAY], "match_id": [MATCH], "include_technical": ["true"]}
         assert comparison_requests and all(request == expected for request in comparison_requests)
-        assert len(season_catalog) == catalog_before
+        expect(page.get_by_role("combobox", name="Ev sahibi", exact=True)).to_be_enabled()
+        expect(page.get_by_role("combobox", name="Deplasman", exact=True)).to_be_enabled()
+        expect(page.get_by_role("button", name="Analiz et", exact=True)).to_be_enabled()
+        assert len(season_catalog) > catalog_before
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         print(f"Chromium {width}px {delivery} PASS")
     finally:
