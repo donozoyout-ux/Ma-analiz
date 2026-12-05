@@ -48,6 +48,9 @@ def exercise(browser, width, delivery):
                 "status": "INSUFFICIENT_DATA", "assessment": None, "mode": "historical",
                 "cutoff": f"{DAY}T00:00:00+03:00", "generated_at": f"{DAY}T06:00:00+03:00",
                 "teams": [team(HOME), team(AWAY)],
+                "ai_commentary": {"model": "test-model", "sections": {"summary": [
+                    {"evidence_id": "test-form", "text": "Sentetik istatistiksel yorum"},
+                ]}} if delivery == "SNAPSHOT" else None,
             })
         elif request.path.endswith("/analysis/r2/teams"):
             season_catalog.append(request.path)
@@ -62,6 +65,13 @@ def exercise(browser, width, delivery):
         catalog_before = len(season_catalog)
         bulletin.get_by_role("link", name="Analiz Et").click()
         expect(page.get_by_role("heading", name="Gelişmiş maç analizi")).to_be_visible()
+        assert urlsplit(page.url).path == f"/matches/{MATCH}"
+        commentary = page.get_by_role("article", name="İstatistiksel AI yorumu")
+        if delivery == "SNAPSHOT":
+            expect(commentary.get_by_text("Sentetik istatistiksel yorum")).to_be_visible()
+        else:
+            expect(commentary).to_have_count(0)
+            expect(page.get_by_text("Bu maç için arşivlenmiş AI yorumu bulunamadı.", exact=False)).to_be_visible()
         expect(page.get_by_role("combobox", name="Lig", exact=True)).to_have_value(LEAGUE)
         expect(page.get_by_role("combobox", name="Sezon", exact=True)).to_have_value(SEASON)
         expect(page.get_by_role("combobox", name="Ev sahibi", exact=True)).to_have_value(HOME)
@@ -73,7 +83,7 @@ def exercise(browser, width, delivery):
         for size in (5, 10, 20):
             assert page.locator(f'[data-form-window="{size}"]').count() == 2
         expected = {"league": [LEAGUE], "season": [SEASON], "day": [DAY], "home_team": [HOME],
-                    "away_team": [AWAY], "match_id": [MATCH], "include_technical": ["true"]}
+                    "away_team": [AWAY], "match_id": [MATCH], "include_technical": ["true"], "include_commentary": ["true"]}
         assert comparison_requests and all(request == expected for request in comparison_requests)
         expect(page.get_by_role("combobox", name="Ev sahibi", exact=True)).to_be_enabled()
         expect(page.get_by_role("combobox", name="Deplasman", exact=True)).to_be_enabled()
@@ -190,7 +200,7 @@ def main():
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch()
                 try:
-                    for width in (390, 1440):
+                    for width in (390, 768, 1440, 1920):
                         for delivery in ("SNAPSHOT", "COMPUTED"):
                             exercise(browser, width, delivery)
                         for empty in (False, True):

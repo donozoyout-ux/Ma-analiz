@@ -4,7 +4,6 @@ import { FormEvent, useEffect, useState } from "react";
 import { archiveLeagues, archiveSeasons } from "@/lib/archive-scope";
 import { formatMatchTime } from "@/lib/matches";
 import { dailyQuery, type DailyMatch } from "@/lib/daily-analysis-link";
-import Link from "next/link";
 import styles from "./r2-learning.module.css";
 import advanced from "./advanced-match-analysis.module.css";
 import { AnalysisNotice, TeamAnalysisCard, WindowCard, formWindows, type Technical } from "./team-analysis-card";
@@ -42,6 +41,7 @@ type Report = { status: string; cutoff: string; mode: string; teams: [Team, Team
   match?: { kickoff_time?: string | null };
   analysis_delivery?: "SNAPSHOT" | "COMPUTED"; model_version?: string; generated_at?: string;
   source_evidence?: { fixture_revision?: string | null; input_revisions?: string[] };
+  ai_commentary?: { model: string; sections: Record<string, { evidence_id: string; text: string }[]> } | null;
   assessment: { advantage: keyof typeof edgeLabels; scores: [number, number]; gap: number; edge_threshold: number;
     weights: Record<keyof typeof indicators, number>; components: Record<keyof typeof indicators, number>[];
     stronger_indicators: (keyof typeof indicators)[][] } | null };
@@ -135,6 +135,16 @@ function Assessment({ report }: { report: Report }) {
 }
 
 async function read<T>(path: string, query: URLSearchParams, signal: AbortSignal): Promise<T> {
+  const timeout = AbortSignal.timeout(15000);
+  try {
+    return await readAnalysis<T>(path, query, AbortSignal.any([signal, timeout]));
+  } catch (error) {
+    if (timeout.aborted) throw new Error("Analiz isteği zaman aşımına uğradı.");
+    throw error;
+  }
+}
+
+async function readAnalysis<T>(path: string, query: URLSearchParams, signal: AbortSignal): Promise<T> {
   const response = await fetch(`/api/v1/analysis/${path}?${query}`, { cache: "no-store", signal });
   if (!response.ok) {
     const error = await response.json().catch(() => null);
@@ -157,6 +167,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
   const [submitted, setSubmitted] = useState({ query: "", attempt: 0 });
   const [result, setResult] = useState<{ request: typeof submitted; report?: Report; error?: string }>();
   const [dailyEnabled, setDailyEnabled] = useState(Boolean(daily));
+  const [retry, setRetry] = useState(0);
   const [dailyResult, setDailyResult] = useState<{ report?: Report; error?: string }>();
   const scope = `${league}/${season}`;
   const blocked = league === "tr.1" && season >= "2026-2027" ? "BLOCKED_SOURCE_LICENSE"
@@ -177,6 +188,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
     const controller = new AbortController();
     const query = dailyQuery(daily);
     query.set("include_technical", "true");
+    query.set("include_commentary", "true");
     read<Report>("v3/daily-match", query, controller.signal)
       .then(report => {
         if (controller.signal.aborted) return;
@@ -186,7 +198,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       })
       .catch(error => { if (!controller.signal.aborted) setDailyResult({ error: error.message }); });
     return () => controller.abort();
-  }, [blocked, daily, dailyEnabled]);
+  }, [blocked, daily, dailyEnabled, retry]);
 
   useEffect(() => {
     if (blocked) return;
@@ -198,7 +210,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       } })
       .catch(error => { if (!controller.signal.aborted) setCatalogError({ scope, message: error.message }); });
     return () => controller.abort();
-  }, [blocked, league, scope, season]);
+  }, [blocked, league, scope, season, retry]);
 
   useEffect(() => {
     if (!active) return;
@@ -225,8 +237,6 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
     <AnalysisNotice />
     {daily && dailyEnabled && <p>{daily.day} · {report?.match?.kickoff_time
       ? formatMatchTime(report.match.kickoff_time) + " TSİ" : "Kesin başlama saati arşivde yok."}
-      {report && <Link className="ml-2 text-link"
-        href={`/predictions?${dailyQuery(daily)}`}>Model olasılıklarını incele</Link>}
     </p>}
     <form onSubmit={submit} onChange={() => setDailyEnabled(false)}>
       <div className={styles.controls}>
@@ -254,13 +264,16 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       <button type="submit" disabled={!ready}>Analiz et</button>
     </form>
     {blocked ? <p role="status">{messages[blocked]}</p> : catalogError?.scope === scope
-      ? <p role="alert">{catalogError.message}</p> : names?.scope !== scope
+      ? <p role="alert">{catalogError.message} <button type="button" onClick={() => { setCatalogError(undefined); setRetry(value => value + 1); }}>Yeniden dene</button></p> : names?.scope !== scope
         ? <p role="status">Takım listesi okunuyor…</p> : !teams.length
           ? <p role="status">Bu sezonda arşivlenmiş takım bulunamadı.</p> : null}
     <nav aria-label="Gelişmiş analiz bölümleri" className={advanced.tabs}>
       {tabs.map((title, index) => <button key={title} type="button" aria-pressed={tab === index} onClick={() => setTab(index)}>{title}</button>)}
     </nav>
-    {error ? <p role="alert">{error}</p> : !report ? <p role="status">
+    {error ? <p role="alert">{error} <button type="button" onClick={() => {
+      if (dailyEnabled) { setDailyResult(undefined); setRetry(value => value + 1); }
+      else setSubmitted(previous => ({ ...previous, attempt: previous.attempt + 1 }));
+    }}>Yeniden dene</button></p> : !report ? <p role="status">
       {dailyEnabled && !blocked ? "Hazır analiz aranıyor. Gerekirse doğrulanmış verilerden hesaplanacak…"
         : active ? "Doğrulanmış skorlar okunuyor…" : "Takımları seçip analizi çalıştırın."}
     </p> : <>
@@ -278,7 +291,17 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
           {report.teams.map(team => ` · ${team.team} n=${team.coverage.eligible ?? team.coverage.used}`)}
         </p>
       </div>}
-      <p className={styles.muted}>Kesim {report.cutoff} · {report.mode === "historical" ? "Tarihsel maç öncesi" : "Güncel betimleyici"}</p>
+      <p className={styles.muted}>Kesim {report.cutoff} · {report.mode === "historical" ? "Maç öncesi veri kesimi · betimleyici analiz" : "Güncel betimleyici"}</p>
+      {report.ai_commentary && <article className={styles.card} aria-label="İstatistiksel AI yorumu">
+        <h2>İstatistiksel AI yorumu</h2>
+        <p className={styles.muted}>{report.ai_commentary.model} · Arşivden</p>
+        <ul>{Array.from(new Map(Object.values(report.ai_commentary.sections).flat()
+          .map(claim => [claim.evidence_id, claim.text]))).map(([id, statement]) =>
+          <li key={id}>{statement}</li>)}</ul>
+      </article>}
+      {dailyEnabled && !report.ai_commentary && <p className={styles.muted}>
+        Bu maç için arşivlenmiş AI yorumu bulunamadı. İstatistiksel analiz kullanılabilir.
+      </p>}
       {report.status !== "AVAILABLE" && <p role="status">{messages[report.status]}</p>}
       {tab === 0 && <>
         <div className={styles.comparison}>{report.teams.map(team => <TeamAnalysisCard key={team.team} team={team} />)}</div>

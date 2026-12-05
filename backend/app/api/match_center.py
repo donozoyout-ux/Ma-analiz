@@ -103,9 +103,15 @@ def projection(row, *, outcome=None, policy=None, storage, now, analysis=None):
     kickoff = utc(row.get("start_time"))
     if kickoff is None: raise ValueError("EXPLICIT_UTC_REQUIRED")
     verified = utc((outcome or {}).get("verified_at"))
+    status = row["status"]
+    verified_final = (policy and outcome and outcome.get("status") == "FINAL" and verified
+                      and kickoff <= verified <= now
+                      and all(type(outcome.get(k)) is int and outcome[k] >= 0 for k in ("home_score", "away_score")))
+    if verified_final and storage == "R2" and status in {"SCHEDULED", "NS"} | GROUPS["in_progress"]:
+        # The independently verified result can close an older immutable fixture revision.
+        status = "FINISHED"
     score = None
-    if (policy and row.get("status") in GROUPS["finished"]-{"CANCELLED"} and outcome and outcome.get("status") == "FINAL" and verified and kickoff <= verified <= now
-            and all(type(outcome.get(k)) is int and outcome[k] >= 0 for k in ("home_score", "away_score"))):
+    if verified_final and status in GROUPS["finished"] - {"CANCELLED"}:
         score = {"home_score": outcome["home_score"], "away_score": outcome["away_score"], "status": "FINAL", "verified_at": verified.isoformat()}
     # Only reviewed, public licence attribution is exposed. Never serialize ORM/journal bodies.
     source = None
@@ -118,7 +124,7 @@ def projection(row, *, outcome=None, policy=None, storage, now, analysis=None):
     updated = utc(row.get("last_updated_at")) or utc(row.get("available_at"))
     return {"id": str(UUID(str(row["id"]))), "home_team": row["home_team"], "away_team": row["away_team"],
         "league_id": league_id(row.get("league_id")), "league_name": row.get("league_name"), "season": row.get("season"),
-        "start_time": kickoff.isoformat(), "status": row["status"], "result": score,
+        "start_time": kickoff.isoformat(), "status": status, "result": score,
         "last_updated_at": updated.isoformat() if updated else None, "storage": storage, "source": source,
         "analysis_summary": analysis, "statistics": [], "archive_verified_at": now.isoformat() if storage == "R2" else None}
 

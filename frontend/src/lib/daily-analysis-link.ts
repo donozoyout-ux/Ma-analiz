@@ -22,5 +22,6 @@ export function dailyQuery(match: DailyMatch) {
 }
 
 export function dailyAnalysisHref(match: DailyMatch) {
-  return `/analysis?view=advanced&${dailyQuery(match)}`;
+  return match.matchId ? `/matches/${encodeURIComponent(match.matchId)}?${dailyQuery(match)}`
+    : `/analysis?view=advanced&${dailyQuery(match)}`;
 }

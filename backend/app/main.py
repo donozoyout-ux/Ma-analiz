@@ -1,5 +1,8 @@
-from fastapi import FastAPI
+from os import getenv
+
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api.routes import health, router
 from app.api.connections import router as connections_router
@@ -21,6 +24,13 @@ app = FastAPI(title="Maç Analiz API", version="0.1.0")
 origins = [s.strip() for s in get_settings().cors_origins.split(",") if s.strip()]
 origins = [origin if "://" in origin else f"https://{origin}" for origin in origins]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["*"])
+
+
+@app.middleware("http")
+async def read_only_web_process(request: Request, call_next):
+    if getenv("MA_ANALIZ_WEB_READ_ONLY") == "true" and request.method not in {"GET", "HEAD", "OPTIONS"}:
+        return JSONResponse({"detail": "READ_ONLY_BETA"}, status_code=405, headers={"Allow": "GET, HEAD, OPTIONS"})
+    return await call_next(request)
 
 
 @app.get("/health/live", include_in_schema=False)

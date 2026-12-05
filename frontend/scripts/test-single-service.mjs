@@ -89,8 +89,9 @@ Object.assign(safeEnv, {
   GROQ_MODEL: "",
   TELEGRAM_BOT_TOKEN: "",
   TELEGRAM_CHAT_ID: "",
-  AUTO_RETENTION_DELETE_ENABLED: "false",
-  OPERATIONAL_DELETE_ENABLED: "false",
+  AUTO_RETENTION_DELETE_ENABLED: "true",
+  OPERATIONAL_DELETE_ENABLED: "true",
+  ES_EN_R2_ONE_SHOT_APPROVAL: "ARCHIVE_ES_EN_2024_2027_R2_ONLY",
   BACKEND_PORT: String(backendPort),
   PORT: String(renderPort),
   NODE_ENV: "production",
@@ -123,7 +124,7 @@ try {
   if (!home.ok) throw new Error(`Next.js root returned HTTP ${home.status}.`);
   const html = await home.text();
   if (!html.toLowerCase().includes("<!doctype html")) throw new Error("Next.js root did not return an HTML document.");
-  for (const text of ["Genel Bakış", "Eklenen 7 lig", "Öne Çıkan AI Tahminleri", "BUGÜNKÜ MAÇLAR", "MODEL İSABETİ"]) {
+  for (const text of ["Genel Bakış", "Eklenen 7 lig", "AI Tahminleri", "BUGÜN SQL MAÇLARI", "MODEL İSABETİ"]) {
     if (!html.includes(text)) throw new Error(`Home is missing football content: ${text}`);
   }
   for (const text of ["Altyapı sağlığı", "Aktivite ve veri büyümesi", "System Health", "PostgreSQL kullanımı"]) {
@@ -143,6 +144,23 @@ try {
   const ready = await readyResponse.json();
   if (!readyResponse.ok || ready.status !== "ok" || ready.scope !== "web_api_transport" || ready.dependencies !== "not_checked") {
     throw new Error("Bounded public readiness must reflect the colocated web/API transport.");
+  }
+  const writeResponse = await fetch(new URL("/api/v1/scanner/run", origin), {
+    method: "POST",
+    signal: AbortSignal.timeout(5000),
+  });
+  if (writeResponse.status !== 405 || (await writeResponse.json()).detail !== "READ_ONLY_BETA") {
+    throw new Error("The web process must reject mutation requests before running a handler.");
+  }
+  if (logs.includes("ES_EN_R2_ARCHIVE_ONE_SHOT_STARTED")) {
+    throw new Error("The web supervisor started the optional archive job.");
+  }
+  const archiveResponse = await fetch(new URL("/api/v1/archive/r2/daily-fixtures?day=2026-12-05", origin), {
+    signal: AbortSignal.timeout(5000),
+  });
+  const archive = await archiveResponse.json();
+  if (archiveResponse.status !== 503 || !["R2_DAILY_UNAVAILABLE", "ALL_R2_DAILY_SOURCES_UNAVAILABLE"].includes(archive.detail)) {
+    throw new Error("An unavailable archive must return a bounded 503 with a safe error.");
   }
 
   if (crashTarget) {
@@ -173,7 +191,7 @@ try {
     throw new Error("System page must be public and contain no diagnostics password form.");
   }
   const adminResponse = await fetch(new URL("/api/v1/system/connections", origin), {method:"POST"});
-  if (adminResponse.status !== 401) throw new Error("Detailed diagnostics must require authorization.");
+  if (adminResponse.status !== 405) throw new Error("The beta must block the detailed diagnostics POST.");
   for (const key of ["inventory", "current_revisions", "expected_revisions", "target_fingerprint", "error_family", "error_category"]) {
     if (JSON.stringify(diagnostics).includes(`"${key}"`)) throw new Error("Public health leaked diagnostic details.");
   }

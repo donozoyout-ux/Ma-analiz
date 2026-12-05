@@ -1,9 +1,16 @@
 """Resolve dated fixtures independently of the historical R2 archive."""
 from collections import Counter
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from functools import lru_cache, partial
 from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+
+from app.api.match_center import day_bounds, league_id, read_db
+from app.models import ActiveMatch
+from app.providers.result_sources import utc
 
 import httpx
 
@@ -180,3 +187,62 @@ def collect_fixtures(store, day, now, *, catalog_loader=approved_catalog, live_l
             "linked_archive_matches": sum(row["archive_day"] is not None for row in result),
             "timed_matches": sum(row["kickoff_time"] is not None for row in result),
             "displaced_archive_ids": displaced}
+
+
+SQL_DAY_LIMIT = 500
+SOURCE_PROVIDERS = {"OpenLigaDB": "openligadb", "OpenFootball": "openfootball",
+                    "R2 / OpenFootball": "openfootball"}
+TERMINAL = {"FINISHED", "FT", "FINAL", "COMPLETED", "CANCELLED", "POSTPONED", "ABANDONED"}
+
+
+def reconcile_active(report, rows):
+    """Use an exact native ID and scoped identity checks. The source owns kickoff."""
+    by_native = {(row.provider, row.provider_match_id): row for row in rows}
+    linked = set()
+    matches, failures = [], list(report["failures"])
+    ids = Counter(fixture["id"] for fixture in report["matches"])
+    native_ids = Counter((SOURCE_PROVIDERS.get(fixture["source"]), fixture["source_match_id"])
+                         for fixture in report["matches"])
+    for fixture in report["matches"]:
+        league = fixture["league_id"]
+        native_id = (SOURCE_PROVIDERS.get(fixture["source"]), fixture["source_match_id"])
+        if ids[fixture["id"]] != 1 or native_ids[native_id] != 1:
+            failures.append({"league_id": league, "reason": "AMBIGUOUS_CANONICAL_ID"})
+            continue
+        match = dict(fixture)
+        active = by_native.get(native_id)
+        if active:
+            scoped = (league_id(active.league_id) == league and active.season == match["season"]
+                      and fixture_pair({"home_team": active.home_team, "away_team": active.away_team}, league)
+                      == fixture_pair(match, league))
+            if not scoped or active.id in linked:
+                failures.append({"league_id": league, "reason": "SQL_IDENTITY_CONFLICT"})
+                match["schedule_conflict"] = True
+            else:
+                linked.add(active.id)
+                match["sql_match_id"] = str(active.id)
+                source_start = utc(match["kickoff_time"])
+                if ((source_start and source_start != utc(active.start_time))
+                        or (active.status in TERMINAL and match["status"] not in TERMINAL | {"SOURCE_SCORE_REPORTED"})):
+                    match["schedule_conflict"] = True
+                    failures.append({"league_id": league, "reason": "SQL_SCHEDULE_CONFLICT"})
+        matches.append(match)
+    return {**report, "matches": matches, "failures": failures,
+            "sql_coverage": {"status": "AVAILABLE", "active_matches": len(rows),
+                             "linked_matches": len(linked), "unmatched_matches": len(rows) - len(linked)}}
+
+
+def with_active_fixtures(report, day, now):
+    start, end = day_bounds(day, now=now)
+    try:
+        with contextmanager(read_db)() as session:
+            rows = session.scalars(select(ActiveMatch).where(
+                ActiveMatch.start_time >= start, ActiveMatch.start_time < end,
+            ).order_by(ActiveMatch.id).limit(SQL_DAY_LIMIT + 1)).all()
+            if len(rows) <= SQL_DAY_LIMIT:
+                return reconcile_active(report, rows)
+            status = "ROW_LIMIT"
+    except Exception:
+        status = "UNAVAILABLE"
+    return {**report, "sql_coverage": {"status": status, "active_matches": None,
+                                       "linked_matches": None, "unmatched_matches": None}}

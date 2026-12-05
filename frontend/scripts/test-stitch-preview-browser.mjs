@@ -344,10 +344,13 @@ try {
   await wait(`!!${dailyLink}`);
   await check('daily_seven_league_filters_'+width,"document.querySelectorAll('[aria-label=\"R2 günlük lig seçimi\"] button').length===8");
   await check('v3_daily_fixture_link_'+width,`${dailyLink}.textContent==='Analiz Et' && new URL(${dailyLink}.href).searchParams.get('season')==='2026-2027'`);
+  const predictionPath=new URL('/predictions',base);
+  predictionPath.search=new URL(await evaluate(`${dailyLink}.href`)).search;
   await evaluate(`${dailyLink}.click()`);
   await wait(`!!${section} && ${section}.textContent.includes('Net avantaj yok')`);
   await check('v3_automatic_daily_comparison_'+width,`${section}.textContent.includes('Kesin başlama saati arşivde yok')`);
-  await evaluate(`${section}.querySelector('a[href^="/predictions?"]').click()`);
+  await check('daily_analysis_excludes_prediction_link_'+width,`!${section}.querySelector('a[href^="/predictions?"]')`);
+  await call('Page.navigate',{url:predictionPath.href});
   await wait("!!document.querySelector('#prediction-v3-title') && document.querySelector('main').textContent.includes('Maç öncesi zaman kanıtı yetersiz')");
   await check('v3_prediction_no_overflow_'+width,"document.documentElement.scrollWidth<=innerWidth");
   await check('v3_no_false_history_'+width,"document.querySelector('main').textContent.includes('Doğrulanmış V3 maç öncesi yayın kaydı bulunmuyor')");
