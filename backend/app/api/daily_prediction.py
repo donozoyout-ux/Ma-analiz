@@ -1,4 +1,5 @@
 """V3 daily comparisons, experimental probabilities and evidence-gated evaluation."""
+from collections import Counter
 from contextlib import contextmanager
 from threading import Lock
 from datetime import date, datetime, timedelta
@@ -12,7 +13,8 @@ from sqlalchemy import text
 
 from app.analysis import advanced_match_analysis as descriptive
 from app.analysis import daily_prediction as model
-from app.analysis.daily_preview import cached_history_for_day, prepare_previews
+from app.analysis.bulletin_predictions import build_prediction_bulletin
+from app.analysis.daily_preview import cached_history_for_day, history_cache_key, prepare_previews
 from app.analysis.prediction_publication import LEDGER, RECORD_COLUMNS, publication_matches
 from app.api.analysis_technical import attach_team_metrics
 from app.api.match_center import read_db
@@ -34,6 +36,9 @@ _READY = VerifiedReadCache(ttl_seconds=30, max_entries=64)
 _DAILY_FEED = VerifiedReadCache(ttl_seconds=30, max_entries=2)
 _FIXTURES = VerifiedReadCache(ttl_seconds=30, max_entries=12)
 _FEED_LOCK = Lock()
+_BULLETIN = VerifiedReadCache(ttl_seconds=30, max_entries=18)
+_BULLETIN_PARTIAL = VerifiedReadCache(ttl_seconds=5, max_entries=18)
+_BULLETIN_LOCKS = tuple(Lock() for _ in range(8))
 _FIXTURE_LOCK = Lock()
 fixture_router = APIRouter(prefix="/fixtures", tags=["Verified daily fixtures"])
 feed_router = APIRouter(prefix="/predictions", tags=["Daily prediction feed"])
@@ -75,7 +80,7 @@ def match_scope(selection: ValidatedMatch):
     league, season, day, home, away, match_id = selection
     if match_id and match_id.startswith("fixture:"):
         now = datetime.now(ISTANBUL)
-        report = nearby_fixtures(day, now)
+        report = nearby_fixtures(day, now, max_ahead=14)
         selected = [row for row in report["matches"] if row["league_id"] == league
                     and (row["id"] == match_id.removeprefix("fixture:") or (
                         row["source"] == "OpenLigaDB" and "fixture:openligadb:" + row["source_match_id"] == match_id))
@@ -358,8 +363,8 @@ def open_read_store():
         raise HTTPException(503, detail="R2_ARCHIVE_UNAVAILABLE") from exc
 
 
-def nearby_fixtures(day, now, *, reads=None):
-    if not -3 <= (day - now.astimezone(ISTANBUL).date()).days <= 7 or _season(day) not in SEASONS:
+def nearby_fixtures(day, now, *, reads=None, max_ahead=7):
+    if not -3 <= (day - now.astimezone(ISTANBUL).date()).days <= max_ahead or _season(day) not in SEASONS:
         raise HTTPException(422, detail="DAY_OUT_OF_WINDOW")
 
     def load():
@@ -437,3 +442,66 @@ def model_evaluation(scope_key: Annotated[tuple[str, str], Depends(scope)]):
             "source_evidence": {"archive": "VERIFIED_R2_SOURCE_REPORTED", "publication_ledger": "NOT_CONFIGURED"},
             "excluded": {**result["excluded"], "KICKOFF_UNKNOWN": len(targets)},
             "limitations": ["EXCLUSION_REASONS_OVERLAP", "NO_VERIFIED_PREMATCH_PUBLICATIONS", "KICKOFF_UNKNOWN"]}
+
+@feed_router.get("/bulletin")
+def prediction_bulletin(day: date):
+    started = monotonic()
+    now = datetime.now(ISTANBUL)
+    season = _season(day)
+    if not -3 <= (day - now.date()).days <= 14 or season not in SEASONS:
+        raise HTTPException(422, detail="DAY_OUT_OF_WINDOW")
+    key = (BUCKET, day.isoformat(), season, model.VERSION,
+           tuple(history_cache_key(league, season, day) for league in LEAGUES if not source_block(league, season)))
+    hit = True
+
+    class PartialReport(Exception):
+        pass
+
+    def read():
+        nonlocal hit
+        hit = False
+        try:
+            store = open_read_store()
+        except HTTPException:
+            fixtures = nearby_fixtures(day, now, max_ahead=14)
+            return build_prediction_bulletin(None, ArchiveReads(None, limit=1), fixtures, day, now,
+                                             load_publications=lambda: {}, clock=lambda: datetime.now(ISTANBUL))
+        try:
+            reads = ArchiveReads(store, limit=330, deadline=monotonic() + 15)
+            fixtures = nearby_fixtures(day, now, reads=reads, max_ahead=14)
+            return build_prediction_bulletin(store, reads, fixtures, day, now,
+                                             load_publications=lambda: publication_rows(day),
+                                             clock=lambda: datetime.now(ISTANBUL))
+        finally:
+            store.client.close()
+
+    def verified():
+        result = _BULLETIN_PARTIAL.get(key, read)
+        transient = any("UNAVAILABLE" in item["reason"] or item["reason"] == "SOURCE_COOLDOWN"
+                        for item in result["failures"])
+        metrics = result["metrics"]
+        if transient or metrics["snapshots_rejected"] or "HISTORY_UNAVAILABLE" in metrics["prediction_status_counts"]:
+            raise PartialReport(result)
+        return result
+
+    try:
+        with _BULLETIN_LOCKS[hash(key) % len(_BULLETIN_LOCKS)]:
+            report = _BULLETIN.get(key, verified)
+    except PartialReport as partial:
+        report = partial.args[0]
+    finished_at = datetime.now(ISTANBUL)
+    for row in report["matches"]:
+        if (row["markets"] and row["evidence"]["delivery"] == "PREVIEW"
+                and archive_stamp(row["kickoff"]) <= finished_at):
+            row.update(markets={}, probabilities={}, prediction_status="NO_PREMATCH_RECORD")
+            row["evidence"].pop("calibration", None)
+            row["limitations"].append("NO_PREMATCH_RECORD")
+    metrics = report["metrics"]
+    metrics["prediction_status_counts"] = dict(Counter(row["prediction_status"] for row in report["matches"]))
+    if hit:
+        metrics.update(r2_requests=0, r2_history_requests=0, compute_ms=0, preview_ms=0)
+    metrics.update(cache="HIT" if hit else "MISS", duration_ms=round((monotonic() - started) * 1000, 2))
+    LOGGER.info("prediction_bulletin day=%s cache=%s fixtures=%d r2_requests=%d compute_ms=%.2f duration_ms=%.2f",
+                day, metrics["cache"], len(report["matches"]), metrics["r2_requests"], metrics["compute_ms"],
+                metrics["duration_ms"])
+    return report
