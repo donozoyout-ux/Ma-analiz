@@ -15,6 +15,9 @@ class FakeScopedR2(R2ObjectStore):
     def __init__(self):
         self.bucket = evidence.BUCKET
         self.memory = InMemoryObjectStore()
+        self._pilot_session_scoped = True
+        self._pilot_scope_prefix = evidence.scope_prefix(
+            evidence.EVIDENCE, pilot.LEAGUE, "2026-2027", NOW.date().isoformat())
 
     def put_object_if_absent(self, *args, **kwargs):
         return self.memory.put_object_if_absent(*args, **kwargs)
@@ -112,4 +115,44 @@ def test_never_writes_cross_day_or_with_extra_grants(clock, monkeypatch):
         pilot.apply_exact_plan({**plan, "day": "2026-12-06"}, memory, writer,
                                approvals=grants, clock=lambda: clock[0],
                                scoped_credentials_verified=True)
+    assert writer.memory.list_objects() == []
+
+
+def test_scoped_writer_requires_session_token_and_exact_date(monkeypatch):
+    from types import SimpleNamespace
+    created = []
+
+    def fake_client(service, **kwargs):
+        created.append((service, kwargs))
+        return SimpleNamespace()
+
+    monkeypatch.setattr("app.storage.r2.boto3.client", fake_client)
+    url = "https://example.r2.cloudflarestorage.com"
+    prefix = evidence.scope_prefix(evidence.EVIDENCE, pilot.LEAGUE,
+                                   "2026-2027", NOW.date().isoformat())
+    with pytest.raises(PermissionError, match="PILOT_TEMP_CREDENTIALS_UNVERIFIED"):
+        pilot.writer_with_temporary_credentials(
+            day=NOW.date(), endpoint=url, access_key_id="test-access",
+            secret_access_key="test-secret", session_token="", verified_prefix=prefix)
+    with pytest.raises(PermissionError, match="PILOT_TEMP_CREDENTIALS_UNVERIFIED"):
+        pilot.writer_with_temporary_credentials(
+            day=NOW.date(), endpoint=url, access_key_id="test-access",
+            secret_access_key="test-secret", session_token="fake-session", verified_prefix="other/")
+    assert not created
+    writer = pilot.writer_with_temporary_credentials(
+        day=NOW.date(), endpoint=url, access_key_id="test-access",
+        secret_access_key="test-secret", session_token="fake-session", verified_prefix=prefix)
+    assert writer._pilot_scope_prefix == prefix
+    assert created[0][1]["aws_session_token"] == "fake-session"
+    assert created[0][1]["aws_access_key_id"] == "test-access"
+
+
+def test_writer_without_validated_session_markers_rejected(clock, monkeypatch):
+    planned, memory = made_plan(clock, monkeypatch)
+    writer = FakeScopedR2()
+    del writer._pilot_session_scoped
+    grants = {x["key"]: x["exact_object_approval"] for x in planned["objects"]}
+    with pytest.raises(PermissionError, match="PILOT_NOT_AUTHORIZED"):
+        pilot.apply_exact_plan(planned, memory, writer, approvals=grants,
+                               clock=lambda: clock[0], scoped_credentials_verified=True)
     assert writer.memory.list_objects() == []
