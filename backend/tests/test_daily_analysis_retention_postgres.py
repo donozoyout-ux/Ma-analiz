@@ -10,7 +10,9 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateSchema
 
-from app.api.match_center import IndexedHistory
+from app.api import match_center
+from app.api.daily_fixtures import with_active_fixtures
+from app.api.match_center import ISTANBUL, IndexedHistory
 from app.core.config import Settings
 from app.db.base import Base
 from app.jobs.daily_analysis_snapshot import read_snapshot
@@ -25,7 +27,7 @@ from test_daily_analysis_worker import DAY, LEAGUE, SEASON, put_day
 from test_lifecycle import NOW, fixture as match_fixture
 
 
-def test_read_only_postgres_retention_requires_daily_snapshot_and_approval():
+def test_read_only_postgres_retention_requires_daily_snapshot_and_approval(monkeypatch):
     url = os.environ.get("DAILY_ANALYSIS_TEST_POSTGRES_URL")
     if not url:
         pytest.skip("Dedicated loopback PostgreSQL database was not configured")
@@ -67,6 +69,17 @@ def test_read_only_postgres_retention_requires_daily_snapshot_and_approval():
             ))
             session.commit()
             assert lifecycle.archive_early(session, store, now=NOW)["records_written"] >= 2
+
+        monkeypatch.setattr(match_center, "read_engine", lambda: engine)
+        fixture_day = match.start_time.astimezone(ISTANBUL).date()
+        bulletin = with_active_fixtures({"failures": [], "matches": [{
+            "id": "fixture-test", "league_id": LEAGUE, "season": match.season,
+            "home_team": "A", "away_team": "B", "source": "OpenLigaDB",
+            "source_match_id": match.provider_match_id, "kickoff_time": match.start_time.isoformat(),
+            "status": "FINISHED",
+        }]}, fixture_day, NOW)
+        assert bulletin["sql_coverage"]["linked_matches"] == 1
+        assert bulletin["matches"][0]["sql_match_id"] == str(match_id)
 
         with storage_session(settings, readonly=True) as session:
             assert session.scalar(text("SHOW transaction_read_only")) == "on"

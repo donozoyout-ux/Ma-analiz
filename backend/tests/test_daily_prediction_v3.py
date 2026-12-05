@@ -132,3 +132,24 @@ def test_staged_migration_compiles_without_database_connection():
     assert "published_at < kickoff" in sql.getvalue()
     assert "PRIMARY KEY (league, season, match_id, model_version)" in sql.getvalue()
     assert "DROP TABLE daily_prediction_v3_ledger" in sql.getvalue()
+
+
+def test_historical_backtest_separates_retrospective_from_observed_before_kickoff():
+    cutoff = at(20)
+    history, target = rows_for(cutoff.date())
+    audit_at = at(27)
+    late = [{**row, "league": "de.bl1", "observed_at": at(21)} for row in history]
+    target = {**target, "league": "de.bl1", "regulation": [2, 1], "observed_at": at(21)}
+    result = model.historical_backtest(late, [target], as_of=audit_at)
+    assert result["evaluated"] == 0 and result["models"][model.VERSION] == {}
+    retrospective = model.historical_backtest(late, [target], as_of=audit_at,
+                                               require_prematch_observations=False)
+    assert retrospective["evaluated"] == retrospective["retrospective_only"] == 1
+    for comparator in ("league_poisson", "elo", model.VERSION):
+        assert retrospective["models"][comparator]["1X2"]["n"] == 1
+    assert set(retrospective["models"]["elo"]) == {"1X2"}
+    assert model.historical_backtest([{**row, "observed_at": None} for row in late], [target],
+                                     as_of=audit_at, require_prematch_observations=False)["evaluated"] == 0
+    with pytest.raises(ValueError, match="BACKTEST_SCOPE_NOT_CHRONOLOGICAL"):
+        model.historical_backtest([*late, {**target, "id": "future", "date": "2025-01-22"}],
+                                  [target], as_of=audit_at, require_prematch_observations=False)

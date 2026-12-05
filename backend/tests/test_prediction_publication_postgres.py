@@ -25,7 +25,7 @@ def test_publication_clock_idempotency_and_feed_postgres():
     assert parsed.hostname in {"127.0.0.1", "localhost"} and parsed.path == "/daily_analysis_ci"
     engine = create_engine(url)
     try:
-        with engine.begin() as conn:
+        with engine.connect() as conn:
             assert conn.scalar(text("SELECT current_database()")) == "daily_analysis_ci"
             conn.execute(text("""
                 CREATE TEMP TABLE daily_prediction_v3_ledger (
@@ -77,7 +77,19 @@ def test_publication_clock_idempotency_and_feed_postgres():
             feed_time = first["published_at"] + timedelta(seconds=1)
             readback = build_feed(store, day, feed_time, {receipt: first}, ai_configured=False)
             assert not readback["published"]
-            confirmed = {**first, "committed_at": feed_time}
+            tracking = conn.scalar(text("SHOW track_commit_timestamp"))
+            conn.commit()
+            if tracking == "on":
+                committed_at = conn.scalar(text("""
+                    SELECT pg_xact_commit_timestamp(xmin) FROM pg_temp.daily_prediction_v3_ledger
+                    WHERE publication_receipt = :receipt
+                """), {"receipt": receipt})
+                assert committed_at is not None and first["published_at"] <= committed_at < kickoff
+                feed_time = conn.scalar(text("SELECT clock_timestamp()"))
+            else:
+                # Exercise the gate with simulated provenance on clusters without commit tracking.
+                committed_at = feed_time
+            confirmed = {**first, "committed_at": committed_at}
             assert publication_matches(confirmed, key, checksum, candidate, feed_time,
                                        archived_at=store.head_object(key).last_modified, require_commit=True)
             readback = build_feed(store, day, feed_time, {receipt: confirmed}, ai_configured=False)

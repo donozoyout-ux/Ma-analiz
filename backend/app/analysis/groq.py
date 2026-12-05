@@ -19,7 +19,7 @@ class GroqError(RuntimeError):
 
 def provider_error(status):
     return {401: "HTTP_401", 403: "HTTP_403", 404: "MODEL_NOT_FOUND", 429: "HTTP_429"}.get(
-        status, "HTTP_5XX" if status >= 500 else "HTTP_ERROR")
+        status, "HTTP_5XX" if status >= 500 else f"HTTP_{status}" if 400 <= status < 500 else "HTTP_ERROR")
 
 
 _health_lock = Lock()

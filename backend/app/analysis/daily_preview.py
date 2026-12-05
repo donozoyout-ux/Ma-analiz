@@ -6,7 +6,7 @@ from time import monotonic
 
 from app.analysis import advanced_match_analysis as descriptive, daily_prediction as model
 from app.analysis.archive_readback import read_analysis_archive, read_legacy_history
-from app.analysis.r2_match_analysis import cutoff_at, deduplicate
+from app.analysis.r2_match_analysis import ISTANBUL, cutoff_at, deduplicate
 from app.analysis.verified_read_cache import VerifiedReadCache
 from app.jobs.daily_analysis_snapshot import canonical
 from app.jobs.daily_analysis_worker import ArchiveReads
@@ -43,7 +43,8 @@ def cached_history_for_day(store, league, season, day):
 
 def candidate(row, now):
     kickoff = archive_stamp(row["kickoff_time"])
-    return (row["score"] is None and row["status"] in {"SCHEDULED", "FIXTURE_ONLY"}
+    return (not row.get("schedule_conflict") and row["date"] >= now.astimezone(ISTANBUL).date().isoformat()
+            and row["score"] is None and row["status"] in {"SCHEDULED", "FIXTURE_ONLY"}
             and (kickoff is None or kickoff > now))
 
 

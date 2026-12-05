@@ -35,13 +35,14 @@ function useReport<T>(endpoint: string, query: string) {
   useEffect(() => {
     if (!query) return;
     const controller = new AbortController();
-    fetch(`/api/v1/analysis/v3/${endpoint}?${query}`, { signal: controller.signal, cache: "no-store" })
+    const timeout = AbortSignal.timeout(15000);
+    fetch(`/api/v1/analysis/v3/${endpoint}?${query}`, { signal: AbortSignal.any([controller.signal, timeout]), cache: "no-store" })
       .then(async response => {
         const data = await response.json();
         if (!response.ok) throw new Error(reasons[data.detail] ?? "Doğrulanmış arşiv şu anda okunamadı.");
         if (!controller.signal.aborted) setResult({ query, data });
       })
-      .catch(error => { if (!controller.signal.aborted) setResult({ query, error: error.message }); });
+      .catch(error => { if (!controller.signal.aborted) setResult({ query, error: timeout.aborted ? "Tahmin isteği zaman aşımına uğradı." : error.message }); });
     return () => controller.abort();
   }, [endpoint, query]);
   return result?.query === query ? result : undefined;
