@@ -218,11 +218,11 @@ def test_permitted_team_metrics_use_latest_revision_and_do_not_impute_red_cards(
     home, away = match.home_team, match.away_team
     metrics = team_metrics(session, "de.bl1", match.season, [home, away], NOW)
     assert metrics[home]["metrics"] == {
-        "corners_for": {"average": 6, "matches": 1},
-        "corners_against": {"average": 0, "matches": 1},
-        "yellow_cards": {"average": 2, "matches": 1},
+        "corners_for": {"average": 6, "total": 6, "matches": 1},
+        "corners_against": {"average": 0, "total": 0, "matches": 1},
+        "yellow_cards": {"average": 2, "total": 2, "matches": 1},
     }
-    assert metrics[away]["metrics"]["corners_for"] == {"average": 0, "matches": 1}
+    assert metrics[away]["metrics"]["corners_for"] == {"average": 0, "total": 0, "matches": 1}
     receipts = []
     archived = team_metrics(session, "de.bl1", match.season, [home, away], NOW, archive_receipts=receipts)
     assert archived[home]["status"] == "NOT_AVAILABLE" and not receipts
@@ -234,6 +234,45 @@ def test_permitted_team_metrics_use_latest_revision_and_do_not_impute_red_cards(
     assert all(len(r["sha256"]) == 64 for r in receipts)
     session.delete(permission)
     session.commit()
-    assert team_metrics(session, "de.bl1", match.season, [home, away], NOW)[home] == {
-        "status": "NOT_AVAILABLE", "metrics": {},
-    }
+    assert team_metrics(session, "de.bl1", match.season, [home, away], NOW)[home]["status"] == "NOT_AVAILABLE"
+
+
+def test_technical_windows_mix_sql_and_ledger_without_counting_copies(session):
+    from app.api.analysis_technical import archive_stats, api_history, team_metrics
+    from app.models import ActiveStatistic
+
+    match, _ = fixture(session)
+    reference = "https://example.com/test-technical-grant"
+    licence = "Offline test grant"
+    session.add(SystemSetting(key="source-reuse-policy:openligadb", value={
+        "approved": True, "provider": "openligadb", "datasets": ["statistics"], "licence": licence,
+        "reference": reference, "attribution": "Offline fixture",
+    }))
+    common = dict(match_id=match.id, provider=match.provider, provider_match_id=match.provider_match_id,
+                  unit="count", period="ftstat", source_url="https://example.com/stats", licence=licence,
+                  permission_reference=reference, expires_at=NOW + timedelta(hours=1),
+                  observed_at=NOW - timedelta(hours=4), verified_at=NOW - timedelta(hours=4))
+    session.add(ActiveStatistic(**common, provider_statistic_id="real-zero", name="Yellow Cards", home_value=0, away_value=0))
+    session.commit()
+    store = InMemoryObjectStore()
+    assert lc.archive_early(session, store, now=NOW)["records_written"] == 3
+    names = [match.home_team, match.away_team]
+    from app.analysis.r2_match_analysis import ISTANBUL, team_key
+    played = lc.aware(match.start_time).astimezone(ISTANBUL).date()
+    def game(day, opponent):
+        return dict(date=day.isoformat(), home_team=names[0], away_team=opponent,
+                    regulation=[1, 1], observed_at=NOW - timedelta(hours=1))
+    history = [game(played, names[1])] + [game(played - timedelta(days=i), f"Other {i}") for i in range(1, 19)]
+    history += [game(played + timedelta(days=1), f"Recent {i}") for i in range(6)]
+    history += [game(played + timedelta(days=3), "Future")]
+    scope = api_history(history, set(map(team_key, names)), NOW)
+    assert len(archive_stats(session, "de.bl1", match.season, scope, NOW, store=store)) == 1
+    result = team_metrics(session, "de.bl1", match.season, names, NOW, history=history, store=store)
+    windows = result[names[0]]["windows"]
+    assert [windows[str(n)]["fixtures"] for n in (5, 10, 20)] == [5, 10, 20]
+    assert not windows["5"]["metrics"]
+    assert windows["10"]["home"]["yellow_cards"] == {"average": 0, "total": 0, "matches": 1}
+    assert windows["20"]["metrics"]["yellow_cards"]["matches"] == 1
+    session.add(ActiveStatistic(**common, provider_statistic_id="conflict", name="Yellow Cards", home_value=1, away_value=0))
+    session.commit()
+    assert not team_metrics(session, "de.bl1", match.season, names, NOW, history=history, store=store)[names[0]]["metrics"]

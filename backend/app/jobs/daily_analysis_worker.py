@@ -80,7 +80,7 @@ def build_analysis_entry(fixture, day, history, technical_session=None):
     latest = max((row["observed_at"] for row in used), default=None)
     technical_receipts = []
     technical = (team_metrics(technical_session, fixture["league"], fixture["season"], [home, away], cutoff,
-                              archive_receipts=technical_receipts) if technical_session is not None else {})
+                              archive_receipts=technical_receipts, history=history) if technical_session is not None else {})
     for team in report["teams"]:
         result = technical.get(team["team"], {"status": "NOT_AVAILABLE"})
         team["technical"] = {**result, "metrics": {**dict.fromkeys(METRIC_NAMES), **result.get("metrics", {})}}

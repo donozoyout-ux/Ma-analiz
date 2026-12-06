@@ -8,6 +8,7 @@ import styles from "./r2-learning.module.css";
 import advanced from "./advanced-match-analysis.module.css";
 import { AnalysisNotice, WindowCard, formWindows, type Technical } from "./team-analysis-card";
 import { EvaluationCard, MatchBanner, MatchDashboard } from "./advanced-match-dashboard";
+import { AnalysisProgress } from "./analysis-progress";
 
 const leagues = ["Bundesliga", "Premier League", "La Liga", "Ligue 1", "Serie A", "Belçika Pro League", "Süper Lig"];
 const tabs = ["Genel Analiz", "Takım Formu", "Gol İstatistikleri", "Ev / Deplasman", "Takım Karşılaştırması"] as const;
@@ -275,10 +276,14 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
     <nav aria-label="Gelişmiş analiz bölümleri" className={advanced.tabs}>
       {tabs.map((title, index) => <button key={title} type="button" aria-pressed={tab === index} onClick={() => setTab(index)}>{title}</button>)}
     </nav>
-    {error ? <p role="alert">{error} <button type="button" onClick={() => {
-      if (dailyEnabled) { setDailyResult(undefined); setRetry(value => value + 1); }
-      else setSubmitted(previous => ({ ...previous, attempt: previous.attempt + 1 }));
-    }}>Yeniden dene</button></p> : !report ? <p role="status">
+    <AnalysisProgress key={dailyEnabled ? `daily:${daily?.matchId}:${retry}` : `manual:${submitted.attempt}`}
+      pending={!report && !error && (active || (dailyEnabled && !blocked))} complete={Boolean(report)} error={error}
+      onCancel={() => { setDailyEnabled(false); setSubmitted(previous => ({ ...previous, query: "" })); }}
+      onRetry={() => {
+        if (dailyEnabled) { setDailyResult(undefined); setRetry(value => value + 1); }
+        else setSubmitted(previous => ({ ...previous, attempt: previous.attempt + 1 }));
+      }}>
+    {!report ? <p role="status">
       {dailyEnabled && !blocked ? "Hazır analiz aranıyor. Gerekirse doğrulanmış verilerden hesaplanacak…"
         : active ? "Doğrulanmış skorlar okunuyor…" : "Takımları seçip analizi çalıştırın."}
     </p> : <>
@@ -332,5 +337,6 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
         </div>
       </details>
     </>}
+    </AnalysisProgress>
   </section>;
 }
