@@ -10,7 +10,9 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import hashlib
 import json
+import unicodedata
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, inspect, select, tuple_
 
@@ -22,6 +24,7 @@ from app.storage.archive import SQLArchiveTracker, _verify_object, archive_parti
 from app.storage.r2 import parquet_bytes
 
 FORMAT = "lifecycle-v1"
+TECHNICAL_FIXTURE_PREFIX = "lifecycle-fixture-"
 LOCK_ID = 480000000001
 DATASETS = {ActiveMatch: "matches", MatchResult: "results", ActiveOdds: "odds",
             ActiveStatistic: "statistics", Prediction: "predictions", MatchAnalysis: "analyses",
@@ -45,6 +48,12 @@ def canonical(value):
 
 def json_bytes(value):
     return json.dumps(canonical(value), sort_keys=True, ensure_ascii=True, separators=(",", ":")).encode()
+
+
+def technical_fixture_prefix(day, home, away):
+    teams = [" ".join(unicodedata.normalize("NFKC", team).casefold().split()) for team in (home, away)]
+    identity = hashlib.sha256(json_bytes([str(day), *teams])).hexdigest()[:32]
+    return f"{TECHNICAL_FIXTURE_PREFIX}{identity}-"
 
 
 def sql_snapshot(entity):
@@ -194,7 +203,11 @@ def make_record(session, match, entity, *, now, hours):
     row["available_at"] = max((aware(t) for t in stamps if t), default=aware(match.start_time))
     payload = parquet_bytes([row])
     checksum = hashlib.sha256(payload).hexdigest()
-    part = "lifecycle-" + hashlib.sha256(reference(entity).encode()).hexdigest()[:20] + "-" + checksum
+    prefix = "lifecycle-"
+    if isinstance(entity, ActiveStatistic) and match.provider == "bzzoiro":
+        local_day = aware(match.start_time).astimezone(ZoneInfo("Europe/Istanbul")).date()
+        prefix = technical_fixture_prefix(local_day, home, away)
+    part = prefix + hashlib.sha256(reference(entity).encode()).hexdigest()[:20] + "-" + checksum
     day = aware(match.start_time).date()
     from app.storage.archive import _safe_partition
     for value in (season, league): _safe_partition(value)

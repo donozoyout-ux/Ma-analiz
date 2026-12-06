@@ -9,7 +9,7 @@ from uuid import UUID
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from app.analysis.advanced_match_analysis import WINDOWS
 from app.analysis.r2_match_analysis import ISTANBUL, available_seasons, team_key
@@ -60,16 +60,25 @@ def usable(session, match, result, stat, cutoff, snapshot_only):
 
 def archive_stats(session, league, season, candidates, cutoff, *, store=None):
     """Only inspect ledger-addressed partitions near the selected fixtures."""
-    prefixes = [f"statistics/season={season}/league={alias}/date={day}/"
-                for day in sorted({key[0] for key in candidates}) for alias in ALIASES.get(league, (league,))]
-    if not prefixes:
+    if not candidates:
         return []
     # Lifecycle partitions are UTC and fixtures are scoped in Istanbul time.
-    previous = [f"statistics/season={season}/league={alias}/date={date.fromisoformat(day) - timedelta(days=1)}/"
-                for day in sorted({key[0] for key in candidates}) for alias in ALIASES.get(league, (league,))]
+    days = set()
+    fixtures = set()
+    for day, home, away in candidates:
+        marker = lifecycle.technical_fixture_prefix(day, home, away)
+        for alias in ALIASES.get(league, (league,)):
+            for utc_day in (day, date.fromisoformat(day) - timedelta(days=1)):
+                prefix = f"statistics/season={season}/league={alias}/date={utc_day}/"
+                days.add(prefix)
+                fixtures.add(f"{prefix}part={marker}")
+    legacy = and_(
+        ~ArchiveJob.r2_key.contains(f"/part={lifecycle.TECHNICAL_FIXTURE_PREFIX}"),
+        or_(*(ArchiveJob.r2_key.startswith(prefix) for prefix in sorted(days))),
+    )
     ledgers = session.scalars(select(ArchiveJob).where(
         ArchiveJob.dataset_type == "statistics", ArchiveJob.status == "VERIFIED",
-        or_(*(ArchiveJob.r2_key.startswith(prefix) for prefix in set(prefixes + previous))),
+        or_(legacy, *(ArchiveJob.r2_key.startswith(prefix) for prefix in sorted(fixtures))),
     ).order_by(ArchiveJob.r2_key).limit(MAX_ARCHIVE_PARTS + 1)).all()
     if len(ledgers) > MAX_ARCHIVE_PARTS:
         raise ValueError("TECHNICAL_ARCHIVE_SCOPE_LIMIT")

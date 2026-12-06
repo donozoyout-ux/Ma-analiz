@@ -283,3 +283,42 @@ def test_technical_windows_mix_sql_and_ledger_without_counting_copies(session):
     session.add(ActiveStatistic(**common, provider_statistic_id="conflict", name="Yellow Cards", home_value=1, away_value=0))
     session.commit()
     assert not team_metrics(session, "de.bl1", match.season, names, NOW, history=history, store=store)[names[0]]["metrics"]
+
+
+
+def test_bzzoiro_technical_reader_ignores_unrelated_fixture_parts_on_selected_dates(session):
+    from app.api.analysis_technical import MAX_ARCHIVE_PARTS, archive_stats, fixture_key
+    from app.analysis.r2_match_analysis import ISTANBUL
+    from app.models import ActiveStatistic
+
+    match, result = fixture(session)
+    match.provider = result.provider = "bzzoiro"
+    reference = "https://example.com/test-technical-grant"
+    licence = "Offline test grant"
+    session.add(SystemSetting(key="source-reuse-policy:bzzoiro", value={
+        "approved": True, "provider": "bzzoiro", "datasets": ["matches", "results", "statistics"],
+        "licence": licence, "reference": reference, "attribution": "Offline fixture",
+    }))
+    session.add(ActiveStatistic(
+        match_id=match.id, provider=match.provider, provider_match_id=match.provider_match_id,
+        provider_statistic_id="test-corners", name="Corner Kicks", unit="count", period="ftstat",
+        source_url="https://example.com/stats", licence=licence, permission_reference=reference,
+        expires_at=NOW + timedelta(hours=1), observed_at=NOW - timedelta(hours=4),
+        verified_at=NOW - timedelta(hours=4), home_value=0, away_value=2,
+    ))
+    session.commit()
+    store = InMemoryObjectStore()
+    assert lc.archive_early(session, store, now=NOW)["records_written"] == 3
+    kickoff = lc.aware(match.start_time)
+    day = kickoff.astimezone(ISTANBUL).date()
+    row_key = fixture_key(day.isoformat(), match.home_team, match.away_team)
+    prefix = lc.technical_fixture_prefix(day, "Other home", "Other away")
+    for revision in range(MAX_ARCHIVE_PARTS + 1):
+        session.add(ArchiveJob(archive_date=kickoff.date(), dataset_type="statistics", status="VERIFIED",
+            league="de.bl1", verified_at=NOW, row_count=1, checksum="a"*64,
+            r2_key=f"statistics/season={match.season}/league=de.bl1/date={kickoff.date()}/part={prefix}{revision}.parquet"))
+    session.commit()
+    returned = archive_stats(session, "de.bl1", match.season,
+                             {row_key: {(result.home_score, result.away_score)}}, NOW, store=store)
+    assert len(returned) == 1
+    assert (returned[0][3].home_value, returned[0][3].away_value) == (0, 2)
