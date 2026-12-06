@@ -277,12 +277,13 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       {tabs.map((title, index) => <button key={title} type="button" aria-pressed={tab === index} onClick={() => setTab(index)}>{title}</button>)}
     </nav>
     <AnalysisProgress key={dailyEnabled ? `daily:${daily?.matchId}:${retry}` : `manual:${submitted.attempt}`}
-      pending={!report && !error && (active || (dailyEnabled && !blocked))} complete={Boolean(report)}
-      onCancel={() => { setDailyEnabled(false); setSubmitted(previous => ({ ...previous, query: "" })); }}>
-    {error ? <p role="alert">{error} <button type="button" onClick={() => {
-      if (dailyEnabled) { setDailyResult(undefined); setRetry(value => value + 1); }
-      else setSubmitted(previous => ({ ...previous, attempt: previous.attempt + 1 }));
-    }}>Yeniden dene</button></p> : !report ? <p role="status">
+      pending={!report && !error && (active || (dailyEnabled && !blocked))} complete={Boolean(report)} error={error}
+      onCancel={() => { setDailyEnabled(false); setSubmitted(previous => ({ ...previous, query: "" })); }}
+      onRetry={() => {
+        if (dailyEnabled) { setDailyResult(undefined); setRetry(value => value + 1); }
+        else setSubmitted(previous => ({ ...previous, attempt: previous.attempt + 1 }));
+      }}>
+    {!report ? <p role="status">
       {dailyEnabled && !blocked ? "Hazır analiz aranıyor. Gerekirse doğrulanmış verilerden hesaplanacak…"
         : active ? "Doğrulanmış skorlar okunuyor…" : "Takımları seçip analizi çalıştırın."}
     </p> : <>

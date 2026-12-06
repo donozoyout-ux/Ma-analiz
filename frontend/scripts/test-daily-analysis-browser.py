@@ -133,6 +133,17 @@ def exercise_loader(browser, width, outcome):
     page = context.new_page()
     paused = []
     requests = []
+    page.add_init_script("""
+        window.loaderPhases = [];
+        new MutationObserver(() => {
+            const loader = document.querySelector('body > [data-phase]');
+            if (loader) window.loaderPhases.push({
+                phase: loader.dataset.phase,
+                value: loader.querySelector('[role="progressbar"]')?.getAttribute('aria-valuenow'),
+            });
+        }).observe(document, { subtree: true, childList: true, attributes: true,
+                              attributeFilter: ["data-phase"] });
+    """)
     if outcome == "timeout":
         page.add_init_script("""
             const timeout = AbortSignal.timeout.bind(AbortSignal);
@@ -160,17 +171,39 @@ def exercise_loader(browser, width, outcome):
         page.get_by_role("region", name="Yedi lig günlük R2 fikstürü").get_by_role("link", name="Analiz Et").click()
         loading = page.get_by_role("progressbar", name="Tahmini ilerleme")
         expect(loading).to_be_visible()
+        overlay = page.get_by_role("region", name="Maç analizi", exact=True)
+        assert overlay.evaluate("""element => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            const { position, zIndex } = getComputedStyle(element);
+            return element.parentElement === document.body && position === "fixed" &&
+                   zIndex === "99999" && x === 0 && y === 0 &&
+                   width === innerWidth && height === innerHeight;
+        }""")
+        assert page.locator(".shell").evaluate("""shell =>
+            getComputedStyle(shell).visibility === "hidden" && !!shell.closest("[inert]")""")
+        assert page.evaluate("""[document.documentElement, document.body]
+            .every(node => getComputedStyle(node).overflowY === "hidden")""")
         assert int(loading.get_attribute("aria-valuenow")) < 100
+        assert loading.evaluate("""element => {
+            const { x, y, width, height } = element.getBoundingClientRect();
+            return Math.abs(x + width / 2 - innerWidth / 2) < 1 &&
+                   Math.abs(y + height / 2 - innerHeight / 2) < 1;
+        }""")
+        balls = overlay.get_by_text("⚽", exact=True)
+        expect(balls).to_have_count(3)
+        animation = balls.first.evaluate("(ball) => getComputedStyle(ball.parentElement).animationName")
         if width == 768:
-            assert page.get_by_text("⚽", exact=True).first.evaluate("(ball) => getComputedStyle(ball).animationName") == "none"
+            assert animation == "none"
+        else:
+            assert animation != "none"
         if outcome == "success":
             if directory := os.getenv("MA_V53_LOADER_SCREENSHOTS"):
                 path = Path(directory)
-                loading.scroll_into_view_if_needed()
-                page.screenshot(path=path / f"MA-ANALIZ-V5.3-Yukleyici-{width}px.png", animations="disabled")
+                page.screenshot(path=path / f"MA-ANALIZ-V5.3-Tam-Ekran-{width}px.png", animations="disabled")
+            assert not page.evaluate("window.loaderPhases.some(({ value }) => value === '100')")
             paused.pop(0).fulfill(json={"analysis_delivery": "COMPUTED", "teams": [team(HOME), team(AWAY)],
                                         "status": "INSUFFICIENT_DATA", "assessment": None, "mode": "historical"})
-            expect(page.get_by_role("progressbar", name="Analiz tamamlandı")).to_have_attribute("aria-valuenow", "100")
+            page.wait_for_function("window.loaderPhases.some(({ phase, value }) => phase === 'complete' && value === '100')")
             expect(page.get_by_role("heading", name="Takım formu", exact=True)).to_be_visible()
             assert len(requests) == 1
         elif outcome == "cancel":
@@ -187,6 +220,15 @@ def exercise_loader(browser, width, outcome):
             page.get_by_role("button", name="Yeniden dene").click()
             expect(loading).to_be_visible()
             assert len(requests) == 2
+            if outcome == "error":
+                paused.pop(0).fulfill(status=503, json={"detail": "VERIFIED_ARCHIVE_UNAVAILABLE"})
+            page.get_by_role("button", name="Geri dön").click()
+            assert not page.evaluate("window.loaderPhases.some(({ value }) => value === '100')")
+        expect(overlay).to_have_count(0)
+        expect(page.locator(".shell")).to_be_visible()
+        assert page.locator(".shell").evaluate('shell => !shell.closest("[inert]")')
+        assert page.evaluate("""[document.documentElement, document.body]
+            .every(node => node.style.overflow !== "hidden")""")
         print(f"Chromium {width}px loader {outcome} PASS")
     finally:
         for route in paused:
