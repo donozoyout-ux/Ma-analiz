@@ -273,6 +273,13 @@ def test_technical_windows_mix_sql_and_ledger_without_counting_copies(session):
     assert not windows["5"]["metrics"]
     assert windows["10"]["home"]["yellow_cards"] == {"average": 0, "total": 0, "matches": 1}
     assert windows["20"]["metrics"]["yellow_cards"]["matches"] == 1
+    next_season = "2027-2028"
+    cross_season = [
+        {**row, "season": match.season if row["date"] <= played.isoformat() else next_season}
+        for row in history
+    ]
+    combined = team_metrics(session, "de.bl1", next_season, names, NOW, history=cross_season, store=store)
+    assert combined[names[0]]["windows"] == windows
     session.add(ActiveStatistic(**common, provider_statistic_id="conflict", name="Yellow Cards", home_value=1, away_value=0))
     session.commit()
     assert not team_metrics(session, "de.bl1", match.season, names, NOW, history=history, store=store)[names[0]]["metrics"]
