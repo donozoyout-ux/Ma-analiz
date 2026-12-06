@@ -331,6 +331,22 @@ def test_enrich_from_incidents_fills_referee_and_cards():
     assert enriched["away_red_cards"] == 1
 
 
+def test_statistics_zero_and_missing_values_survive_incident_enrichment():
+    provider = _make_provider()
+    match = provider.normalize_event(EVENT_DETAIL)
+    stats = {"stats": {"home": {"yellow_cards": 0, "red_cards": False},
+                       "first_half": {"home": {"corner_kicks": 0}}}}
+    enriched = provider.enrich_from_statistics(match, stats)
+    report = provider.enrich_from_incidents(enriched, {"incidents": [
+        {"type": "card", "card_type": "yellow", "is_home": True},
+        {"type": "card", "card_type": "red", "is_home": True, "rescinded": True},
+        {"type": "card", "card_type": "red", "team": "unidentified"},
+    ]})
+    assert report["first_half_home_corners"] == report["home_yellow_cards"] == 0
+    assert report["first_half_away_corners"] is None
+    assert report["home_red_cards"] is None and report["away_red_cards"] is None
+
+
 def test_quota_status():
     provider = _make_provider()
     status = provider.quota_status()

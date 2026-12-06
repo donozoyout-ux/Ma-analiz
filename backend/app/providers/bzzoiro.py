@@ -497,7 +497,8 @@ class BzzoiroProvider:
             "source_licence": "bzzoiro",
         }
 
-    def enrich_from_statistics(self, match: dict, stats_payload: dict) -> dict:
+    @staticmethod
+    def enrich_from_statistics(match: dict, stats_payload: dict) -> dict:
         """Merge technical statistics from /events/{id}/stats/ into a match dict.
 
         Field names are discovered from the first live response; this method
@@ -524,11 +525,8 @@ class BzzoiroProvider:
                 ("red_cards", "red_card_count"),
             ):
                 value = side_stats.get(key)
-                if value is not None and enriched[f"{prefix}{field}"] is None:
-                    try:
-                        enriched[f"{prefix}{field}"] = int(value)
-                    except (TypeError, ValueError):
-                        pass
+                if type(value) is int and value >= 0 and enriched.get(f"{prefix}{field}") is None:
+                    enriched[f"{prefix}{field}"] = value
         first_half = stats.get("first_half") if isinstance(stats.get("first_half"), dict) else {}
         if isinstance(first_half, dict):
             for side in ("home", "away"):
@@ -536,12 +534,10 @@ class BzzoiroProvider:
                 if not isinstance(side_fh, dict):
                     continue
                 prefix = "first_half_" + ("home_" if side == "home" else "away_")
-                value = side_fh.get("corner_kicks") or side_fh.get("corners") or side_fh.get("corner_count")
-                if value is not None and enriched[prefix + "corners"] is None:
-                    try:
-                        enriched[prefix + "corners"] = int(value)
-                    except (TypeError, ValueError):
-                        pass
+                value = next((side_fh[key] for key in ("corner_kicks", "corners", "corner_count")
+                              if type(side_fh.get(key)) is int and side_fh[key] >= 0), None)
+                if value is not None and enriched.get(prefix + "corners") is None:
+                    enriched[prefix + "corners"] = value
         return enriched
 
     def enrich_from_incidents(self, match: dict, incidents_payload: dict) -> dict:
@@ -550,6 +546,7 @@ class BzzoiroProvider:
         incidents = incidents_payload.get("incidents") if isinstance(incidents_payload, dict) else None
         if not isinstance(incidents, list):
             return enriched
+        aggregated = {}
         for incident in incidents:
             if not isinstance(incident, dict):
                 continue
@@ -561,34 +558,26 @@ class BzzoiroProvider:
                 name = incident.get("name") or incident.get("referee")
                 if isinstance(name, str) and name.strip() and enriched["referee"] is None:
                     enriched["referee"] = name.strip()
-            elif incident_type == "card" and card_type in {"yellow", "yellow_card"}:
-                if is_home is True:
-                    side = "home"
-                elif is_home is False:
-                    side = "away"
-                else:
-                    side = "home" if str(player_team).strip().lower() == str(match["home_team"]).strip().lower() else "away"
-                prefix = "home_" if side == "home" else "away_"
-                current = enriched.get(prefix + "yellow_cards")
-                enriched[prefix + "yellow_cards"] = (current or 0) + 1 if current is not None else 1
-            elif incident_type == "card" and card_type in {"red", "red_card"}:
-                if is_home is True:
-                    side = "home"
-                elif is_home is False:
-                    side = "away"
-                else:
-                    side = "home" if str(player_team).strip().lower() == str(match["home_team"]).strip().lower() else "away"
-                prefix = "home_" if side == "home" else "away_"
-                current = enriched.get(prefix + "red_cards")
-                enriched[prefix + "red_cards"] = (current or 0) + 1 if current is not None else 1
-            elif incident_type in {"yellow_card", "yellowcard", "booking"}:
-                side = "home" if str(player_team).strip().lower() == str(match["home_team"]).strip().lower() else "away"
-                prefix = "home_" if side == "home" else "away_"
-                current = enriched.get(prefix + "yellow_cards")
-                enriched[prefix + "yellow_cards"] = (current or 0) + 1 if current is not None else 1
-            elif incident_type in {"red_card", "redcard", "sending_off"}:
-                side = "home" if str(player_team).strip().lower() == str(match["home_team"]).strip().lower() else "away"
-                prefix = "home_" if side == "home" else "away_"
-                current = enriched.get(prefix + "red_cards")
-                enriched[prefix + "red_cards"] = (current or 0) + 1 if current is not None else 1
+                continue
+            if incident.get("rescinded") is True:
+                continue
+            event = card_type if incident_type == "card" else incident_type
+            if event in {"yellow", "yellow_card", "yellowcard", "booking"}:
+                colour = "yellow"
+            elif event in {"red", "red_card", "redcard", "sending_off"}:
+                colour = "red"
+            else:
+                continue
+            if isinstance(is_home, bool):
+                side = "home" if is_home else "away"
+            else:
+                team = str(player_team).strip().casefold()
+                side = next((key for key in ("home", "away")
+                             if team in {key, str(match[key + "_team"]).strip().casefold()}), None)
+            if side is not None:
+                key = f"{side}_{colour}_cards"
+                aggregated[key] = aggregated.get(key, 0) + 1
+        for key, count in aggregated.items():
+            if enriched.get(key) is None:
+                enriched[key] = count
         return enriched
