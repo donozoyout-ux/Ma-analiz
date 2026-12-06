@@ -4,6 +4,8 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from hashlib import sha256
 import json
+import time
+import logging
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -58,28 +60,10 @@ def usable(session, match, result, stat, cutoff, snapshot_only):
     return not snapshot_only or lifecycle.policy_for(session, match, "analysis_snapshots", stat) == permission
 
 
-def archive_stats(session, league, season, candidates, cutoff, *, store=None):
-    """Only inspect ledger-addressed partitions near the selected fixtures.
-
-    Uses BoundedTechnicalReader with max 4 parallel R2 reads and 15s hard timeout.
-    RAM cache for SHA-256 verified immutable objects. Partial failures are logged
-    and skipped rather than failing the entire analysis. All license/FINAL validation
-    checks are preserved. Missing data is not treated as zero.
-
-    Args:
-        session: SQLAlchemy session (read-only)
-        league: League code (e.g. "es.1")
-        season: Season string (e.g. "2026-2027")
-        candidates: Dict mapping fixture_key -> set of (home_score, away_score)
-        cutoff: UTC datetime cutoff for valid observations
-        store: R2 store object (optional; falls back to in-memory for tests)
-
-    Returns:
-        List of (key, match, result, stat, saved) tuples for valid observations
-    """
+def archive_stats(session, league, season, candidates, cutoff, *, store=None, deadline=None, failures=None):
+    """Only inspect ledger-addressed partitions near the selected fixtures."""
     if not candidates:
         return []
-
     # Lifecycle partitions are UTC and fixtures are scoped in Istanbul time.
     days = set()
     fixtures = set()
@@ -90,65 +74,38 @@ def archive_stats(session, league, season, candidates, cutoff, *, store=None):
                 prefix = f"statistics/season={season}/league={alias}/date={utc_day}/"
                 days.add(prefix)
                 fixtures.add(f"{prefix}part={marker}")
-
     legacy = and_(
         ~ArchiveJob.r2_key.contains(f"/part={lifecycle.TECHNICAL_FIXTURE_PREFIX}"),
         or_(*(ArchiveJob.r2_key.startswith(prefix) for prefix in sorted(days))),
     )
-
     ledgers = session.scalars(select(ArchiveJob).where(
         ArchiveJob.dataset_type == "statistics", ArchiveJob.status == "VERIFIED",
         or_(legacy, *(ArchiveJob.r2_key.startswith(prefix) for prefix in sorted(fixtures))),
     ).order_by(ArchiveJob.r2_key).limit(MAX_ARCHIVE_PARTS + 1)).all()
-
     if len(ledgers) > MAX_ARCHIVE_PARTS:
         raise ValueError("TECHNICAL_ARCHIVE_SCOPE_LIMIT")
 
-    # Extract R2 keys from ledgers
-    r2_keys = [ledger.r2_key for ledger in ledgers]
-
-    # Use bounded technical reader with 4 parallel reads and 60s shared timeout budget
-    reader = BoundedTechnicalReader(store=store, budget=60) if store else BoundedTechnicalReader(budget=60)
-    results, errors = reader.read_parts(r2_keys)
-
-    # Log errors structuredly
-    for error in errors:
-        import logging
-        logging.getLogger(__name__).warning(
-            "BOUNDED_TECHNICAL_READER_PARTIAL",
-            extra={
-                "index": error.get("index"),
-                "key_prefix": error.get("key_prefix"),
-                "reason": error.get("reason"),
-                "reader_log": reader.log[-5:] if reader.log else []
-            }
-        )
-
-    # Build observations from successful reads only
-    observations = []
-    successful_keys = set(results.keys())
-
+    deadline = deadline if deadline is not None else time.monotonic() + 8
+    reader = BoundedTechnicalReader(store=store, deadline=deadline)
+    parts, errors = reader.read_parts(ledgers)
+    if errors and failures is not None:
+        failures.append(True)
     repository = IndexedHistory(session, store=store)
+    repository.deadline = min(repository.deadline, deadline)
+    observations = []
     try:
         for idx, ledger in enumerate(ledgers):
-            if idx not in successful_keys:
-                # Skip failed reads - don't treat as zero, just continue
+            if idx not in parts:
                 continue
-
-            row = results[idx]
-            if not row:
-                continue
-
+            row = parts[idx]
             kickoff, available = utc(row.get("start_time")), utc(row.get("available_at"))
             if not kickoff or not available or not kickoff < cutoff or not available < cutoff:
                 continue
-
             key = fixture_key(kickoff.astimezone(ISTANBUL).date().isoformat(), row["home_team"], row["away_team"])
             if key not in candidates or len(candidates[key]) != 1:
                 continue
             if row.get("archive_format") != "lifecycle-v1" or row.get("sql_table") != "active_statistics":
                 continue
-
             saved = json.loads(row["sql_snapshot_json"])
             if (str(saved["id"]) != row.get("sql_identity") or str(saved["match_id"]) != str(row.get("match_id"))
                     or saved["provider_match_id"] != row.get("operational_provider_match_id")
@@ -158,21 +115,23 @@ def archive_stats(session, league, season, candidates, cutoff, *, store=None):
                     or utc(saved["verified_at"]) != utc(row.get("verified_at"))
                     or row.get("league_id") not in ALIASES.get(league, (league,)) or row.get("season") != season):
                 continue
-
             match = SimpleNamespace(id=UUID(saved["match_id"]), provider=saved["provider"],
                                     provider_match_id=saved["provider_match_id"], start_time=kickoff,
                                     league_id=row["league_id"], home_team=row["home_team"], away_team=row["away_team"])
-
             # The result reader verifies the immutable linked result against the fixture UUID and provider.
-            # Use IndexedHistory.outcome for results lookup (separate from statistics part reads).
-            ih = IndexedHistory(session, store=store)
             fixture = {**row, "licence": row["licence"]}
             fixture_permission = lifecycle.policy_for(session, match, "results")
             if not fixture_permission:
                 continue
             fixture["licence"] = fixture_permission["licence"]
-            result = ih.outcome(fixture, uid=match.id, now=cutoff,
-                                scope=(None, season, match.league_id, kickoff.date()))
+            try:
+                result = repository.outcome(fixture, uid=match.id, now=cutoff,
+                                            scope=(None, season, match.league_id, kickoff.date()))
+            except (OSError, ValueError, KeyError, TypeError, BotoCoreError, ClientError, R2NotConfigured) as exc:
+                if failures is not None:
+                    failures.append(True)
+                logging.getLogger(__name__).warning("TECHNICAL_RESULT_READ_FAILED %s", type(exc).__name__)
+                continue
             if not result or (result["home_score"], result["away_score"]) not in candidates[key]:
                 continue
             verified = utc(result.get("verified_at"))
@@ -236,9 +195,11 @@ def team_metrics(session, league, season, teams, cutoff, *, archive_receipts=Non
         fixture_season, = fixture_seasons[key]
         by_season[fixture_season][key] = scores
     archive_unavailable = False
+    failures = []
+    deadline = time.monotonic() + 8
     for fixture_season, fixtures in by_season.items():
         try:
-            observations.extend(archive_stats(session, league, fixture_season, fixtures, cutoff, store=store))
+            observations.extend(archive_stats(session, league, fixture_season, fixtures, cutoff, store=store, deadline=deadline, failures=failures))
         except (OSError, ValueError, KeyError, TypeError, BotoCoreError, ClientError, R2NotConfigured):
             archive_unavailable = True
 
@@ -291,8 +252,8 @@ def team_metrics(session, league, season, teams, cutoff, *, archive_receipts=Non
             slices[str(size)] = {"fixtures": len(matches[:size]), "metrics": aggregate["all"],
                                  "home": aggregate["home"], "away": aggregate["away"]}
         metrics = slices[str(max(WINDOWS))]["metrics"]
-        result[team] = {"status": "AVAILABLE" if metrics else "NOT_AVAILABLE",
-                        "metrics": metrics, "windows": slices}
+        result[team] = {"status": "AVAILABLE" if metrics else "NOT_VERIFIED" if archive_unavailable or failures else "NOT_AVAILABLE",
+                        "metrics": metrics, "windows": slices, "partial": bool(archive_unavailable or failures)}
     return result
 
 
