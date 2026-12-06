@@ -277,6 +277,10 @@ def main():
             print(path.parent.parent.name, path.parent.name, coverage(rows), flush=True)
     except (Pause, ProviderAuthError, ProviderRateLimited) as exc:
         stop = str(exc) if isinstance(exc, Pause) else exc.code
+        # A stop can occur before older partitions have replayed their existing cache.
+        # Finish the local coverage inventory without making another provider request.
+        for path in files:
+            enrich_partition(path, read_partition(path), args.cache, index, None, None, terminal, set())
     finally:
         if client:
             client.close()
