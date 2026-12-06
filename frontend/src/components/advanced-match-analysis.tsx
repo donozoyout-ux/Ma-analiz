@@ -6,7 +6,8 @@ import { formatMatchTime } from "@/lib/matches";
 import { dailyQuery, type DailyMatch } from "@/lib/daily-analysis-link";
 import styles from "./r2-learning.module.css";
 import advanced from "./advanced-match-analysis.module.css";
-import { AnalysisNotice, TeamAnalysisCard, WindowCard, formWindows, type Technical } from "./team-analysis-card";
+import { AnalysisNotice, WindowCard, formWindows, type Technical } from "./team-analysis-card";
+import { EvaluationCard, MatchBanner, MatchDashboard } from "./advanced-match-dashboard";
 
 const leagues = ["Bundesliga", "Premier League", "La Liga", "Ligue 1", "Serie A", "Belçika Pro League", "Süper Lig"];
 const tabs = ["Genel Analiz", "Takım Formu", "Gol İstatistikleri", "Ev / Deplasman", "Takım Karşılaştırması"] as const;
@@ -229,15 +230,18 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
     }
   }
 
-  return <section className={styles.root} aria-labelledby="analysis-v2-heading">
-    <header className={styles.hero}>
-      <h1 id="analysis-v2-heading">Gelişmiş maç analizi</h1>
-      <p>Doğrulanmış R2 skorlarıyla takım formu, gol eğilimleri ve maç karşılaştırması.</p>
-    </header>
-    <AnalysisNotice />
-    {daily && dailyEnabled && <p>{daily.day} · {report?.match?.kickoff_time
-      ? formatMatchTime(report.match.kickoff_time) + " TSİ" : "Kesin başlama saati arşivde yok."}
-    </p>}
+  const matchup: [string, string] | undefined = report
+    ? [report.teams[0].team, report.teams[1].team] : home && away ? [home, away] : undefined;
+  const context = [leagues[archiveLeagues.findIndex(key => key === league)], season,
+    dailyEnabled ? daily?.day : before].filter(Boolean).join(" · ");
+  const advantage = report?.assessment ? edgeLabels[report.assessment.advantage] : undefined;
+
+  return <section className={`${styles.root} ${advanced.analysisRoot}`} aria-labelledby="analysis-v2-heading">
+    <MatchBanner teams={matchup} context={context} kickoff={dailyEnabled && daily
+      ? report?.match?.kickoff_time ? formatMatchTime(report.match.kickoff_time) + " TSİ" : "Kesin başlama saati arşivde yok."
+      : undefined} />
+    <details className={advanced.disclosure} open={!dailyEnabled}>
+    <summary>Maç ve analiz seçimi</summary>
     <form onSubmit={submit} onChange={() => setDailyEnabled(false)}>
       <div className={styles.controls}>
         <label>Lig<select value={league} onChange={event => { setLeague(event.target.value); setHome(""); setAway(""); }}>
@@ -267,6 +271,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       ? <p role="alert">{catalogError.message} <button type="button" onClick={() => { setCatalogError(undefined); setRetry(value => value + 1); }}>Yeniden dene</button></p> : names?.scope !== scope
         ? <p role="status">Takım listesi okunuyor…</p> : !teams.length
           ? <p role="status">Bu sezonda arşivlenmiş takım bulunamadı.</p> : null}
+    </details>
     <nav aria-label="Gelişmiş analiz bölümleri" className={advanced.tabs}>
       {tabs.map((title, index) => <button key={title} type="button" aria-pressed={tab === index} onClick={() => setTab(index)}>{title}</button>)}
     </nav>
@@ -277,38 +282,10 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       {dailyEnabled && !blocked ? "Hazır analiz aranıyor. Gerekirse doğrulanmış verilerden hesaplanacak…"
         : active ? "Doğrulanmış skorlar okunuyor…" : "Takımları seçip analizi çalıştırın."}
     </p> : <>
-      {report.analysis_delivery && <div className={styles.muted}>
-        <p>{report.analysis_delivery === "SNAPSHOT" ? "Hazır arşiv analizi" : "İstek üzerine hesaplandı"}
-          {report.model_version && ` · Model ${report.model_version}`}
-          {report.generated_at && <> · Üretim <time dateTime={report.generated_at}>
-            {new Date(report.generated_at).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}
-          </time></>}
-        </p>
-        <p>OpenFootball kaynak bildirimi
-          {report.source_evidence?.fixture_revision && ` · Fikstür sürümü ${report.source_evidence.fixture_revision.slice(0, 12)}`}
-          {report.source_evidence?.input_revisions?.length
-            ? ` · Girdi sürümü ${report.source_evidence.input_revisions.map(revision => revision.slice(0, 12)).join(", ")}` : ""}
-          {report.teams.map(team => ` · ${team.team} n=${team.coverage.eligible ?? team.coverage.used}`)}
-        </p>
-      </div>}
-      <p className={styles.muted}>Kesim {report.cutoff} · {report.mode === "historical" ? "Maç öncesi veri kesimi · betimleyici analiz" : "Güncel betimleyici"}</p>
-      {report.ai_commentary && <article className={styles.card} aria-label="İstatistiksel AI yorumu">
-        <h2>İstatistiksel AI yorumu</h2>
-        <p className={styles.muted}>{report.ai_commentary.model} · Arşivden</p>
-        <ul>{Array.from(new Map(Object.values(report.ai_commentary.sections).flat()
-          .map(claim => [claim.evidence_id, claim.text]))).map(([id, statement]) =>
-          <li key={id}>{statement}</li>)}</ul>
-      </article>}
-      {dailyEnabled && !report.ai_commentary && <p className={styles.muted}>
-        Bu maç için arşivlenmiş AI yorumu bulunamadı. İstatistiksel analiz kullanılabilir.
-      </p>}
-      {report.status !== "AVAILABLE" && <p role="status">{messages[report.status]}</p>}
-      {tab === 0 && <>
-        <div className={styles.comparison}>{report.teams.map(team => <TeamAnalysisCard key={team.team} team={team} />)}</div>
-        <Assessment report={report} />
-        <div className={styles.comparison}>{report.teams.map((team, index) =>
-          <Evidence key={team.team} team={team} venue={index === 0 ? team.home : team.away} />)}</div>
-      </>}
+      {report.status !== "AVAILABLE" && (tab !== 0 || report.status !== "INSUFFICIENT_DATA") && messages[report.status] &&
+        <p className={advanced.status} role="status">{messages[report.status]}</p>}
+      {tab === 0 && <MatchDashboard key={matchup?.join("\u0000")} teams={report.teams} scores={report.assessment?.scores}
+        advantage={advantage} commentary={report.ai_commentary} />}
       {tab === 1 && <div className={styles.comparison}>{report.teams.map(team =>
         <section className={styles.stack} key={team.team}><h2>{team.team}</h2>
           {formWindows.map(size => <WindowCard key={size} size={size} sample={team.windows[size]} />)}</section>)}</div>}
@@ -325,10 +302,35 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
         </div>;
       })}</div>}
       {tab === 4 && <>
-        <Assessment report={report} />
+        <EvaluationCard teams={report.teams} scores={report.assessment?.scores} label={advantage} />
         <div className={styles.comparison}>{report.teams.map(team =>
           <section key={team.team}><h3>{team.team}</h3><WindowCard size={team.coverage.requested} sample={team.form} /></section>)}</div>
       </>}
+      <details className={advanced.disclosure}>
+        <summary>Kaynak, örneklem ve teknik detaylar</summary>
+        <div className={advanced.metadata}>
+          <div className={styles.muted}>
+            <p>{report.analysis_delivery === "SNAPSHOT" ? "Hazır arşiv analizi" : "İstek üzerine hesaplandı"}
+              {report.model_version && ` · Model ${report.model_version}`}
+              {report.generated_at && <> · Üretim <time dateTime={report.generated_at}>
+                {new Date(report.generated_at).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}
+              </time></>}
+            </p>
+            <p>Doğrulanmış R2 kaynakları
+              {report.source_evidence?.fixture_revision && ` · Fikstür sürümü ${report.source_evidence.fixture_revision.slice(0, 12)}`}
+              {report.source_evidence?.input_revisions?.length
+                ? ` · Girdi sürümü ${report.source_evidence.input_revisions.map(revision => revision.slice(0, 12)).join(", ")}` : ""}
+              {report.teams.map(team => ` · ${team.team} n=${team.coverage.eligible ?? team.coverage.used}`)}
+            </p>
+            <p>Kesim {report.cutoff} · {report.mode === "historical" ? "Maç öncesi veri kesimi · betimleyici analiz" : "Güncel betimleyici"}</p>
+            {report.ai_commentary && <p>AI modeli {report.ai_commentary.model} · Arşivden</p>}
+          </div>
+          <AnalysisNotice />
+          <div className={styles.comparison}>{report.teams.map((team, index) =>
+            <Evidence key={team.team} team={team} venue={index === 0 ? team.home : team.away} />)}</div>
+          <Assessment report={report} />
+        </div>
+      </details>
     </>}
   </section>;
 }

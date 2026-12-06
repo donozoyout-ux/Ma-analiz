@@ -30,7 +30,7 @@ export function AnalysisNotice() {
   </aside>;
 }
 
-const hasCompleteWindow = (sample: FormSample | undefined, size: number) =>
+export const hasCompleteWindow = (sample: FormSample | undefined, size: number) =>
   sample?.matches === size && (!sample.status || sample.status === "AVAILABLE");
 
 export function WindowCard({ size, sample }: { size: number; sample?: FormSample }) {
