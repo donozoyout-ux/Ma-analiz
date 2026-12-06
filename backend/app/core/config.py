@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     openligadb_base_url: str = "https://api.openligadb.de"
     openligadb_timeout_seconds: float = 10.0
     openligadb_requests_per_minute: int = 1
+    bzzoiro_api_key: SecretStr | None = None
+    bzzoiro_base_url: str = "https://sports.bzzoiro.com/api/v2/"
+    bzzoiro_enabled: bool = False
+    bzzoiro_timeout_seconds: float = 15
+    bzzoiro_daily_request_limit: int = 6500
     bundesliga_ingest_enabled: bool = False
     bundesliga_ingest_dry_run: bool = True
     bundesliga_daily_max_requests: int = 10
@@ -101,6 +106,8 @@ class Settings(BaseSettings):
             return self.sportmonks_base_url or self.provider_base_url
         if (self.provider_id or "").lower() == "goaloo":
             return self.provider_base_url or self.goaloo_base_url
+        if (self.provider_id or "").lower() == "bzzoiro":
+            return self.bzzoiro_base_url or self.provider_base_url
         if (self.provider_id or "").lower() == "openligadb":
             return self.openligadb_base_url
         return self.provider_base_url

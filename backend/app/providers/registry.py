@@ -31,6 +31,15 @@ def _register_builtins() -> None:
             timeout_seconds=getattr(cfg, "openligadb_timeout_seconds", 10.0),
             requests_per_minute=getattr(cfg, "openligadb_requests_per_minute", 1),
         ))
+    if "bzzoiro" not in _FACTORIES:
+        from app.providers.bzzoiro import BzzoiroProvider
+        register_provider("bzzoiro", lambda cfg: BzzoiroProvider(
+            base_url=cfg.bzzoiro_base_url,
+            api_key=cfg.bzzoiro_api_key.get_secret_value() if cfg.bzzoiro_api_key else None,
+            timeout_seconds=cfg.bzzoiro_timeout_seconds,
+            requests_per_minute=min(10, cfg.provider_requests_per_minute),
+            daily_request_limit=cfg.bzzoiro_daily_request_limit,
+        ))
 
 
 def register_provider(name: str, factory: ProviderFactory) -> None:
@@ -48,9 +57,13 @@ def create_provider(settings: Settings | None = None) -> MatchProvider:
         raise ProviderNotConfigured("PAID_PROVIDER_DISABLED: Sportmonks is disabled; use a reviewed web source")
     if (name or "").lower() == "goaloo" and (len(cfg.enabled_league_ids) > 1 or len(cfg.enabled_season_ids) > 1):
         raise ProviderNotConfigured("SCRAPING_SCOPE_LIMIT: first rollout requires one league and one season; no automatic narrowing")
-    credentials_required = (name or "").lower() not in {"goaloo", "openligadb"}
+    credentials_required = (name or "").lower() not in {"goaloo", "openligadb", "bzzoiro"}
     if not name or not cfg.provider_api_base_url or (credentials_required and not cfg.provider_api_token):
         raise ProviderNotConfigured("PROVIDER_NOT_CONFIGURED: set provider name, API base URL, and required credentials")
+    if name.lower() == "bzzoiro" and not cfg.bzzoiro_enabled:
+        raise ProviderNotConfigured("PROVIDER_NOT_CONFIGURED: BZZOIRO_ENABLED must be true to use the Bzzoiro provider")
+    if name.lower() == "bzzoiro" and not cfg.bzzoiro_api_key:
+        raise ProviderNotConfigured("PROVIDER_NOT_CONFIGURED: BZZOIRO_API_KEY is required for Bzzoiro")
     if name.lower() == "mock":
         raise ProviderNotConfigured("MOCK_PROVIDER_TEST_ONLY")
     factory = _FACTORIES.get(name.lower())
@@ -73,9 +86,17 @@ def provider_health(settings: Settings | None = None) -> dict[str, Any]:
         return {"provider": "SPORTMONKS", "status": "PAID_PROVIDER_DISABLED",
                 "display_status": "DISABLED", "latency_ms": None, "error_code": "PAID_PROVIDER_DISABLED",
                 "last_successful_request": None, "coverage": coverage}
-    credentials_required = (provider_name or "").lower() not in {"goaloo", "openligadb"}
+    credentials_required = (provider_name or "").lower() not in {"goaloo", "openligadb", "bzzoiro"}
     if not (provider_name and cfg.provider_api_base_url and (not credentials_required or cfg.provider_api_token)):
         return {"provider": (provider_name or "UNKNOWN").upper(), "status": "PROVIDER_NOT_CONFIGURED",
+                "display_status": "NOT CONFIGURED", "latency_ms": None,
+                "error_code": "PROVIDER_NOT_CONFIGURED", "last_successful_request": None, "coverage": coverage}
+    if provider_name.lower() == "bzzoiro" and not cfg.bzzoiro_enabled:
+        return {"provider": "BZZOIRO", "status": "PROVIDER_NOT_CONFIGURED",
+                "display_status": "DISABLED", "latency_ms": None,
+                "error_code": "PROVIDER_NOT_CONFIGURED", "last_successful_request": None, "coverage": coverage}
+    if provider_name.lower() == "bzzoiro" and not cfg.bzzoiro_api_key:
+        return {"provider": "BZZOIRO", "status": "PROVIDER_NOT_CONFIGURED",
                 "display_status": "NOT CONFIGURED", "latency_ms": None,
                 "error_code": "PROVIDER_NOT_CONFIGURED", "last_successful_request": None, "coverage": coverage}
     if provider_name.lower() == "mock":
