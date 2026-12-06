@@ -163,10 +163,10 @@ def coverage(rows):
             "statistics_checked": sum(bool(row.get("statistics_payload_sha256")) for row in rows)}
 
 
-def enrich_partition(path, rows, cache, index, provider, budget, terminal):
+def enrich_partition(path, rows, cache, index, provider, budget, terminal, priority):
     changed = False
     try:
-        for row in rows:
+        for row in sorted(rows, key=lambda item: str(item["provider_match_id"]) not in priority):
             initial = dict(row)
             identifier = str(row["provider_match_id"])
             raw_event = index.get(identifier, {})
@@ -268,7 +268,12 @@ def main():
                                        daily_request_limit=SAFE_LIMIT, requests_per_minute=60)
         for path in files:
             rows = read_partition(path)
-            enrich_partition(path, rows, args.cache, index, provider, budget, terminal)
+            season = path.parent.parent.name.removeprefix("season=")
+            league = path.parent.name.removeprefix("league=")
+            evidence = args.root / "archive-preflight" / league / season / "matching.json"
+            priority = {item["provider_match_id"] for item in load(evidence) if item["status"] == "EXACT"} \
+                if provider and evidence.exists() else set()
+            enrich_partition(path, rows, args.cache, index, provider, budget, terminal, priority)
             print(path.parent.parent.name, path.parent.name, coverage(rows), flush=True)
     except (Pause, ProviderAuthError, ProviderRateLimited) as exc:
         stop = str(exc) if isinstance(exc, Pause) else exc.code
