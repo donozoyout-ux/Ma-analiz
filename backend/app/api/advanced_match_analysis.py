@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.analysis import advanced_match_analysis as engine
-from app.api.analysis_technical import attach_team_metrics
+from app.api.analysis_technical import attach_team_metrics, technical_seasons
 from app.analysis.r2_match_analysis import ISTANBUL, LEAGUES, team_key
 from app.api.r2_match_analysis import load
 from app.core.config import get_settings
@@ -86,5 +86,10 @@ def match_comparison(home_team: Team, away_team: Team, scope: Annotated[Scope, D
     except ValueError as exc:
         raise HTTPException(503, detail="ANALYSIS_CONFIGURATION_UNAVAILABLE") from exc
     if include_technical:
-        attach_team_metrics(result["teams"], scope.league, scope.season, scope.cutoff, history=scope.rows)
+        def technical_history():
+            _, *earlier = technical_seasons(scope.league, scope.season)
+            return [*scope.rows, *load(scope.league, earlier[0])] if earlier else scope.rows
+
+        attach_team_metrics(result["teams"], scope.league, scope.season, scope.cutoff,
+                            history=scope.rows, load_history=technical_history)
     return {**scope.metadata(), **result}

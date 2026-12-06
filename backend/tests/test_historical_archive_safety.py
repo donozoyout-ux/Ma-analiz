@@ -164,11 +164,12 @@ def test_parquet_smoke_roundtrip_uses_zstd_and_cleans_only_probe():
     assert not store.list_objects()
 
 
-def test_migration_bootstrap_does_not_precreate_columns_added_by_later_revisions():
+def test_migration_bootstrap_does_not_precreate_columns_added_by_later_revisions(monkeypatch):
     import io
     from pathlib import Path
     from alembic import command
     from alembic.config import Config
+    monkeypatch.setattr("app.core.config.get_settings", lambda: Settings(_env_file=None, database_url=None))
     output = io.StringIO()
     root = Path(__file__).resolve().parents[1]
     cfg = Config(str(root / "alembic.ini"), output_buffer=output)

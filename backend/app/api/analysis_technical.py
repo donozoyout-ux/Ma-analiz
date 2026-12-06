@@ -9,10 +9,10 @@ from uuid import UUID
 
 from botocore.exceptions import BotoCoreError, ClientError
 from fastapi import HTTPException
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 
 from app.analysis.advanced_match_analysis import WINDOWS
-from app.analysis.r2_match_analysis import ISTANBUL, team_key
+from app.analysis.r2_match_analysis import ISTANBUL, available_seasons, team_key
 from app.api.match_center import ALIASES, IndexedHistory, read_db
 from app.models import ActiveMatch, ActiveStatistic, ArchiveJob, MatchResult
 from app.providers.result_sources import utc
@@ -27,6 +27,11 @@ MAX_ARCHIVE_PARTS = 180
 
 def fixture_key(day, home, away):
     return day, team_key(home), team_key(away)
+
+
+def technical_seasons(league, season):
+    earlier = [candidate for candidate in available_seasons(league) if candidate < season]
+    return (season, *earlier[-1:])
 
 
 def api_history(rows, teams, cutoff):
@@ -55,16 +60,25 @@ def usable(session, match, result, stat, cutoff, snapshot_only):
 
 def archive_stats(session, league, season, candidates, cutoff, *, store=None):
     """Only inspect ledger-addressed partitions near the selected fixtures."""
-    prefixes = [f"statistics/season={season}/league={alias}/date={day}/"
-                for day in sorted({key[0] for key in candidates}) for alias in ALIASES.get(league, (league,))]
-    if not prefixes:
+    if not candidates:
         return []
     # Lifecycle partitions are UTC and fixtures are scoped in Istanbul time.
-    previous = [f"statistics/season={season}/league={alias}/date={date.fromisoformat(day) - timedelta(days=1)}/"
-                for day in sorted({key[0] for key in candidates}) for alias in ALIASES.get(league, (league,))]
+    days = set()
+    fixtures = set()
+    for day, home, away in candidates:
+        marker = lifecycle.technical_fixture_prefix(day, home, away)
+        for alias in ALIASES.get(league, (league,)):
+            for utc_day in (day, date.fromisoformat(day) - timedelta(days=1)):
+                prefix = f"statistics/season={season}/league={alias}/date={utc_day}/"
+                days.add(prefix)
+                fixtures.add(f"{prefix}part={marker}")
+    legacy = and_(
+        ~ArchiveJob.r2_key.contains(f"/part={lifecycle.TECHNICAL_FIXTURE_PREFIX}"),
+        or_(*(ArchiveJob.r2_key.startswith(prefix) for prefix in sorted(days))),
+    )
     ledgers = session.scalars(select(ArchiveJob).where(
         ArchiveJob.dataset_type == "statistics", ArchiveJob.status == "VERIFIED",
-        or_(*(ArchiveJob.r2_key.startswith(prefix) for prefix in set(prefixes + previous))),
+        or_(legacy, *(ArchiveJob.r2_key.startswith(prefix) for prefix in sorted(fixtures))),
     ).order_by(ArchiveJob.r2_key).limit(MAX_ARCHIVE_PARTS + 1)).all()
     if len(ledgers) > MAX_ARCHIVE_PARTS:
         raise ValueError("TECHNICAL_ARCHIVE_SCOPE_LIMIT")
@@ -118,14 +132,22 @@ def archive_stats(session, league, season, candidates, cutoff, *, store=None):
 
 def team_metrics(session, league, season, teams, cutoff, *, archive_receipts=None, history=None, store=None):
     by_name = {team_key(team): team for team in teams}
-    candidates = api_history(history or (), set(by_name), cutoff)
+    eligible_seasons = technical_seasons(league, season)
+    histories = [row for row in history or () if (row.get("season") or season) in eligible_seasons]
+    candidates = api_history(histories, set(by_name), cutoff)
+    fixture_seasons = defaultdict(set)
+    for row in histories:
+        key = fixture_key(row["date"], row["home_team"], row["away_team"])
+        if key in candidates:
+            fixture_seasons[key].add(row.get("season") or season)
+    seasons = {season}.union(*fixture_seasons.values())
     rows = session.execute(select(ActiveMatch, MatchResult, ActiveStatistic)
         .join(MatchResult, MatchResult.match_id == ActiveMatch.id)
         .outerjoin(ActiveStatistic, (ActiveStatistic.match_id == ActiveMatch.id)
                    & ActiveStatistic.name.in_(METRICS) & (ActiveStatistic.unit == "count")
                    & (ActiveStatistic.verified_at < cutoff))
         .where(ActiveMatch.league_id.in_(ALIASES.get(league, (league,))),
-               ActiveMatch.season == season, ActiveMatch.status == "FINISHED", ActiveMatch.start_time < cutoff,
+               ActiveMatch.season.in_(seasons), ActiveMatch.status == "FINISHED", ActiveMatch.start_time < cutoff,
                or_(func.lower(func.trim(ActiveMatch.home_team)).in_(by_name),
                    func.lower(func.trim(ActiveMatch.away_team)).in_(by_name)),
                MatchResult.status == "FINAL", MatchResult.verified_at >= ActiveMatch.start_time,
@@ -144,19 +166,24 @@ def team_metrics(session, league, season, teams, cutoff, *, archive_receipts=Non
             continue
         candidates[key].add((result.home_score, result.away_score))
         identities[key].add(lifecycle.aware(match.start_time))
+        fixture_seasons[key].add(match.season)
         if stat is not None:
             observations.append((key, match, result, stat, lifecycle.sql_snapshot(stat)))
 
     windows = {team: [key for key in sorted(candidates, reverse=True) if team_key(team) in key[1:]][:max(WINDOWS)]
                for team in teams}
     scope = {key: candidates[key] for matches in windows.values() for key in matches
-             if len(candidates[key]) == 1 and len(identities[key]) <= 1}
-    try:
-        observations.extend(archive_stats(session, league, season, scope, cutoff, store=store))
-    except (OSError, ValueError, KeyError, TypeError, BotoCoreError, ClientError, R2NotConfigured):
-        archive_unavailable = True
-    else:
-        archive_unavailable = False
+             if len(candidates[key]) == 1 and len(identities[key]) <= 1 and len(fixture_seasons[key]) == 1}
+    by_season = defaultdict(dict)
+    for key, scores in scope.items():
+        fixture_season, = fixture_seasons[key]
+        by_season[fixture_season][key] = scores
+    archive_unavailable = False
+    for fixture_season, fixtures in by_season.items():
+        try:
+            observations.extend(archive_stats(session, league, fixture_season, fixtures, cutoff, store=store))
+        except (OSError, ValueError, KeyError, TypeError, BotoCoreError, ClientError, R2NotConfigured):
+            archive_unavailable = True
 
     # Copies across adapters are one observation. Conflicting latest values are held.
     revisions = defaultdict(lambda: defaultdict(lambda: defaultdict(dict)))
@@ -219,10 +246,11 @@ def attach_team_metrics(profiles, league, season, cutoff, *, preserve_archived=F
             if load_history and any(not (profile.get("technical") or {}).get("windows") for profile in profiles):
                 # Old snapshots did not persist per-match coverage. Only re-read the
                 # fixture history if the SQL ledger knows about verified R2 statistics.
-                prefix = f"statistics/season={season}/"
                 archived = session.scalar(select(ArchiveJob.id).where(
                     ArchiveJob.dataset_type == "statistics", ArchiveJob.status == "VERIFIED",
-                    ArchiveJob.league.in_(ALIASES.get(league, (league,))), ArchiveJob.r2_key.startswith(prefix),
+                    ArchiveJob.league.in_(ALIASES.get(league, (league,))),
+                    or_(*(ArchiveJob.r2_key.startswith(f"statistics/season={candidate}/")
+                          for candidate in technical_seasons(league, season))),
                 ).limit(1))
                 if archived:
                     try:
