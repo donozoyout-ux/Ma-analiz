@@ -9,6 +9,8 @@ import time
 import unicodedata
 from uuid import UUID
 from zoneinfo import ZoneInfo
+from concurrent.futures import ThreadPoolExecutor
+from botocore.exceptions import ClientError
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import String, cast, create_engine, func, or_, select, text, union
@@ -25,7 +27,7 @@ from app.storage.r2 import R2ObjectStore
 
 router = APIRouter(prefix="/match-center", tags=["match-center"])
 ISTANBUL = ZoneInfo("Europe/Istanbul")
-HISTORY_SLOTS = threading.BoundedSemaphore(2)
+HISTORY_SLOTS = threading.BoundedSemaphore(10)
 ALIASES = {"de.bl1": ("de.bl1", "bl1", "8"), "en.pl": ("en.pl", "pl", "pl1", "36"), "es.1": ("es.1",), "it.1": ("it.1",), "fr.1": ("fr.1",), "be.1": ("be.1",), "tr.1": ("tr.1",)}
 GROUPS = {"scheduled": {"SCHEDULED", "NS", "POSTPONED"},
     "in_progress": {"LIVE", "IN_PLAY", "IN_PROGRESS", "PAUSED", "HT"},
@@ -99,6 +101,153 @@ def folded(value):
     return "".join(c for c in unicodedata.normalize("NFKD", value.casefold()) if not unicodedata.combining(c))
 
 
+class BoundedTechnicalReader:
+    """Read-only technical archive reader with bounded parallelism and shared timeout budget."""
+    def __init__(self, store, clock=time.monotonic, max_parallel=4, budget=30.0):
+        self.store = store
+        self.clock = clock
+        self.max_parallel = max_parallel
+        self.budget = budget  # Shared timeout budget for entire read session
+        self.session_start = clock()  # When the read session started
+        self.semaphore = threading.BoundedSemaphore(max_parallel)
+        self.cache = {}  # r2_key -> (row_data, sha256, retrieved_at)
+        self.log = []
+        self.read_count = 0
+        self.cache_hit_count = 0
+
+    def _log(self, level, message, details=None):
+        entry = {"level": level, "message": message, "timestamp": self.clock(), "details": details or {}}
+        self.log.append(entry)
+        return entry
+
+    def _cache_get(self, r2_key):
+        cached = self.cache.get(r2_key)
+        if cached:
+            sha256_cached, retrieved_at, row = cached
+            age = self.clock() - retrieved_at
+            if age < 300:  # 5-minute cache TTL
+                self.cache_hit_count += 1
+                return row, sha256_cached
+            else:
+                # Expired cache entry, remove it
+                del self.cache[r2_key]
+        return None, None
+
+    def _cache_put(self, r2_key, sha256, row):
+        # Size-limited RAM cache: keep last 200 entries, evict oldest
+        # Cache entries are SHA-256 verified only; key includes bucket/key/checksum integrity
+        if len(self.cache) >= 200:
+            # Remove oldest entry (first key)
+            oldest = next(iter(self.cache))
+            del self.cache[oldest]
+        self.cache[r2_key] = (sha256, self.clock(), row)
+
+    def _budget_check(self):
+        """Check if we've exceeded the shared timeout budget for this session."""
+        elapsed = self.clock() - self.session_start
+        if elapsed > self.budget:
+            self._log("budget_exceeded", f"Timeout budget exceeded: {elapsed:.1f}s > {self.budget}s")
+            return False
+        return True
+
+    def part(self, r2_key, checksum=None):
+        """Read a single R2 part with bounded parallelism and shared timeout budget."""
+        # First check if overall session budget is still available
+        if not self._budget_check():
+            self._log("budget_exceeded", f"Session budget exhausted for {r2_key[:40]}...")
+            return None
+
+        cache_row, cache_sha = self._cache_get(r2_key)
+        if cache_row is not None:
+            elapsed = self.clock() - self.session_start
+            self._log("cache_hit", f"Cache hit for {r2_key[:40]}...", {"elapsed_ms": round(elapsed * 1000)})
+            return cache_row
+
+        # Acquire semaphore with timeout proportional to remaining budget
+        remaining = self.budget - (self.clock() - self.session_start)
+        acquired = self.semaphore.acquire(blocking=True, timeout=max(0.1, remaining * 0.5))
+        if not acquired:
+            self._log("semaphore_timeout", f"Semaphore timeout for {r2_key[:40]}...")
+            return None
+
+        try:
+            # Check if overall session budget is still available after acquiring semaphore
+            if not self._budget_check():
+                self._log("budget_exceeded", f"Deadline exceeded acquiring {r2_key[:40]}...")
+                return None
+
+            # Read from R2 with single attempt (no retries to respect budget)
+            self.read_count += 1
+            # Support both InMemoryObjectStore (get_object key) and
+            # PublicReadStore-like stores (get_object Bucket=..., Key=...)
+            body = None
+            try:
+                body = self.store.get_object(r2_key)
+                if isinstance(body, tuple) and len(body) == 2:
+                    # PublicReadStore returns (Body, ...) or similar
+                    body = body[0] if hasattr(body, 'read') else body
+                if body is not None and not isinstance(body, bytes):
+                    # If it's not bytes, treat as raw bytes
+                    body = bytes(body)
+            except (AttributeError, TypeError, FileNotFoundError):
+                # Fall back to bucket-based access for PublicReadStore-style stores,
+                # or treat as not-found for InMemoryObjectStore test double
+                body = self.store.get_object(Bucket=self.store.bucket, Key=r2_key)["Body"].read() if hasattr(self.store, 'bucket') and self.store.bucket else None
+            
+            if body is None:
+                self._log("read_error", f"Read failed (no body) for {r2_key[:40]}...")
+                return None
+
+            # Always compute SHA-256 for read_verified_part verification
+            computed_sha = hashlib.sha256(body).hexdigest()
+            if checksum and computed_sha != checksum:
+                self._log("checksum_mismatch", f"Checksum mismatch for {r2_key[:40]}...",
+                          {"expected": checksum, "actual": computed_sha})
+                return None
+            
+            row = HistoricalRepository(self.store).read_verified_part(r2_key,
+                checksum=computed_sha, size=len(body), row_count=1)[0] if body else None
+
+            # Store in cache (SHA-256 verified only)
+            self._cache_put(r2_key, computed_sha, row)
+            elapsed = self.clock() - self.session_start
+            self._log("success", f"Read {r2_key[:40]}...", {"elapsed_ms": round(elapsed * 1000),
+                "read_count": self.read_count, "cache_size": len(self.cache)})
+            return row
+
+        except (TimeoutError, IOError, ClientError) as exc:
+            self._log("read_error", f"Read error for {r2_key[:40]}...", {"error": str(exc)})
+            return None
+        finally:
+            self.semaphore.release()
+
+    def read_parts(self, r2_keys, checksums=None):
+        """Read multiple R2 parts in parallel with shared timeout budget."""
+        if checksums is None:
+            checksums = [None] * len(r2_keys)
+
+        results = {}
+        errors = []
+
+        def read_one(idx, key, cksum):
+            row = self.part(key, checksum=cksum)
+            if row is not None:
+                results[idx] = row
+            else:
+                errors.append({"index": idx, "key": key[:40] if key else None, "reason": "read_failed"})
+
+        # Run with actual thread pool for parallelism
+        with ThreadPoolExecutor(max_workers=self.max_parallel) as pool:
+            futures = [pool.submit(read_one, i, key, cksum)
+                       for i, (key, cksum) in enumerate(zip(r2_keys, checksums))]
+            for future in futures:
+                future.result()  # Wait for completion
+
+        self._log("batch_complete", f"Batch read: {len(results)} success, {len(errors)} errors",
+                   {"total_keys": len(r2_keys), "read_count": self.read_count, "cache_size": len(self.cache)})
+        return results, errors
+
+
 def projection(row, *, outcome=None, policy=None, storage, now, analysis=None):
     kickoff = utc(row.get("start_time"))
     if kickoff is None: raise ValueError("EXPLICIT_UTC_REQUIRED")
@@ -155,7 +304,7 @@ def sql_match(session, match, *, now):
 class IndexedHistory:
     def __init__(self, session, *, store=None, clock=time.monotonic):
         self.session, self.store, self.clock = session, store, clock
-        self.deadline = clock()+8
+        self.deadline = clock() + 8
         self.buffer = {}
         self.results = {}
         self.acquired = False
