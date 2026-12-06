@@ -20,9 +20,14 @@ MATCH = "75bcb35e-b250-4dae-8e4b-4b1df22ad42d"
 
 def team(name):
     empty = {"matches": 0, "first_date": None, "last_date": None}
-    return {"team": name, "form": empty, "home": empty, "away": empty, "goal_trends": empty,
-            "windows": {str(size): empty for size in (5, 10, 20)},
-            "coverage": {"eligible": 0, "used": 0, "unscored": 2, "unproven": 0, "requested": 10}}
+    window = {"matches": 5, "first_date": "2026-10-01", "last_date": "2026-11-22",
+              "form": ["W", "D", "L", "W", "W"], "goals_for": 1.6, "goals_against": 0}
+    return {"team": name, "form": window, "home": {**empty, "matches": 2, "points_per_match": 3},
+            "away": empty, "goal_trends": empty,
+            "windows": {"5": window, "10": {"matches": 5, "status": "INSUFFICIENT_DATA"}, "20": empty},
+            "technical": {"status": "AVAILABLE", "metrics": {"corners_for": {"average": 4, "matches": 2},
+                                                            "red_cards": {"average": 0, "matches": 2}}},
+            "coverage": {"eligible": 5, "used": 5, "unscored": 2, "unproven": 0, "requested": 10}}
 
 
 def exercise(browser, width, delivery):
@@ -45,7 +50,10 @@ def exercise(browser, width, delivery):
             route.fulfill(json={
                 "analysis_delivery": delivery, "model_version": "advanced-descriptive-v1",
                 "source_evidence": {"fixture_revision": "abcdef0123456789", "input_revisions": ["abcdef0123456789"]},
-                "status": "INSUFFICIENT_DATA", "assessment": None, "mode": "historical",
+                "status": "AVAILABLE", "mode": "historical",
+                "assessment": {"advantage": "NET_AVANTAJ_YOK", "scores": [62, 58], "gap": 4,
+                               "edge_threshold": 5, "weights": {"form": .25, "venue": .25, "attack": .25, "defense": .25},
+                               "components": [{}, {}], "stronger_indicators": [[], []]},
                 "cutoff": f"{DAY}T00:00:00+03:00", "generated_at": f"{DAY}T06:00:00+03:00",
                 "teams": [team(HOME), team(AWAY)],
                 "ai_commentary": {"model": "test-model", "sections": {"summary": [
@@ -70,18 +78,33 @@ def exercise(browser, width, delivery):
         if delivery == "SNAPSHOT":
             expect(commentary.get_by_text("Sentetik istatistiksel yorum")).to_be_visible()
         else:
-            expect(commentary).to_have_count(0)
-            expect(page.get_by_text("Bu maç için arşivlenmiş AI yorumu bulunamadı.", exact=False)).to_be_visible()
+            expect(commentary.get_by_text("Bu maç için arşivlenmiş AI yorumu bulunamadı.", exact=False)).to_be_visible()
+        expect(page.get_by_role("group", name=f"{HOME} – {AWAY}")).to_be_visible()
+        page.get_by_text("Maç ve analiz seçimi", exact=True).click()
         expect(page.get_by_role("combobox", name="Lig", exact=True)).to_have_value(LEAGUE)
         expect(page.get_by_role("combobox", name="Sezon", exact=True)).to_have_value(SEASON)
         expect(page.get_by_role("combobox", name="Ev sahibi", exact=True)).to_have_value(HOME)
         expect(page.get_by_role("combobox", name="Deplasman", exact=True)).to_have_value(AWAY)
-        expect(page.get_by_text("Hazır arşiv analizi" if delivery == "SNAPSHOT" else "İstek üzerine hesaplandı",
-                                exact=False)).to_be_visible()
+        expect(page.get_by_text("Fikstür sürümü abcdef012345", exact=False)).to_be_hidden()
+        page.get_by_text("Kaynak, örneklem ve teknik detaylar", exact=True).click()
+        expect(page.get_by_text("Hazır arşiv analizi" if delivery == "SNAPSHOT" else "İstek üzerine hesaplandı", exact=False)).to_be_visible()
         expect(page.get_by_text("Fikstür sürümü abcdef012345", exact=False)).to_be_visible()
-        expect(page.get_by_text(f"{HOME} n=0", exact=False)).to_be_visible()
+        expect(page.get_by_text(f"{HOME} n=5", exact=False)).to_be_visible()
+        picker = page.get_by_role("group", name="Form penceresi")
+        goals = page.get_by_role("heading", name="Gol istatistikleri", exact=True).locator("..")
+        baseline_calls = len(comparison_requests)
         for size in (5, 10, 20):
-            assert page.locator(f'[data-form-window="{size}"]').count() == 2
+            picker.get_by_role("button", name=f"Son {size} maç").click()
+            expect(picker.get_by_role("button", name=f"Son {size} maç")).to_have_attribute("aria-pressed", "true")
+            expect(page.locator(f'[data-form-window="{size}"]')).to_have_count(2)
+            if size == 5:
+                expect(page.locator('[data-form-window="5"] li[aria-label="Beraberlik"]')).to_have_count(2)
+                expect(goals.get_by_text("0", exact=True)).to_have_count(2)
+            else:
+                expect(goals.get_by_text("Bu pencere için gol verisi yok.")).to_have_count(2)
+        assert len(comparison_requests) == baseline_calls
+        expect(page.locator('meter[max="100"][value="62"]')).to_have_count(1)
+        expect(page.get_by_role("region", name="Korner ve kart kapsamı").get_by_text("0", exact=True)).to_have_count(2)
         expected = {"league": [LEAGUE], "season": [SEASON], "day": [DAY], "home_team": [HOME],
                     "away_team": [AWAY], "match_id": [MATCH], "include_technical": ["true"], "include_commentary": ["true"]}
         assert comparison_requests and all(request == expected for request in comparison_requests)
