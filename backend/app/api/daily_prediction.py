@@ -237,9 +237,13 @@ def daily_match(selection: ValidatedMatch, include_technical: bool = False, incl
                 (pin.revision for pin in pins if pin.url == match.get("source_url")), None)
         if include_technical:
             if report["analysis_delivery"] == "SNAPSHOT":
-                attach_team_metrics(report["teams"], league, season, min(now, cutoff_at(day)), preserve_archived=True)
+                def load_technical_history():
+                    return (fixture_history(fixture, league, season, day) if fixture is not None
+                            else match_scope(selection))[2]
+                attach_team_metrics(report["teams"], league, season, min(now, cutoff_at(day)),
+                                    preserve_archived=True, load_history=load_technical_history)
             else:
-                attach_team_metrics(report["teams"], league, season, min(now, cutoff_at(day)))
+                attach_team_metrics(report["teams"], league, season, min(now, cutoff_at(day)), history=history)
         metrics["delivery"] = report["analysis_delivery"]
         if include_commentary and day <= now.date():
             report = {**report, "ai_commentary": archived_commentary(report, now)}

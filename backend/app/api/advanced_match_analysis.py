@@ -23,6 +23,8 @@ class Scope:
     mode: str
     cutoff: datetime
     last: int
+    league: str = ""
+    season: str = ""
 
     def resolve_team(self, name):
         for row in self.rows:
@@ -53,7 +55,7 @@ def analysis_scope(league: str, season: str, last: int = 5, before: date | None 
         cutoff = engine.evidence_cutoff(mode, before, datetime.now(ISTANBUL))
     except ValueError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
-    return Scope(load(league, season), mode, cutoff, last)
+    return Scope(load(league, season), mode, cutoff, last, league, season)
 
 
 @router.get("/team-form")
@@ -84,5 +86,5 @@ def match_comparison(home_team: Team, away_team: Team, scope: Annotated[Scope, D
     except ValueError as exc:
         raise HTTPException(503, detail="ANALYSIS_CONFIGURATION_UNAVAILABLE") from exc
     if include_technical:
-        attach_team_metrics(result["teams"], scope.league, scope.season, scope.cutoff)
+        attach_team_metrics(result["teams"], scope.league, scope.season, scope.cutoff, history=scope.rows)
     return {**scope.metadata(), **result}

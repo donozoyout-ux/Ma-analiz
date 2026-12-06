@@ -74,6 +74,26 @@
 .dashboard, .formTeams, .goalGroups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; min-width: 0; }
 .fullWidth, .technical { grid-column: 1 / -1; }
 .technical { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.technicalHeader { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.analysisReveal { display: grid; gap: 16px; animation: analysis-reveal .24s ease-out both; }
+.analysisLoader { width: min(92vw, 480px); min-height: clamp(340px, 52vh, 440px); margin: auto; padding: 25px 12px; border: 1px solid var(--analysis-line); border-radius: 16px; background: radial-gradient(ellipse at center, #192c25, var(--analysis-base) 68%); color: var(--navy-text-primary); text-align: center; }
+.analysisLoader[open] { display: grid; justify-items: center; align-content: center; }
+.analysisLoader::backdrop { background: #090f13db; backdrop-filter: blur(3px); }
+.loaderBalls { display: flex; justify-content: center; gap: 18px; margin-bottom: 23px; color: #f0f6f2; }
+.loaderBalls span { display: inline-block; font-size: 28px; line-height: 1; animation: analysis-spin 1.8s linear infinite; }
+.loaderBalls span:nth-child(2) { animation-direction: reverse; animation-duration: 1.4s; }
+.loaderBalls span:nth-child(3) { animation-duration: 2.2s; }
+.loaderRing { position: relative; isolation: isolate; display: grid; place-items: center; width: 126px; aspect-ratio: 1; border-radius: 50%; background: conic-gradient(var(--analysis-green) var(--progress), #2c3c36 0); }
+.loaderRing::before { content: ""; position: absolute; z-index: -1; inset: 7px; border-radius: inherit; background: #12211c; }
+.loaderRing strong { color: #e9fff4; font-size: 2.1rem; font-variant-numeric: tabular-nums; }
+.analysisLoader .loaderLabel { color: var(--analysis-secondary); font-size: .9375rem; margin: 12px 0 0; }
+.analysisLoader .loaderStage { font-size: 1.125rem; font-weight: 700; margin: 5px 0 0; }
+.analysisLoader .loaderCancel { background: transparent; color: var(--analysis-secondary); border-color: #42564e; }
+@keyframes analysis-spin { to { transform: rotate(1turn); } }
+@keyframes analysis-reveal { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .analysisReveal, .loaderBalls span { animation: none; }
+}
 .dashboardCard { background: var(--analysis-panel); border: 1px solid var(--analysis-line); border-radius: 13px; min-width: 0; padding: clamp(16px, 2vw, 23px); }
 .dashboardCard h2 { display: flex; align-items: center; gap: 9px; margin: 0; font-size: 1.25rem; }
 .dashboardCard h2 svg { flex: none; color: var(--analysis-green); }

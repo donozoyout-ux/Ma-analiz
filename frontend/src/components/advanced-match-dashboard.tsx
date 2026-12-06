@@ -141,20 +141,32 @@ const technicalCards = [
   { label: "Kırmızı kart", style: "red", fields: [["red_cards", "Kırmızı kart"]] },
 ] as const;
 
-function TechnicalCards({ teams }: { teams: Pair<TeamProfile> }) {
+function TechnicalCards({ teams, size }: { teams: Pair<TeamProfile>; size: Window }) {
+  const [venue, setVenue] = useState<"metrics" | "home" | "away">("metrics");
   return <section className={css.technical} aria-label="Korner ve kart kapsamı">
+    <header className={css.technicalHeader}>
+      <div><h2>Teknik istatistikler</h2><p className={css.subtitle}>Son {size} tamamlanmış maç</p></div>
+      <div className={css.windowPicker} role="group" aria-label="Teknik saha kapsamı">
+        {([["metrics", "Tümü"], ["home", "İç saha"], ["away", "Deplasman"]] as const).map(([key, label]) =>
+          <button key={key} type="button" aria-pressed={venue === key} onClick={() => setVenue(key)}>{label}</button>)}
+      </div>
+    </header>
     {technicalCards.map(card => <article key={card.label} className={css.dashboardCard}>
       <h2><Shield size={20} data-stat={card.style} aria-hidden="true" /> {card.label}</h2>
-      <ul>{teams.map(team => {
-        const metrics = team.technical?.status === "AVAILABLE" ? team.technical.metrics : undefined;
+      <ul>{teams.map((team, index) => {
+        const metrics = team.technical?.windows?.[size]?.[venue];
         return <li key={team.team}><strong>{team.team}</strong>
           {card.fields.map(([key, label]) => {
             const metric = metrics?.[key];
-            return <div key={key}>{card.fields.length > 1 && <span>{label} </span>}
-              {metric && metric.matches > 0 && hasNumber(metric.average)
-                ? <><b>{metricValue(metric.average)}</b> / maç <span>· {metric.matches} maç</span></>
-                : <span>Veri yok</span>}
-            </div>;
+            const values = teams.map(item => item.technical?.windows?.[size]?.[venue]?.[key]?.average).filter(hasNumber);
+            const maximum = Math.max(1, Math.ceil(Math.max(...values, 0)));
+            return metric && metric.matches > 0 && hasNumber(metric.average)
+              ? <div key={key}>
+                <StatBar label={card.fields.length > 1 ? label : "Ortalama"} value={metric.average}
+                  maximum={maximum} unit="/ maç" away={index === 1} />
+                <span>{metric.matches} maç{hasNumber(metric.total) && <> · Toplam <b>{metricValue(metric.total)}</b></>}</span>
+              </div>
+              : <p className={css.empty} key={key}>{card.fields.length > 1 ? `${label} · ` : ""}Doğrulanmış veri yok.</p>;
           })}
         </li>;
       })}</ul>
@@ -186,6 +198,6 @@ export function MatchDashboard({ teams, scores, advantage, commentary }: {
     <VenueChart teams={teams} />
     <EvaluationCard teams={teams} scores={scores} label={advantage} />
     <CommentaryCard commentary={commentary} />
-    <TechnicalCards teams={teams} />
+    <TechnicalCards teams={teams} size={size} />
   </div>;
 }

@@ -7,10 +7,11 @@ export type FormSample = {
   form?: string[]; wins?: number; draws?: number; losses?: number; points_per_match?: number;
   goals_for?: number; goals_against?: number;
 };
-type Metric = { average: number; matches: number };
-export type Technical = { status: string; metrics?: Partial<Record<
-  "corners_for" | "corners_against" | "yellow_cards" | "red_cards", Metric | null
->> };
+type Metric = { average: number; matches: number; total?: number };
+type TechnicalMetrics = Partial<Record<"corners_for" | "corners_against" | "yellow_cards" | "red_cards", Metric | null>>;
+export type Technical = { status: string; metrics?: TechnicalMetrics;
+  windows?: Partial<Record<5 | 10 | 20, { fixtures: number; metrics: TechnicalMetrics; home: TechnicalMetrics; away: TechnicalMetrics }>>;
+};
 export type TeamProfile = {
   team: string; windows?: Partial<Record<number, FormSample>>; home: FormSample; away: FormSample;
   technical?: Technical;
