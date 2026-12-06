@@ -98,7 +98,7 @@ def test_read_only_postgres_retention_requires_daily_snapshot_and_approval():
             obj = output.list_objects()[0]
             entry = read_snapshot(output, obj.key, obj.metadata["sha256"])
             fields = entry["analysis"]["report"]["teams"][0]["technical"]["metrics"]
-            assert fields["corners_for"] == {"average": 6, "matches": 1}
+            assert fields["corners_for"] == {"average": 6, "total": 6, "matches": 1}
             assert fields["red_cards"] is None
             assert entry["evidence"]["technical"][0]["provider_statistic_id"] == "corners-offline"
 

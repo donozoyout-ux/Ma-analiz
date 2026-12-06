@@ -17,6 +17,7 @@ from app.api.match_center import ALIASES, IndexedHistory, read_db
 from app.models import ActiveMatch, ActiveStatistic, ArchiveJob, MatchResult
 from app.providers.result_sources import utc
 from app.storage import lifecycle
+from app.storage.r2 import R2NotConfigured
 
 METRICS = {"Corner Kicks": "corners_for", "Yellow Cards": "yellow_cards", "Red Cards": "red_cards"}
 METRIC_NAMES = ("corners_for", "corners_against", "yellow_cards", "red_cards")
@@ -152,7 +153,7 @@ def team_metrics(session, league, season, teams, cutoff, *, archive_receipts=Non
              if len(candidates[key]) == 1 and len(identities[key]) <= 1}
     try:
         observations.extend(archive_stats(session, league, season, scope, cutoff, store=store))
-    except (OSError, ValueError, KeyError, TypeError, BotoCoreError, ClientError):
+    except (OSError, ValueError, KeyError, TypeError, BotoCoreError, ClientError, R2NotConfigured):
         archive_unavailable = True
     else:
         archive_unavailable = False
