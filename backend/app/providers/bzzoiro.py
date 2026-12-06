@@ -47,7 +47,7 @@ class BzzoiroProvider:
         base_url: str | None = None,
         api_key: str | None = None,
         timeout_seconds: float = 15,
-        requests_per_minute: int = 30,
+        requests_per_minute: int = 60,
         daily_request_limit: int = 6500,
         client: httpx.Client | None = None,
         cache_enabled: bool = True,
@@ -273,10 +273,14 @@ class BzzoiroProvider:
         if not str(league_id).strip():
             raise ProviderInvalidResponse("PROVIDER_INVALID_RESPONSE: Bzzoiro league ID is required")
         payload = self._get(f"leagues/{league_id}/seasons/")
-        if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
-            raise ProviderInvalidResponse("PROVIDER_INVALID_RESPONSE: Bzzoiro seasons list schema changed")
+        if not isinstance(payload, dict):
+            raise ProviderInvalidResponse("PROVIDER_INVALID_RESPONSE: Bzzoiro seasons response is not an object")
+        # Bzzoiro returns {"league_id": ..., "count": ..., "seasons": [...]}
+        season_items = payload.get("seasons")
+        if not isinstance(season_items, list):
+            raise ProviderInvalidResponse("PROVIDER_INVALID_RESPONSE: Bzzoiro seasons field is not a list")
         seasons = []
-        for item in payload["results"]:
+        for item in season_items:
             if not isinstance(item, dict):
                 continue
             seasons.append(
@@ -284,6 +288,10 @@ class BzzoiroProvider:
                     "id": str(item.get("id", "")),
                     "name": item.get("name"),
                     "league_id": str(league_id),
+                    "year": item.get("year"),
+                    "start_date": item.get("start_date"),
+                    "end_date": item.get("end_date"),
+                    "is_current": item.get("is_current"),
                     "source": "bzzoiro",
                 }
             )
@@ -423,7 +431,13 @@ class BzzoiroProvider:
             raise ProviderInvalidResponse("PROVIDER_INVALID_RESPONSE: Bzzoiro event is missing home team")
         if not isinstance(away, str) or not away.strip():
             raise ProviderInvalidResponse("PROVIDER_INVALID_RESPONSE: Bzzoiro event is missing away team")
-        start = payload.get("kickoff_utc") or payload.get("kickoff") or payload.get("start_time") or payload.get("utcDate")
+        start = (
+            payload.get("event_date")
+            or payload.get("kickoff_utc")
+            or payload.get("kickoff")
+            or payload.get("start_time")
+            or payload.get("utcDate")
+        )
         if start is None:
             raise ProviderInvalidResponse("PROVIDER_INVALID_RESPONSE: Bzzoiro event is missing start time")
         try:
@@ -434,20 +448,35 @@ class BzzoiroProvider:
         except (ValueError, AttributeError) as exc:
             raise ProviderInvalidResponse("PROVIDER_INVALID_RESPONSE: Bzzoiro kickoff format is unknown") from exc
         status = str(payload.get("status", "SCHEDULED")).strip().upper()
-        home_score_raw = payload.get("home_score") or payload.get("homeScore") or payload.get("score_home")
-        away_score_raw = payload.get("away_score") or payload.get("awayScore") or payload.get("score_away")
+        home_score_raw = payload.get("home_score")
+        if home_score_raw is None:
+            home_score_raw = payload.get("homeScore")
+        if home_score_raw is None:
+            home_score_raw = payload.get("score_home")
+        away_score_raw = payload.get("away_score")
+        if away_score_raw is None:
+            away_score_raw = payload.get("awayScore")
+        if away_score_raw is None:
+            away_score_raw = payload.get("score_away")
         home_score = int(home_score_raw) if home_score_raw is not None else None
         away_score = int(away_score_raw) if away_score_raw is not None else None
         league = payload.get("league") if isinstance(payload.get("league"), dict) else {}
         season = payload.get("season") if isinstance(payload.get("season"), dict) else {}
+        league_id_val = (
+            str(league.get("id") or payload.get("league_id") or "") or None
+        )
+        season_id_val = (
+            str(season.get("id") or season.get("name") or payload.get("season_id") or "") or None
+        )
         referee = payload.get("referee")
+        # Bzzoiro returns referee_id as an integer ID; name may be in incidents.
         source_url = payload.get("source_url") or f"{self.base_url}events/{event_id}/"
         return {
             "provider": self.name,
             "provider_match_id": str(event_id),
-            "league_id": str(league.get("id") or payload.get("league_id") or "") or None,
+            "league_id": league_id_val,
             "league_name": league.get("name") or payload.get("league_name"),
-            "season": str(season.get("id") or season.get("name") or payload.get("season") or "") or None,
+            "season": season_id_val,
             "home_team": home.strip(),
             "away_team": away.strip(),
             "kickoff_utc": kickoff_utc,
@@ -488,6 +517,7 @@ class BzzoiroProvider:
                 ("corners", "corners"),
                 ("corners", "corner_count"),
                 ("corners", "total_corners"),
+                ("corners", "corner_kicks"),
                 ("yellow_cards", "yellow_cards"),
                 ("yellow_cards", "yellow_card_count"),
                 ("red_cards", "red_cards"),
@@ -506,7 +536,7 @@ class BzzoiroProvider:
                 if not isinstance(side_fh, dict):
                     continue
                 prefix = "first_half_" + ("home_" if side == "home" else "away_")
-                value = side_fh.get("corners") or side_fh.get("corner_count")
+                value = side_fh.get("corner_kicks") or side_fh.get("corners") or side_fh.get("corner_count")
                 if value is not None and enriched[prefix + "corners"] is None:
                     try:
                         enriched[prefix + "corners"] = int(value)
@@ -524,11 +554,33 @@ class BzzoiroProvider:
             if not isinstance(incident, dict):
                 continue
             incident_type = str(incident.get("type", incident.get("event_type", ""))).strip().lower()
+            card_type = str(incident.get("card_type", "")).strip().lower()
+            is_home = incident.get("is_home")
             player_team = incident.get("team") or incident.get("side")
             if incident_type in {"referee", "official"}:
                 name = incident.get("name") or incident.get("referee")
                 if isinstance(name, str) and name.strip() and enriched["referee"] is None:
                     enriched["referee"] = name.strip()
+            elif incident_type == "card" and card_type in {"yellow", "yellow_card"}:
+                if is_home is True:
+                    side = "home"
+                elif is_home is False:
+                    side = "away"
+                else:
+                    side = "home" if str(player_team).strip().lower() == str(match["home_team"]).strip().lower() else "away"
+                prefix = "home_" if side == "home" else "away_"
+                current = enriched.get(prefix + "yellow_cards")
+                enriched[prefix + "yellow_cards"] = (current or 0) + 1 if current is not None else 1
+            elif incident_type == "card" and card_type in {"red", "red_card"}:
+                if is_home is True:
+                    side = "home"
+                elif is_home is False:
+                    side = "away"
+                else:
+                    side = "home" if str(player_team).strip().lower() == str(match["home_team"]).strip().lower() else "away"
+                prefix = "home_" if side == "home" else "away_"
+                current = enriched.get(prefix + "red_cards")
+                enriched[prefix + "red_cards"] = (current or 0) + 1 if current is not None else 1
             elif incident_type in {"yellow_card", "yellowcard", "booking"}:
                 side = "home" if str(player_team).strip().lower() == str(match["home_team"]).strip().lower() else "away"
                 prefix = "home_" if side == "home" else "away_"

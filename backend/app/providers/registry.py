@@ -37,7 +37,7 @@ def _register_builtins() -> None:
             base_url=cfg.bzzoiro_base_url,
             api_key=cfg.bzzoiro_api_key.get_secret_value() if cfg.bzzoiro_api_key else None,
             timeout_seconds=cfg.bzzoiro_timeout_seconds,
-            requests_per_minute=min(10, cfg.provider_requests_per_minute),
+            requests_per_minute=min(60, cfg.provider_requests_per_minute),
             daily_request_limit=cfg.bzzoiro_daily_request_limit,
         ))
 

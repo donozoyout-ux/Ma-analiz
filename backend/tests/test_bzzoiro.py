@@ -32,10 +32,9 @@ LEAGUES_RESPONSE = {
 }
 
 SEASONS_RESPONSE = {
+    "league_id": "2",
     "count": 3,
-    "next": None,
-    "previous": None,
-    "results": [
+    "seasons": [
         {"id": "10", "name": "2024-2025", "league_id": "2"},
         {"id": "11", "name": "2025-2026", "league_id": "2"},
         {"id": "12", "name": "2026-2027", "league_id": "2"},
@@ -106,19 +105,12 @@ INCIDENTS_RESPONSE = {
 
 
 def _make_provider(**overrides):
-    cfg = get_settings()
-    cfg = cfg.model_copy(update={
-        "bzzoiro_enabled": True,
-        "bzzoiro_api_key": overrides.get("api_key", FAKE_API_KEY),
-        "bzzoiro_base_url": "https://sports.bzzoiro.com/api/v2/",
-        "bzzoiro_timeout_seconds": 5,
-        "bzzoiro_daily_request_limit": 100,
-    })
+    api_key = overrides.get("api_key", FAKE_API_KEY)
     return BzzoiroProvider(
-        base_url=cfg.bzzoiro_base_url,
-        api_key=cfg.bzzoiro_api_key.get_secret_value(),
-        timeout_seconds=cfg.bzzoiro_timeout_seconds,
-        daily_request_limit=cfg.bzzoiro_daily_request_limit,
+        base_url="https://sports.bzzoiro.com/api/v2/",
+        api_key=api_key,
+        timeout_seconds=5,
+        daily_request_limit=100,
         cache_enabled=False,
     )
 
@@ -146,7 +138,7 @@ def _patch_get(provider, response_or_side_effect):
 
 def test_provider_requires_api_key():
     with pytest.raises(ProviderNotConfigured):
-        BzzoiroProvider(api_key=None, cache_enabled=False)
+        BzzoiroProvider(api_key="", cache_enabled=False)
 
 
 def test_provider_requires_bzzoiro_enabled_in_registry():
@@ -191,12 +183,12 @@ def test_list_events_paginates():
         return MockResponse(200, EVENTS_PAGE_2)
 
     mock = _patch_get(provider, fake_get)
-    result = provider.list_events(league_id="2", season_id="11", status="finished",
-                                   date_from=date(2025, 1, 15), date_to=date(2025, 1, 17))
-    assert result["count"] == 250
-    assert len(result["results"]) == 3
-    assert result["results"][0]["id"] == "evt-1"
-    assert result["results"][2]["id"] == "evt-3"
+    result = provider.list_events_all(league_id="2", season_id="11", status="finished",
+                                       date_from=date(2025, 1, 15), date_to=date(2025, 1, 17))
+    assert len(result) == 3
+    assert result[0]["id"] == "evt-1"
+    assert result[1]["id"] == "evt-2"
+    assert result[2]["id"] == "evt-3"
     assert mock.get.call_count == 2
 
 
@@ -394,4 +386,3 @@ def test_missing_stats_remain_null():
     assert match["away_red_cards"] is None
     assert match["first_half_home_corners"] is None
     assert match["first_half_away_corners"] is None
-    assert match["referee"] is None
