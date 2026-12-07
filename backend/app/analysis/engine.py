@@ -290,7 +290,8 @@ _SINGLE_FLIGHT_TTL = timedelta(seconds=10)
 
 
 def _check_single_flight(key: str) -> bool:
-    now = datetime.datetime.now(datetime.timezone.utc)
+    global _single_flight
+    now = datetime.now(timezone.utc)
     if key in _single_flight:
         if now - _single_flight[key] < _SINGLE_FLIGHT_TTL:
             return False
@@ -300,11 +301,11 @@ def _check_single_flight(key: str) -> bool:
     return True
 
 
-def _filter_by_date(rows: list[dict], start_date: datetime.datetime | None, end_date: datetime.datetime | None) -> list[dict]:
+def _filter_by_date(rows: list[dict], start_date: datetime | None, end_date: datetime | None) -> list[dict]:
     if not start_date and not end_date:
         return rows
-    cutoff_start = start_date.astimezone(datetime.timezone.utc) if start_date else None
-    cutoff_end = end_date.astimezone(datetime.timezone.utc) if end_date else None
+    cutoff_start = start_date.astimezone(timezone.utc) if start_date else None
+    cutoff_end = end_date.astimezone(timezone.utc) if end_date else None
     filtered = []
     for row in rows:
         row_time = None
@@ -312,10 +313,10 @@ def _filter_by_date(rows: list[dict], start_date: datetime.datetime | None, end_
             val = row.get(field)
             if val:
                 try:
-                    t = datetime.datetime.fromisoformat(str(val).replace("Z", "+00:00"))
-                    row_time = t.astimezone(datetime.timezone.utc)
+                    t = datetime.fromisoformat(str(val).replace("Z", "+00:00"))
+                    row_time = t.astimezone(timezone.utc)
                     break
-                except (datetime.datetime.ValueError, AttributeError):
+                except (ValueError, AttributeError):
                     continue
         if row_time is None:
             filtered.append(row)
