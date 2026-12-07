@@ -13,7 +13,8 @@ from app.jobs.daily_analysis_worker import ArchiveReads
 from app.jobs.daily_prediction_worker import archive_stamp
 from app.jobs.european_league_r2 import BUCKET, SEASONS, digest, source_block
 
-_HISTORY = VerifiedReadCache(ttl_seconds=30, max_entries=24)
+_HISTORY = VerifiedReadCache(ttl_seconds=60, max_entries=24)
+_LEGACY = VerifiedReadCache(ttl_seconds=60, max_entries=24)
 
 
 def history_for_fixture_day(store, league, season, day, *, deadline=None, reads=None):
@@ -27,18 +28,23 @@ def history_for_fixture_day(store, league, season, day, *, deadline=None, reads=
     rows = []
     for scope in seasons:
         try:
-            rows.extend(read_legacy_history(reads, league, scope))
+            rows.extend(_LEGACY.get((BUCKET, league, scope),
+                lambda: read_legacy_history(reads, league, scope), deadline=reads.deadline)
+                if getattr(store, "bucket", None) == BUCKET and type(store).__name__ == "R2ObjectStore"
+                else read_legacy_history(reads, league, scope))
         except Exception:
-            if scope == season and league in {"de.bl1", "en.pl", "es.1"}:
-                raise
+            # Do not cache a history with silently missing source seasons.
+            raise
     if not rows:
         rows = read_analysis_archive(reads, league, season, before=day)
     return deduplicate([row for row in rows if row["date"] < day.isoformat()]), reads.calls.total()
 
 
 def cached_history_for_day(store, league, season, day):
-    return _HISTORY.get((BUCKET, league, day.isoformat()),
-                        lambda: history_for_fixture_day(store, league, season, day)[0])
+    deadline = monotonic() + 8
+    return _HISTORY.get((BUCKET, league, season, day.isoformat()),
+                        lambda: history_for_fixture_day(store, league, season, day, deadline=deadline)[0],
+                        deadline=deadline)
 
 
 def candidate(row, now):
@@ -92,7 +98,7 @@ def prepare_previews(store, fixture_report, now, *, deadline=None, cached=True):
             def load():
                 return history_for_fixture_day(store, league, season, day, reads=reads)[0]
 
-            history = _HISTORY.get((BUCKET, league, day.isoformat()), load) if cached else load()
+            history = _HISTORY.get((BUCKET, league, season, day.isoformat()), load, deadline=deadline) if cached else load()
             known = [row for row in history if row["regulation"] is not None and row["observed_at"] is not None
                      and row["observed_at"] < min(now, cutoff_at(day))]
             calibration = model.calibrate(known)

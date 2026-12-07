@@ -61,3 +61,57 @@ def test_cache_validation_and_manual_invalidation():
     c.get(("a", "b", "c"), lambda: [1])
     c.clear()
     assert c.get(("a", "b", "c"), lambda: [2]) == [2]
+
+
+
+def test_concurrent_reads_share_one_verified_load():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, Lock
+    cache = VerifiedReadCache()
+    entered, release = Event(), Event()
+    lock = Lock()
+    calls = []
+    def load():
+        with lock:
+            calls.append(1)
+        entered.set()
+        assert release.wait(2)
+        return [{"score": [1, 0]}]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        tasks = [pool.submit(cache.get, ("b", "es.1", "s"), load) for _ in range(4)]
+        assert entered.wait(2)
+        release.set()
+        rows = [task.result(timeout=3) for task in tasks]
+    assert len(calls) == 1
+    rows[0][0]["score"][0] = 99
+    assert rows[1] == [{"score": [1, 0]}]
+
+
+def test_follower_deadline_does_not_start_duplicate_load():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from time import monotonic
+    cache = VerifiedReadCache()
+    entered, release = Event(), Event()
+    def load():
+        entered.set()
+        assert release.wait(2)
+        return [1]
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        leader = pool.submit(cache.get, ("b", "es.1", "s"), load)
+        try:
+            assert entered.wait(2)
+            with pytest.raises(TimeoutError):
+                cache.get(("b", "es.1", "s"), lambda: pytest.fail("duplicate load"),
+                          deadline=monotonic() + 0.01)
+        finally:
+            release.set()
+        assert leader.result(timeout=3) == [1]
+
+
+def test_late_verified_result_is_not_cached():
+    from time import monotonic
+    cache = VerifiedReadCache()
+    with pytest.raises(TimeoutError):
+        cache.get(("b", "es.1", "s"), lambda: [1], deadline=monotonic()-1)
+    assert cache.get(("b", "es.1", "s"), lambda: [2]) == [2]
