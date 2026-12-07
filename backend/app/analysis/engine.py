@@ -211,50 +211,15 @@ class SimilarityThresholds:
     moderate: int = 100
     strong: int = 500
 
-    def __post_init__(self) -> None:
-        if self.weak < 1 or self.moderate <= self.weak or self.strong <= self.moderate:
-            raise ValueError("Similarity thresholds must be positive and strictly increasing")
-
-
-def no_bet_reasons(*, sample_size: int, value: float | None, data_status: str = "HEALTHY",
-                   stale: bool = False, disagreement: bool = False, odds_quality: bool = True) -> list[str]:
-    reasons = []
-    if sample_size < 10: reasons.append("INSUFFICIENT_SAMPLE")
-    if value is None or value <= 0: reasons.append("NO_POSITIVE_VALUE")
-    if data_status != "HEALTHY": reasons.append(f"DATA_{data_status}")
-    if stale: reasons.append("STALE_DATA")
-    if disagreement: reasons.append("MODEL_DISAGREEMENT")
-    if not odds_quality: reasons.append("POOR_ODDS_QUALITY")
-    return reasons
-
-
-def scan_matches(matches: Iterable[dict[str, Any]], *, as_of: datetime) -> list[dict[str, Any]]:
-    """Report data readiness, never fabricated picks."""
-    if as_of.tzinfo is None or as_of.utcoffset() is None:
-        raise ValueError("as_of must include a timezone")
-    cutoff = as_of.astimezone(timezone.utc)
-    results = []
-    for match in matches:
-        # kickoff is a future event time, not an ingestion time; keep the fixture.
-        available = match.get("ingested_at") or match.get("created_at") or match.get("updated_at")
-        if available is not None and _time({"captured_at": available}) is None:
-            continue
-        if available is not None and _time({"captured_at": available}) > cutoff:
-            continue
-        missing = [field for field in ("home_team", "away_team", "start_time") if not match.get(field)]
-        odds = [o for o in match.get("odds", []) if str(o.get("period", "")).upper() in {"PREMATCH", "PRE-MATCH"}
-                and _time(o) is not None and _time(o) <= cutoff]
-        results.append({"match_id": match.get("id") or match.get("provider_match_id"),
-                        "status": "READY_FOR_ANALYSIS" if not missing and odds else "DATA_UNAVAILABLE",
-                        "missing_fields": missing, "odds_count": len(odds),
-                        "signal": "NO BET", "reason": "No validated analysis model output"})
-    return results
-
+    def __post_init__(self) -> None:
+        if self.weak < 1 or self.moderate <= self.weak or self.strong <= self.moderate:
+            raise ValueError("Similarity thresholds must be positive and strictly increasing")
 
 # Season archive cache: prevent re-scanning per analysis request
 _season_archive_cache: dict[tuple[str, str], tuple[list[dict], float]] = {}
 _CACHE_MAX_ENTRIES = 50
 _CACHE_TTL_SECONDS = 300  # 5 minutes
+
 
 def _get_season_archive(league_id: str, season: str, fetch_fn, max_rows: int = 1000) -> list[dict]:
     """Get season archive data with cache to prevent re-scanning."""
@@ -284,6 +249,7 @@ def _get_season_archive(league_id: str, season: str, fetch_fn, max_rows: int = 1
 def _single_flight_key(session_id: str, query_key: str) -> str:
     return f"analysis:{session_id}:{query_key}"
 
+
 # Module-level single-flight state
 _single_flight: dict[str, datetime.datetime] = {}
 _SINGLE_FLIGHT_TTL = timedelta(seconds=10)
@@ -301,6 +267,7 @@ def _check_single_flight(key: str) -> bool:
     return True
 
 
+# Date range filter for analysis windows
 def _filter_by_date(rows: list[dict], start_date: datetime | None, end_date: datetime | None) -> list[dict]:
     if not start_date and not end_date:
         return rows
@@ -335,3 +302,38 @@ _SEASON_ARCHIVE_CACHE = _season_archive_cache
 _SINGLE_FLIGHT = _single_flight
 _CHECK_SINGLE_FLIGHT = _check_single_flight
 _FILTER_BY_DATE = _filter_by_date
+
+
+def no_bet_reasons(*, sample_size: int, value: float | None, data_status: str = "HEALTHY",
+                   stale: bool = False, disagreement: bool = False, odds_quality: bool = True) -> list[str]:
+    reasons = []
+    if sample_size < 10: reasons.append("INSUFFICIENT_SAMPLE")
+    if value is None or value <= 0: reasons.append("NO_POSITIVE_VALUE")
+    if data_status != "HEALTHY": reasons.append(f"DATA_{data_status}")
+    if stale: reasons.append("STALE_DATA")
+    if disagreement: reasons.append("MODEL_DISAGREEMENT")
+    if not odds_quality: reasons.append("POOR_ODDS_QUALITY")
+    return reasons
+
+
+def scan_matches(matches: Iterable[dict[str, Any]], *, as_of: datetime) -> list[dict[str, Any]]:
+    """Report data readiness, never fabricated picks."""
+    if as_of.tzinfo is None or as_of.utcoffset() is None:
+        raise ValueError("as_of must include a timezone")
+    cutoff = as_of.astimezone(timezone.utc)
+    results = []
+    for match in matches:
+        # kickoff is a future event time, not an ingestion time; keep the fixture.
+        available = match.get("ingested_at") or match.get("created_at") or match.get("updated_at")
+        if available is not None and _time({"captured_at": available}) is None:
+            continue
+        if available is not None and _time({"captured_at": available}) > cutoff:
+            continue
+        missing = [field for field in ("home_team", "away_team", "start_time") if not match.get(field)]
+        odds = [o for o in match.get("odds", []) if str(o.get("period", "")).upper() in {"PREMATCH", "PRE-MATCH"}
+                and _time(o) is not None and _time(o) <= cutoff]
+        results.append({"match_id": match.get("id") or match.get("provider_match_id"),
+                        "status": "READY_FOR_ANALYSIS" if not missing and odds else "DATA_UNAVAILABLE",
+                        "missing_fields": missing, "odds_count": len(odds),
+                        "signal": "NO BET", "reason": "No validated analysis model output"})
+    return results
