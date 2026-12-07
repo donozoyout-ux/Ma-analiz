@@ -1,10 +1,6 @@
-﻿"""Synthetic SQL/R2 fixtures only. Public readers never call a production writer."""
-from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor, wait
+"""Synthetic SQL/R2 fixtures only. Public readers never call a production writer."""
 from datetime import timedelta
 import json
-import logging
-import threading
 from uuid import uuid4
 
 import pytest
@@ -16,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.api import match_center as api
 from app.db.base import Base
-from app.models import ActiveMatch, ActiveStatistic, ArchiveJob, MatchAnalysis, MatchResult, SystemSetting
+from app.models import ActiveMatch, ArchiveJob, MatchAnalysis, MatchResult, SystemSetting
 from app.storage import lifecycle as lc
 from app.storage.r2 import InMemoryObjectStore
 from test_lifecycle import NOW, fixture, pin_sqlite_clock
@@ -167,7 +163,7 @@ def test_previously_reviewed_bayern_alias_uses_original_uuid_and_licensed_names(
     lc.archive_early(session,store,now=NOW)
     for source in ("all","history"):
         item=api.detail_view(session,match.id,source=source,now=NOW,store=store)
-        assert item["id"]==str(match.id) and item["home_team"]=="FC Bayern MÃ¼nchen"
+        assert item["id"]==str(match.id) and item["home_team"]=="FC Bayern München"
         assert item["result"]["home_score"]==item["result"]["away_score"]==1
 
 
@@ -328,277 +324,102 @@ def test_bzzoiro_technical_reader_ignores_unrelated_fixture_parts_on_selected_da
     assert (returned[0][3].home_value, returned[0][3].away_value) == (0, 2)
 
 
-def test_bounded_technical_reader_enforces_4_worker_limit(monkeypatch):
-    """Verify that BoundedTechnicalReader process-wide executor limits parallelism to 4 workers."""
-    from app.api.match_center import _TECH_SLOTS, _TECH_POOL
-    from app.api.analysis_technical import BoundedTechnicalReader
-
-    # Reset global state for test isolation
-    with _TECH_LOCK:
-        _TECH_CACHE.clear()
-    _TECH_SLOTS = threading.BoundedSemaphore(4)
-
-    # Create reader without store (uses shared factory)
-    reader = BoundedTechnicalReader(store=None, deadline=time.monotonic() + 30)
-
-    # Verify semaphore is initialized with 4 slots
-    assert _TECH_SLOTS._value == 4
-
-    # All 4 slots should be acquirable
-    acquired = []
-    for _ in range(4):
-        acquired.append(_TECH_SLOTS.acquire(blocking=False))
-
-    assert all(acquired), "Should acquire all 4 slots"
-    _TECH_SLOTS.release()
-    _TECH_SLOTS.release()
-    _TECH_SLOTS.release()
-    _TECH_SLOTS.release()
+def _technical_ledger(key="statistics/test", checksum="a"*64):
+    from types import SimpleNamespace
+    return SimpleNamespace(r2_key=key, checksum=checksum, status="VERIFIED",
+                           verified_at=NOW, row_count=1, file_size_bytes=100)
 
 
-def test_bounded_technical_reader_deadline_enforcement(monkeypatch):
-    """Verify that BoundedTechnicalReader respects the 8-second deadline."""
-    from app.api.match_center import _TECH_SLOTS, _TECH_POOL, _TECH_CACHE
-    from app.api.analysis_technical import BoundedTechnicalReader
-    import time
-
-    # Reset global state
-    with _TECH_LOCK:
-        _TECH_CACHE.clear()
-
-    # Create reader with very short deadline
-    deadline = time.monotonic() + 0.1  # 100ms deadline
-    reader = BoundedTechnicalReader(store=None, deadline=deadline)
-
-    # Try to read - should respect deadline
-    spec = ("test-key", None, 100, 1)
-    with pytest.raises(TimeoutError, match="TECHNICAL_DEADLINE"):
-        reader._read(spec)
+def test_technical_reader_rejects_missing_checksum_before_io():
+    class Forbidden:
+        def head_object(self, *args):
+            pytest.fail("unverified ledger triggered R2 I/O")
+        def get_object(self, *args):
+            pytest.fail("unverified ledger triggered R2 I/O")
+    result, errors = api.BoundedTechnicalReader(store=Forbidden()).read_parts([
+        _technical_ledger(checksum=None)])
+    assert result == {} and errors == {0: "UNVERIFIED_LEDGER"}
 
 
-def test_team_metrics_not_verified_vs_not_available(monkeypatch):
-    """Verify NOT_VERIFIED and NOT_AVAILABLE are correctly distinguished."""
-    from app.api.analysis_technical import team_metrics
-    from app.models import ActiveStatistic
-
-    match, result = fixture(session)
-    provider = match.provider
-    licence = "Test statistics grant"
-    reference = "https://example.com/test-grant"
-    expires = NOW + timedelta(hours=1)
-    permission = SystemSetting(key=f"source-reuse-policy:{provider}", value={
-        "approved": True, "provider": provider, "datasets": ["statistics"],
-        "licence": licence, "reference": reference, "attribution": "Test data",
-    })
-    session.add(permission)
-
-    # Add statistics data
-    for metric, home, away in [("Corner Kicks", 3, 4), ("Yellow Cards", 2, 1)]:
-        session.add(ActiveStatistic(
-            match_id=match.id, provider=provider, provider_match_id=match.provider_match_id,
-            provider_statistic_id="test", name=metric, unit="count", period="ftstat",
-            home_value=home, away_value=away, observed_at=NOW - timedelta(minutes=30),
-            verified_at=NOW - timedelta(minutes=30),
-            source_url="https://example.com/statistics", licence=licence,
-            permission_reference=reference, expires_at=expires,
-        ))
-    session.commit()
-
-    # Test with archive_receipts=None -> should be NOT_AVAILABLE when no data
-    metrics = team_metrics(session, "de.bl1", match.season, [result.home_team, result.away_team], NOW,
-                           archive_receipts=None)
-    # With no archive data and no failures, status should reflect availability
-    assert "status" in metrics[result.home_team]
-
-    session.delete(permission)
-    session.commit()
+def test_technical_reader_uses_trusted_checksum_and_preserves_success(monkeypatch):
+    seen = []
+    def read(self, key, *, checksum, size, row_count):
+        seen.append((key, checksum, size, row_count))
+        if key.endswith("bad"):
+            raise IOError("HISTORICAL_CHECKSUM_NOT_VERIFIED")
+        return [{"name": "Yellow Cards", "home_value": 0}]
+    monkeypatch.setattr(api.HistoricalRepository, "read_verified_part", read)
+    result, errors = api.BoundedTechnicalReader(store=object()).read_parts([
+        _technical_ledger("statistics/good"), _technical_ledger("statistics/bad", "b"*64)])
+    assert result == {0: {"name": "Yellow Cards", "home_value": 0}}
+    assert errors == {1: "OSError"}
+    assert sorted(seen) == [
+        ("statistics/bad", "b"*64, 100, 1), ("statistics/good", "a"*64, 100, 1)]
 
 
-def test_team_metrics_partial_status_includes_partial_field():
-    """Verify team_metrics results include 'partial' field tracking archive_unavailable or failures."""
-    from app.api.analysis_technical import team_metrics
-    from app.models import ActiveStatistic
-
-    match, result = fixture(session)
-    provider = match.provider
-    licence = "Test statistics grant"
-    reference = "https://example.com/test-grant"
-    expires = NOW + timedelta(hours=1)
-    permission = SystemSetting(key=f"source-reuse-policy:{provider}", value={
-        "approved": True, "provider": provider, "datasets": ["statistics"],
-        "licence": licence, "reference": reference, "attribution": "Test data",
-    })
-    session.add(permission)
-
-    # Add statistics data
-    session.add(ActiveStatistic(
-        match_id=match.id, provider=provider, provider_match_id=match.provider_match_id,
-        provider_statistic_id="test", name="Corner Kicks", unit="count", period="ftstat",
-        home_value=3, away_value=4, observed_at=NOW - timedelta(minutes=30),
-        verified_at=NOW - timedelta(minutes=30),
-        source_url="https://example.com/statistics", licence=licence,
-        permission_reference=reference, expires_at=expires,
-    ))
-    session.commit()
-
-    # Test with archive_receipts provided -> should track partial status
-    receipts = []
-    metrics = team_metrics(session, "de.bl1", match.season, [result.home_team, result.away_team], NOW,
-                           archive_receipts=receipts)
-    assert "partial" in metrics[result.home_team]
-    assert "status" in metrics[result.home_team]
-
-    session.delete(permission)
-    session.commit()
-
-
-
-def test_bounded_technical_reader_enforces_4_worker_limit():
-    """Verify that BoundedTechnicalReader process-wide semaphore limits to 4 workers."""
-    from app.api.match_center import _TECH_SLOTS
+def test_technical_reader_process_wide_concurrency(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
     import threading
-
-    # The _TECH_SLOTS is already initialized as BoundedSemaphore(4) in match_center.py
-    # Just verify it has 4 initial slots
-    assert _TECH_SLOTS._value == 4
-
-    # Acquire all 4 slots
-    acquired = []
-    for _ in range(4):
-        acquired.append(_TECH_SLOTS.acquire(blocking=False))
-
-    assert all(acquired), "Should acquire all 4 slots"
-    # Release the slots
-    for _ in range(4):
-        _TECH_SLOTS.release()
-
-
-def test_bounded_technical_reader_deadline_enforcement():
-    """Verify that BoundedTechnicalReader respects the 8-second deadline."""
-    from app.api.match_center import _TECH_SLOTS, _TECH_LOCK, _TECH_CACHE
-    from app.api.analysis_technical import BoundedTechnicalReader
     import time
-    from unittest.mock import MagicMock
-    import pytest
+    lock = threading.Lock()
+    active = peak = 0
+    def read(self, key, **kwargs):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        try:
+            time.sleep(0.04)
+            return [{"key": key}]
+        finally:
+            with lock:
+                active -= 1
+    monkeypatch.setattr(api.HistoricalRepository, "read_verified_part", read)
+    def batch(number):
+        return api.BoundedTechnicalReader(store=object()).read_parts([
+            _technical_ledger(f"statistics/{number}/{i}") for i in range(8)])
+    with ThreadPoolExecutor(max_workers=3) as callers:
+        batches = list(callers.map(batch, range(3)))
+    assert all(len(rows) == 8 and not errors for rows, errors in batches)
+    assert peak == 4
 
-    # Reset global state
-    with _TECH_LOCK:
-        _TECH_CACHE.clear()
 
-    # Test 1: Reader with future deadline - should complete within deadline
-    reader = BoundedTechnicalReader(store=None, deadline=time.monotonic() + 10)
-    mock_ledger = MagicMock()
-    mock_ledger.r2_key = "test-key"
-    mock_ledger.status = "VERIFIED"
-    mock_ledger.verified_at = None
-    mock_ledger.checksum = "a" * 64
-    mock_ledger.row_count = 1
-    mock_ledger.file_size_bytes = 100
-    # Should complete without timeout (read is fast with InMemoryObjectStore)
-    results, errors = reader.read_parts([mock_ledger])
-    # Should have no errors about deadline
-    assert len(errors) == 0 or not all(e == "TECHNICAL_DEADLINE" for e in errors)
-
-    # Test 2: Reader with very short deadline - should respect it
-    reader2 = BoundedTechnicalReader(store=None, deadline=time.monotonic() + 0.01)
+def test_technical_reader_deadline_does_not_wait_for_slow_worker(monkeypatch):
+    import threading
+    import time
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    def read(self, key, **kwargs):
+        started.set()
+        try:
+            release.wait(2)
+            return [{"key": key}]
+        finally:
+            finished.set()
+    monkeypatch.setattr(api.HistoricalRepository, "read_verified_part", read)
+    start = time.monotonic()
     try:
-        results2, errors2 = reader2.read_parts([mock_ledger])
-        # If it completes, that's fine - the read may be fast enough
-    except TimeoutError:
-        # Expected - deadline was too short
-        pass
-
-    # Test 3: Verify deadline check works by checking the reader's deadline attribute
-    reader3 = BoundedTechnicalReader(store=None, deadline=time.monotonic() + 5)
-    assert reader3.deadline > time.monotonic()
-
-    # Test 4: Deadline in the past should cause early termination
-    reader4 = BoundedTechnicalReader(store=None, deadline=time.monotonic() - 1)
-    # read_parts should return quickly without hanging
-    import datetime
-    start = datetime.datetime.now()
-    results4, errors4 = reader4.read_parts([mock_ledger])
-    elapsed = (datetime.datetime.now() - start).total_seconds()
-    # Should complete quickly (well under 1 second) since deadline is in the past
-    assert elapsed < 1.0, "read_parts took %.1fs with past deadline, expected < 1s" % elapsed
+        rows, errors = api.BoundedTechnicalReader(
+            store=object(), deadline=start + 0.2).read_parts([_technical_ledger()])
+        assert started.is_set()
+        assert rows == {} and errors == {0: "TECHNICAL_DEADLINE"}
+        assert time.monotonic() - start < 1
+    finally:
+        release.set()
+        assert finished.wait(2)
 
 
-def test_team_metrics_not_verified_vs_not_available(session):
-    """Verify NOT_VERIFIED and NOT_AVAILABLE are correctly distinguished."""
-    from app.api.analysis_technical import team_metrics
-
-    match, result = fixture(session)
-    provider = match.provider
-    licence = "Test statistics grant"
-    reference = "https://example.com/test-grant"
-    expires = NOW + timedelta(hours=1)
-    permission = SystemSetting(key=f"source-reuse-policy:{provider}", value={
-        "approved": True, "provider": provider, "datasets": ["statistics"],
-        "licence": licence, "reference": reference, "attribution": "Test data",
-    })
-    session.add(permission)
-
-    # Add statistics data
-    session.add(ActiveStatistic(
-        match_id=match.id, provider=provider, provider_match_id=match.provider_match_id,
-        provider_statistic_id="corner-01", name="Corner Kicks", unit="count", period="ftstat",
-        home_value=3, away_value=4, observed_at=NOW - timedelta(minutes=30),
-        verified_at=NOW - timedelta(minutes=30),
-        source_url="https://example.com/statistics", licence=licence,
-        permission_reference=reference, expires_at=expires,
-    ))
-    session.add(ActiveStatistic(
-        match_id=match.id, provider=provider, provider_match_id=match.provider_match_id,
-        provider_statistic_id="card-01", name="Yellow Cards", unit="count", period="ftstat",
-        home_value=2, away_value=1, observed_at=NOW - timedelta(minutes=30),
-        verified_at=NOW - timedelta(minutes=30),
-        source_url="https://example.com/statistics", licence=licence,
-        permission_reference=reference, expires_at=expires,
-    ))
-    session.commit()
-
-    # Test with archive_receipts=None -> status depends on data availability
-    metrics = team_metrics(session, "de.bl1", match.season, [match.home_team, match.away_team], NOW,
-                           archive_receipts=None)
-    # With no archive data and no failures, status should be set
-    assert "status" in metrics[match.home_team]
-
-    session.delete(permission)
-    session.commit()
-
-
-def test_team_metrics_partial_status_includes_partial_field(session):
-    """Verify team_metrics results include 'partial' field tracking archive_unavailable or failures."""
-    from app.api.analysis_technical import team_metrics
-
-    match, result = fixture(session)
-    provider = match.provider
-    licence = "Test statistics grant"
-    reference = "https://example.com/test-grant"
-    expires = NOW + timedelta(hours=1)
-    permission = SystemSetting(key=f"source-reuse-policy:{provider}", value={
-        "approved": True, "provider": provider, "datasets": ["statistics"],
-        "licence": licence, "reference": reference, "attribution": "Test data",
-    })
-    session.add(permission)
-
-    # Add statistics data
-    session.add(ActiveStatistic(
-        match_id=match.id, provider=provider, provider_match_id=match.provider_match_id,
-        provider_statistic_id="corner-01", name="Corner Kicks", unit="count", period="ftstat",
-        home_value=3, away_value=4, observed_at=NOW - timedelta(minutes=30),
-        verified_at=NOW - timedelta(minutes=30),
-        source_url="https://example.com/statistics", licence=licence,
-        permission_reference=reference, expires_at=expires,
-    ))
-    session.commit()
-
-    # Test with archive_receipts provided -> should track partial status
-    receipts = []
-    metrics = team_metrics(session, "de.bl1", match.season, [match.home_team, match.away_team], NOW,
-                           archive_receipts=receipts)
-    assert "partial" in metrics[match.home_team]
-    assert "status" in metrics[match.home_team]
-
-    session.delete(permission)
-    session.commit()
+def test_technical_metrics_reports_archive_failure_not_absence(session, monkeypatch):
+    from app.api import analysis_technical as technical
+    match, _ = fixture(session)
+    names = [match.home_team, match.away_team]
+    def absent(*args, **kwargs):
+        return []
+    monkeypatch.setattr(technical, "archive_stats", absent)
+    normal = technical.team_metrics(session, "de.bl1", match.season, names, NOW)
+    assert all(row["status"] == "NOT_AVAILABLE" and not row["partial"] for row in normal.values())
+    def failed(*args, failures=None, **kwargs):
+        failures.append(True)
+        return []
+    monkeypatch.setattr(technical, "archive_stats", failed)
+    unavailable = technical.team_metrics(session, "de.bl1", match.season, names, NOW)
+    assert all(row["status"] == "NOT_VERIFIED" and row["partial"] for row in unavailable.values())
