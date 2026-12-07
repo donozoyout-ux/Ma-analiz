@@ -322,3 +322,104 @@ def test_bzzoiro_technical_reader_ignores_unrelated_fixture_parts_on_selected_da
                              {row_key: {(result.home_score, result.away_score)}}, NOW, store=store)
     assert len(returned) == 1
     assert (returned[0][3].home_value, returned[0][3].away_value) == (0, 2)
+
+
+def _technical_ledger(key="statistics/test", checksum="a"*64):
+    from types import SimpleNamespace
+    return SimpleNamespace(r2_key=key, checksum=checksum, status="VERIFIED",
+                           verified_at=NOW, row_count=1, file_size_bytes=100)
+
+
+def test_technical_reader_rejects_missing_checksum_before_io():
+    class Forbidden:
+        def head_object(self, *args):
+            pytest.fail("unverified ledger triggered R2 I/O")
+        def get_object(self, *args):
+            pytest.fail("unverified ledger triggered R2 I/O")
+    result, errors = api.BoundedTechnicalReader(store=Forbidden()).read_parts([
+        _technical_ledger(checksum=None)])
+    assert result == {} and errors == {0: "UNVERIFIED_LEDGER"}
+
+
+def test_technical_reader_uses_trusted_checksum_and_preserves_success(monkeypatch):
+    seen = []
+    def read(self, key, *, checksum, size, row_count):
+        seen.append((key, checksum, size, row_count))
+        if key.endswith("bad"):
+            raise IOError("HISTORICAL_CHECKSUM_NOT_VERIFIED")
+        return [{"name": "Yellow Cards", "home_value": 0}]
+    monkeypatch.setattr(api.HistoricalRepository, "read_verified_part", read)
+    result, errors = api.BoundedTechnicalReader(store=object()).read_parts([
+        _technical_ledger("statistics/good"), _technical_ledger("statistics/bad", "b"*64)])
+    assert result == {0: {"name": "Yellow Cards", "home_value": 0}}
+    assert errors == {1: "OSError"}
+    assert sorted(seen) == [
+        ("statistics/bad", "b"*64, 100, 1), ("statistics/good", "a"*64, 100, 1)]
+
+
+def test_technical_reader_process_wide_concurrency(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    import time
+    lock = threading.Lock()
+    active = peak = 0
+    def read(self, key, **kwargs):
+        nonlocal active, peak
+        with lock:
+            active += 1
+            peak = max(peak, active)
+        try:
+            time.sleep(0.04)
+            return [{"key": key}]
+        finally:
+            with lock:
+                active -= 1
+    monkeypatch.setattr(api.HistoricalRepository, "read_verified_part", read)
+    def batch(number):
+        return api.BoundedTechnicalReader(store=object()).read_parts([
+            _technical_ledger(f"statistics/{number}/{i}") for i in range(8)])
+    with ThreadPoolExecutor(max_workers=3) as callers:
+        batches = list(callers.map(batch, range(3)))
+    assert all(len(rows) == 8 and not errors for rows, errors in batches)
+    assert peak == 4
+
+
+def test_technical_reader_deadline_does_not_wait_for_slow_worker(monkeypatch):
+    import threading
+    import time
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    def read(self, key, **kwargs):
+        started.set()
+        try:
+            release.wait(2)
+            return [{"key": key}]
+        finally:
+            finished.set()
+    monkeypatch.setattr(api.HistoricalRepository, "read_verified_part", read)
+    start = time.monotonic()
+    try:
+        rows, errors = api.BoundedTechnicalReader(
+            store=object(), deadline=start + 0.2).read_parts([_technical_ledger()])
+        assert started.is_set()
+        assert rows == {} and errors == {0: "TECHNICAL_DEADLINE"}
+        assert time.monotonic() - start < 1
+    finally:
+        release.set()
+        assert finished.wait(2)
+
+
+def test_technical_metrics_reports_archive_failure_not_absence(session, monkeypatch):
+    from app.api import analysis_technical as technical
+    match, _ = fixture(session)
+    names = [match.home_team, match.away_team]
+    def absent(*args, **kwargs):
+        return []
+    monkeypatch.setattr(technical, "archive_stats", absent)
+    normal = technical.team_metrics(session, "de.bl1", match.season, names, NOW)
+    assert all(row["status"] == "NOT_AVAILABLE" and not row["partial"] for row in normal.values())
+    def failed(*args, failures=None, **kwargs):
+        failures.append(True)
+        return []
+    monkeypatch.setattr(technical, "archive_stats", failed)
+    unavailable = technical.team_metrics(session, "de.bl1", match.season, names, NOW)
+    assert all(row["status"] == "NOT_VERIFIED" and row["partial"] for row in unavailable.values())

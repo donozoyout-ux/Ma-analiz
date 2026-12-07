@@ -5,6 +5,10 @@ import hashlib
 import json
 import re
 import threading
+from concurrent.futures import ThreadPoolExecutor, wait
+from collections import OrderedDict
+from copy import deepcopy
+import logging
 import time
 import unicodedata
 from uuid import UUID
@@ -150,6 +154,113 @@ def sql_match(session, match, *, now):
                 and permission["licence"] == stat.licence and permission["reference"] == stat.permission_reference):
             view["statistics"].append({"name":stat.name,"home":float(stat.home_value),"away":float(stat.away_value),"unit":stat.unit})
     return view
+
+
+
+# Technical reads share a process-wide executor, admission limit and verified cache.
+_TECH_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="technical-r2")
+_TECH_SLOTS = threading.BoundedSemaphore(4)
+_TECH_LOCK = threading.Lock()
+_TECH_CACHE = OrderedDict()
+_TECH_CACHE_BYTES = 0
+_TECH_MAX_BYTES = 16 * 1024 * 1024
+
+
+class BoundedTechnicalReader:
+    """Only trusted ledger-addressed reads; never pass ORM objects to workers."""
+    def __init__(self, store=None, *, deadline=None):
+        self.store = store
+        self.deadline = deadline if deadline is not None else time.monotonic() + 8
+
+    def _read(self, spec):
+        global _TECH_CACHE_BYTES
+        key, checksum, size, count = spec
+        try:
+            if time.monotonic() >= self.deadline:
+                raise TimeoutError("TECHNICAL_DEADLINE")
+            store = self.store if self.store is not None else store_factory()
+            try:
+                bucket = getattr(store, "bucket", None)
+                # Injected stores are isolated from the shared production cache.
+                cache_key = (bucket, key, checksum, size, count) if self.store is None and bucket else None
+                if cache_key is not None:
+                    with _TECH_LOCK:
+                        cached = _TECH_CACHE.get(cache_key)
+                        if cached and time.monotonic() - cached[0] < 300:
+                            _TECH_CACHE.move_to_end(cache_key)
+                            return deepcopy(cached[1])
+                row = HistoricalRepository(store).read_verified_part(
+                    key, checksum=checksum, size=size, row_count=count)[0]
+                if cache_key is not None:
+                    # Bound decoded size, not only compressed parquet size.
+                    weight = len(json.dumps(row, default=str).encode("utf-8")) * 4
+                    if weight <= _TECH_MAX_BYTES:
+                        with _TECH_LOCK:
+                            old = _TECH_CACHE.pop(cache_key, None)
+                            if old:
+                                _TECH_CACHE_BYTES -= old[2]
+                            while _TECH_CACHE and (len(_TECH_CACHE) >= 200 or _TECH_CACHE_BYTES + weight > _TECH_MAX_BYTES):
+                                _, entry = _TECH_CACHE.popitem(last=False)
+                                _TECH_CACHE_BYTES -= entry[2]
+                            _TECH_CACHE[cache_key] = (time.monotonic(), deepcopy(row), weight)
+                            _TECH_CACHE_BYTES += weight
+                return row
+            finally:
+                if self.store is None and hasattr(store, "client"):
+                    store.client.close()
+        finally:
+            _TECH_SLOTS.release()
+
+    def read_parts(self, ledgers):
+        results, errors, pending = {}, {}, {}
+        specs = iter(enumerate(ledgers))
+        exhausted = False
+        while not exhausted or pending:
+            while not exhausted and time.monotonic() < self.deadline:
+                if not _TECH_SLOTS.acquire(blocking=False):
+                    break
+                try:
+                    idx, ledger = next(specs)
+                except StopIteration:
+                    _TECH_SLOTS.release()
+                    exhausted = True
+                    break
+                if (ledger.status != "VERIFIED" or not ledger.verified_at or
+                        not re.fullmatch(r"[a-fA-F0-9]{64}", ledger.checksum or "") or
+                        ledger.row_count != 1 or not 0 < (ledger.file_size_bytes or 0) <= 1_048_576):
+                    _TECH_SLOTS.release()
+                    errors[idx] = "UNVERIFIED_LEDGER"
+                    continue
+                spec = (ledger.r2_key, ledger.checksum, ledger.file_size_bytes, ledger.row_count)
+                try:
+                    pending[_TECH_POOL.submit(self._read, spec)] = idx
+                except Exception:
+                    _TECH_SLOTS.release()
+                    raise
+            remaining = self.deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if not pending:
+                if exhausted:
+                    break
+                time.sleep(min(0.01, remaining))
+                continue
+            done, _ = wait(tuple(pending), timeout=min(remaining, 0.05), return_when="FIRST_COMPLETED")
+            for future in done:
+                idx = pending.pop(future)
+                try:
+                    results[idx] = future.result()
+                except Exception as exc:
+                    errors[idx] = type(exc).__name__
+        for future, idx in pending.items():
+            if future.cancel():
+                _TECH_SLOTS.release()
+            errors[idx] = "TECHNICAL_DEADLINE"
+        for idx, _ in specs:
+            errors[idx] = "TECHNICAL_DEADLINE"
+        if errors:
+            logging.getLogger(__name__).warning("BOUNDED_TECHNICAL_READER_PARTIAL completed=%d failed=%d", len(results), len(errors))
+        return results, errors
 
 
 class IndexedHistory:

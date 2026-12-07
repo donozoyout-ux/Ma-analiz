@@ -4,6 +4,8 @@ from contextlib import contextmanager
 from datetime import date, timedelta
 from hashlib import sha256
 import json
+import time
+import logging
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -13,7 +15,7 @@ from sqlalchemy import and_, func, or_, select
 
 from app.analysis.advanced_match_analysis import WINDOWS
 from app.analysis.r2_match_analysis import ISTANBUL, available_seasons, team_key
-from app.api.match_center import ALIASES, IndexedHistory, read_db
+from app.api.match_center import ALIASES, IndexedHistory, read_db, BoundedTechnicalReader
 from app.models import ActiveMatch, ActiveStatistic, ArchiveJob, MatchResult
 from app.providers.result_sources import utc
 from app.storage import lifecycle
@@ -58,7 +60,7 @@ def usable(session, match, result, stat, cutoff, snapshot_only):
     return not snapshot_only or lifecycle.policy_for(session, match, "analysis_snapshots", stat) == permission
 
 
-def archive_stats(session, league, season, candidates, cutoff, *, store=None):
+def archive_stats(session, league, season, candidates, cutoff, *, store=None, deadline=None, failures=None):
     """Only inspect ledger-addressed partitions near the selected fixtures."""
     if not candidates:
         return []
@@ -83,11 +85,19 @@ def archive_stats(session, league, season, candidates, cutoff, *, store=None):
     if len(ledgers) > MAX_ARCHIVE_PARTS:
         raise ValueError("TECHNICAL_ARCHIVE_SCOPE_LIMIT")
 
+    deadline = deadline if deadline is not None else time.monotonic() + 8
+    reader = BoundedTechnicalReader(store=store, deadline=deadline)
+    parts, errors = reader.read_parts(ledgers)
+    if errors and failures is not None:
+        failures.append(True)
     repository = IndexedHistory(session, store=store)
+    repository.deadline = min(repository.deadline, deadline)
     observations = []
     try:
-        for ledger in ledgers:
-            row = repository.part(ledger)
+        for idx, ledger in enumerate(ledgers):
+            if idx not in parts:
+                continue
+            row = parts[idx]
             kickoff, available = utc(row.get("start_time")), utc(row.get("available_at"))
             if not kickoff or not available or not kickoff < cutoff or not available < cutoff:
                 continue
@@ -114,8 +124,14 @@ def archive_stats(session, league, season, candidates, cutoff, *, store=None):
             if not fixture_permission:
                 continue
             fixture["licence"] = fixture_permission["licence"]
-            result = repository.outcome(fixture, uid=match.id, now=cutoff,
-                                        scope=(None, season, match.league_id, kickoff.date()))
+            try:
+                result = repository.outcome(fixture, uid=match.id, now=cutoff,
+                                            scope=(None, season, match.league_id, kickoff.date()))
+            except (OSError, ValueError, KeyError, TypeError, BotoCoreError, ClientError, R2NotConfigured) as exc:
+                if failures is not None:
+                    failures.append(True)
+                logging.getLogger(__name__).warning("TECHNICAL_RESULT_READ_FAILED %s", type(exc).__name__)
+                continue
             if not result or (result["home_score"], result["away_score"]) not in candidates[key]:
                 continue
             verified = utc(result.get("verified_at"))
@@ -179,9 +195,11 @@ def team_metrics(session, league, season, teams, cutoff, *, archive_receipts=Non
         fixture_season, = fixture_seasons[key]
         by_season[fixture_season][key] = scores
     archive_unavailable = False
+    failures = []
+    deadline = time.monotonic() + 8
     for fixture_season, fixtures in by_season.items():
         try:
-            observations.extend(archive_stats(session, league, fixture_season, fixtures, cutoff, store=store))
+            observations.extend(archive_stats(session, league, fixture_season, fixtures, cutoff, store=store, deadline=deadline, failures=failures))
         except (OSError, ValueError, KeyError, TypeError, BotoCoreError, ClientError, R2NotConfigured):
             archive_unavailable = True
 
@@ -234,8 +252,8 @@ def team_metrics(session, league, season, teams, cutoff, *, archive_receipts=Non
             slices[str(size)] = {"fixtures": len(matches[:size]), "metrics": aggregate["all"],
                                  "home": aggregate["home"], "away": aggregate["away"]}
         metrics = slices[str(max(WINDOWS))]["metrics"]
-        result[team] = {"status": "AVAILABLE" if metrics else "NOT_VERIFIED" if archive_unavailable else "NOT_AVAILABLE",
-                        "metrics": metrics, "windows": slices}
+        result[team] = {"status": "AVAILABLE" if metrics else "NOT_VERIFIED" if archive_unavailable or failures else "NOT_AVAILABLE",
+                        "metrics": metrics, "windows": slices, "partial": bool(archive_unavailable or failures)}
     return result
 
 
