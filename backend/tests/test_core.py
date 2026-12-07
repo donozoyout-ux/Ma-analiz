@@ -349,7 +349,8 @@ def test_api_status_aliases_and_unconfigured_storage_are_real(monkeypatch):
     import app.api.routes as route_module
     from app.core.config import Settings
 
-    monkeypatch.setattr(route_module, "get_settings", lambda: Settings(_env_file=None))
+    monkeypatch.setattr(route_module, "get_settings", lambda: Settings(_env_file=None, database_url=None))
+    monkeypatch.setattr(route_module, "engine", None)
     monkeypatch.setattr(route_module, "provider_health", lambda: {
         "provider": "UNKNOWN", "status": "PROVIDER_NOT_CONFIGURED", "display_status": "NOT CONFIGURED",
         "latency_ms": None, "error_code": "PROVIDER_NOT_CONFIGURED", "last_successful_request": None,
@@ -424,7 +425,12 @@ def test_job_history_retention_removes_only_completed_old_runs():
     assert ledger.runs["running"].status == "RUNNING"
 
 
-def test_unavailable_inputs_are_explicitly_skipped_without_fake_metrics_or_cleanup():
+def test_unavailable_inputs_are_explicitly_skipped_without_fake_metrics_or_cleanup(monkeypatch):
+    from app.core.config import Settings
+    from app.jobs import tasks
+
+    monkeypatch.setattr(tasks, "SessionLocal", None)
+    monkeypatch.setattr(tasks, "get_settings", lambda: Settings(_env_file=None, database_url=None))
     assert collect_matches()["status"] == "SKIPPED"
     assert calculate_daily_metrics()["reason"] == "DATABASE_NOT_CONFIGURED"
     assert cleanup_database()["reason"] == "DATABASE_NOT_CONFIGURED"
@@ -713,7 +719,9 @@ def test_historical_ingest_archives_only_goaloo_opening_and_latest_odds(monkeypa
     from app.models import ArchiveJob, HistoricalIngestDay
     from app.providers.registry import ProviderCaller
 
-    settings = Settings(enabled_leagues="league-1", enabled_seasons="2025-2026")
+    settings = Settings(_env_file=None, database_url=None, enabled_leagues="league-1",
+                        enabled_seasons="2025-2026", historical_collect_odds=True,
+                        historical_start_date=None)
     monkeypatch.setattr("app.jobs.ingestion.get_settings", lambda: settings)
     engine = create_engine("sqlite://")
     ArchiveJob.__table__.create(engine)
@@ -756,7 +764,9 @@ def test_historical_odds_do_not_overwrite_existing_verified_partition(monkeypatc
     from app.providers.registry import ProviderCaller
     from app.storage.archive import SQLArchiveTracker
 
-    settings = Settings(enabled_leagues="league-1", enabled_seasons="2025-2026")
+    settings = Settings(_env_file=None, database_url=None, enabled_leagues="league-1",
+                        enabled_seasons="2025-2026", historical_collect_odds=True,
+                        historical_start_date=None)
     monkeypatch.setattr("app.jobs.ingestion.get_settings", lambda: settings)
     engine = create_engine("sqlite://")
     ArchiveJob.__table__.create(engine)
