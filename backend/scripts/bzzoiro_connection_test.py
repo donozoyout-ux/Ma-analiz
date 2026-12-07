@@ -74,16 +74,12 @@ def main() -> int:
 
         # Step 2: Find La Liga
         print_step(2, "La Liga kimligini dogrula")
-        # First try exact name match, then country+name contains
-        la_liga = next((lg for lg in leagues if "la liga" in str(lg.get("name", "")).lower()), None)
+        la_liga = next((lg for lg in leagues if "spain" in str(lg.get("country", "")).lower()
+                        or "la liga" in str(lg.get("name", "")).lower()), None)
         if la_liga is None:
-            la_liga = next((lg for lg in leagues if "spain" in str(lg.get("country", "")).lower()
-                            and "liga" in str(lg.get("name", "")).lower()), None)
-        if la_liga is None:
-            print("  La Liga bulunamadi. Ispan ligleri:")
+            print("  La Liga bulunamadi. Tum ligler:")
             for lg in leagues:
-                if "spain" in str(lg.get("country", "")).lower():
-                    print(f"    - id={lg.get('id')} name={lg.get('name')}")
+                print(f"    - {lg}")
             return 1
         la_liga_id = str(la_liga["id"])
         print(f"  La Liga id: {la_liga_id} (name={la_liga.get('name')})")
@@ -96,9 +92,7 @@ def main() -> int:
             for s in seasons:
                 print(f"    - id={s.get('id')} name={s.get('name')}")
             for target in ["2024-2025", "2025-2026", "2026-2027"]:
-                # API uses short format like "LaLiga 24/25"
-                short = target.replace("2024-2025", "24/25").replace("2025-2026", "25/26").replace("2026-2027", "26/27")
-                found = next((s for s in seasons if short in str(s.get("name", ""))), None)
+                found = next((s for s in seasons if target in str(s.get("name", ""))), None)
                 print(f"  {target}: {'BULUNDU id=' + str(found.get('id')) if found else 'BULUNAMADI'}")
         except Exception as exc:
             print(f"  Sezons keşif hatasi: {exc}")
