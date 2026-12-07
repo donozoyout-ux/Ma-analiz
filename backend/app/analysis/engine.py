@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from math import exp
 from typing import Any, Iterable
 
@@ -214,94 +214,6 @@ class SimilarityThresholds:
     def __post_init__(self) -> None:
         if self.weak < 1 or self.moderate <= self.weak or self.strong <= self.moderate:
             raise ValueError("Similarity thresholds must be positive and strictly increasing")
-
-# Season archive cache: prevent re-scanning per analysis request
-_season_archive_cache: dict[tuple[str, str], tuple[list[dict], float]] = {}
-_CACHE_MAX_ENTRIES = 50
-_CACHE_TTL_SECONDS = 300  # 5 minutes
-
-
-def _get_season_archive(league_id: str, season: str, fetch_fn, max_rows: int = 1000) -> list[dict]:
-    """Get season archive data with cache to prevent re-scanning."""
-    import datetime
-    cache_key = (league_id, season)
-    now = datetime.datetime.now(datetime.timezone.utc).timestamp()
-
-    if cache_key in _season_archive_cache:
-        cached_rows, cached_at = _season_archive_cache[cache_key]
-        if now - cached_at < _CACHE_TTL_SECONDS:
-            return cached_rows[:max_rows]
-        del _season_archive_cache[cache_key]
-
-    try:
-        rows = fetch_fn(max_rows=max_rows)
-    except Exception:
-        rows = []
-
-    if len(_season_archive_cache) >= _CACHE_MAX_ENTRIES:
-        oldest_key = min(_season_archive_cache, key=lambda k: _season_archive_cache[k][1])
-        del _season_archive_cache[oldest_key]
-
-    _season_archive_cache[cache_key] = (rows, now)
-    return rows
-
-
-def _single_flight_key(session_id: str, query_key: str) -> str:
-    return f"analysis:{session_id}:{query_key}"
-
-
-# Module-level single-flight state
-_single_flight: dict[str, datetime.datetime] = {}
-_SINGLE_FLIGHT_TTL = timedelta(seconds=10)
-
-
-def _check_single_flight(key: str) -> bool:
-    global _single_flight
-    now = datetime.now(timezone.utc)
-    if key in _single_flight:
-        if now - _single_flight[key] < _SINGLE_FLIGHT_TTL:
-            return False
-    _single_flight[key] = now
-    cutoff = now - _SINGLE_FLIGHT_TTL
-    _single_flight = {k: v for k, v in _single_flight.items() if v > cutoff}
-    return True
-
-
-# Date range filter for analysis windows
-def _filter_by_date(rows: list[dict], start_date: datetime | None, end_date: datetime | None) -> list[dict]:
-    if not start_date and not end_date:
-        return rows
-    cutoff_start = start_date.astimezone(timezone.utc) if start_date else None
-    cutoff_end = end_date.astimezone(timezone.utc) if end_date else None
-    filtered = []
-    for row in rows:
-        row_time = None
-        for field in ("start_time", "available_at", "verified_at", "captured_at"):
-            val = row.get(field)
-            if val:
-                try:
-                    t = datetime.fromisoformat(str(val).replace("Z", "+00:00"))
-                    row_time = t.astimezone(timezone.utc)
-                    break
-                except (ValueError, AttributeError):
-                    continue
-        if row_time is None:
-            filtered.append(row)
-            continue
-        include = True
-        if cutoff_start and row_time < cutoff_start:
-            include = False
-        if cutoff_end and row_time > cutoff_end:
-            include = False
-        if include:
-            filtered.append(row)
-    return filtered
-
-
-_SEASON_ARCHIVE_CACHE = _season_archive_cache
-_SINGLE_FLIGHT = _single_flight
-_CHECK_SINGLE_FLIGHT = _check_single_flight
-_FILTER_BY_DATE = _filter_by_date
 
 
 def no_bet_reasons(*, sample_size: int, value: float | None, data_status: str = "HEALTHY",

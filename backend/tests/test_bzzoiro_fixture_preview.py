@@ -1,114 +1,48 @@
-"""Tests for V5.5.4 Bzzoiro fixture preview functionality."""
-import sys
-from pathlib import Path
+from datetime import date, datetime, timezone
+from app.jobs import bzzoiro_fixture_preview as job
 
-# Ensure the backend package is importable
-backend_dir = Path(__file__).resolve().parent.parent
-if str(backend_dir) not in sys.path:
-    sys.path.insert(0, str(backend_dir))
-
-# Ensure the app package is importable
-app_dir = backend_dir / "app"
-if str(app_dir) not in sys.path:
-    sys.path.insert(0, str(app_dir))
-
-from datetime import date
-from app.jobs.bzzoiro_fixture_preview import (
-    collect_fixtures_dry_run,
-    validate_league_source,
-    build_bulletin_data,
-    check_license_compliance,
-    BULLETIN_LEAGUES,
-    LEAGUE_DISPLAY_NAMES,
-    MAPPING_UNVERIFIED,
-)
+DAY = date(2026, 12, 7)
+POLICY = {"approved": True, "provider": "bzzoiro", "datasets": ["matches"],
+          "reference": job.REFERENCE, "licence": job.LICENCE, "attribution": "Test"}
+MAPPING = {"en.pl": {"reviewed": True, "league_id": "10", "season_id": "20", "season": "2026-2027"}}
 
 
-def test_league_validations():
-    """Test that all 10 bulletin leagues have valid source status."""
-    validations = check_license_compliance()
-    print(f"Test: League source validations")
-
-    # All 10 leagues should have a status
-    assert len(validations) == 10, f"Expected 10 validations, got {len(validations)}"
-
-    # Each should have a status
-    for lid, v in validations.items():
-        assert "status" in v, f"League {lid} missing status"
-        assert v["status"] in ("LICENSED", "MAPPING_UNVERIFIED", "UNAVAILABLE"), \
-            f"Invalid status {v['status']} for {lid}"
-
-    # Should have some licensed and some unverified
-    licensed = sum(1 for v in validations.values() if v["status"] == "LICENSED")
-    unverified = sum(1 for v in validations.values() if v["status"] == "MAPPING_UNVERIFIED")
-    print(f"  Licensed: {licensed}, Unverified: {unverified}")
+class Provider:
+    def list_events(self, **kwargs):
+        return {"results": [{}], "next": None, "count": 1}
+    def normalize_event(self, raw):
+        return {"provider_match_id": "123", "league_id": "10", "season": "20",
+                "kickoff_utc": datetime(2026,12,8,20,tzinfo=timezone.utc),
+                "home_team": "A", "away_team": "B", "status": "SCHEDULED",
+                "observed_at": datetime(2026,12,7,tzinfo=timezone.utc)}
 
 
-def test_fixture_collection():
-    """Test fixture collection dry-run."""
-    print(f"\nTest: Fixture collection dry-run")
-
-    dr = collect_fixtures_dry_run()
-    assert dr["dry_run"] == True, "Should be a dry-run"
-    assert len(dr["leagues"]) == 10, f"Expected 10 leagues, got {len(dr['leagues'])}"
-    assert dr["total_fixtures"] >= 0, "Total fixtures should be non-negative"
-
-    # Check that all leagues are represented
-    for lid in BULLETIN_LEAGUES:
-        assert lid in dr["leagues"], f"League {lid} missing from results"
-
-    print(f"  Total fixtures: {dr['total_fixtures']}")
-    print(f"  Leagues: {len(dr['leagues'])}")
+def test_default_plan_never_calls_provider(monkeypatch):
+    monkeypatch.setattr(job, "source_block", lambda *a: None)
+    result = job.preview(DAY, MAPPING, POLICY)
+    assert result["api_calls"] == 0 and len(result["coverage"]) == 10
+    assert next(r for r in result["coverage"] if r["league_id"] == "en.pl")["status"] == "PLANNED"
 
 
-def test_bulletin_data():
-    """Test bulletin data building."""
-    print(f"\nTest: Bulletin data building")
-
-    bulletin = build_bulletin_data()
-    assert bulletin["date"] == date.today().isoformat(), "Date should be today"
-    assert "source" in bulletin, "Should have source"
-    assert bulletin.get("licensed_leagues", 0) >= 0, "Licensed leagues should be non-negative"
-    assert bulletin.get("unverified_leagues", 0) >= 0, "Unverified leagues should be non-negative"
-    assert bulletin.get("unavailable_leagues", 0) >= 0, "Unavailable leagues should be non-negative"
-    assert bulletin.get("total_matches", 0) >= 0, "Total matches should be non-negative"
-
-    print(f"  Date: {bulletin['date']}")
-    print(f"  Source: {bulletin.get('source', 'N/A')}")
-    print(f"  Licensed: {bulletin.get('licensed_leagues', 0)}")
-    print(f"  Unverified: {bulletin.get('unverified_leagues', 0)}")
-    print(f"  Unavailable: {bulletin.get('unavailable_leagues', 0)}")
-    print(f"  Total matches: {bulletin.get('total_matches', 0)}")
+def test_rehearsal_preserves_native_identity_and_never_fabricates_scores(monkeypatch):
+    monkeypatch.setattr(job, "source_block", lambda *a: None)
+    a = job.preview(DAY, MAPPING, POLICY, provider=Provider(), allow_requests=True)
+    b = job.preview(DAY, MAPPING, POLICY, provider=Provider(), allow_requests=True)
+    assert a["api_calls"] == 1 and len(a["matches"]) == 1
+    assert a["matches"] == b["matches"]
+    assert a["matches"][0]["score"] is None and a["matches"][0]["verified_at"] is None
 
 
-def test_display_statuses():
-    """Test that display statuses are properly defined."""
-    print(f"\nTest: Display statuses")
-
-    # These are the statuses that should be displayed in the frontend
-    statuses = [
-        "SOURCE_FIXTURES_AVAILABLE",
-        "SOURCE_CONFIRMED_EMPTY",
-        "SOURCE_UNAVAILABLE",
-        "SOURCE_BLOCKED",
-        "MAPPING_UNVERIFIED",
-        "PARTIAL_ARCHIVE_COVERAGE",
-        "NO_VERIFIED_ARCHIVE_FIXTURES",
-    ]
-
-    # All should be non-empty strings
-    for status in statuses:
-        assert isinstance(status, str), f"Status {status} should be a string"
-        assert len(status) > 0, f"Status {status} should be non-empty"
-
-    print(f"  Statuses: {len(statuses)} defined")
+def test_incomplete_source_is_not_empty_calendar(monkeypatch):
+    monkeypatch.setattr(job, "source_block", lambda *a: None)
+    class Broken(Provider):
+        def list_events(self, **kwargs):
+            return {"results": [], "next": None, "count": 1}
+    result = job.preview(DAY, MAPPING, POLICY, provider=Broken(), allow_requests=True)
+    row = next(r for r in result["coverage"] if r["league_id"] == "en.pl")
+    assert row["status"] == "SOURCE_UNAVAILABLE" and row["matches"] is None
 
 
-if __name__ == "__main__":
-    test_league_validations()
-    test_fixture_collection()
-    test_bulletin_data()
-    test_display_statuses()
-    print("\n" + "=" * 50)
-    print("ALL V5.5.4 TESTS PASSED")
-    print("=" * 50)
+def test_missing_permission_never_calls_source():
+    result = job.preview(DAY, MAPPING, {}, provider=Provider(), allow_requests=True)
+    assert result["api_calls"] == 0 and not result["matches"]

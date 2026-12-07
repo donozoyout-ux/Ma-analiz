@@ -109,6 +109,31 @@ def read_day(store, league: str, season: str, day: date, *, with_receipt=False) 
     return latest
 
 
+def archive_coverage(leagues, days, rows, failures, blocked):
+    """A missing archive partition does not prove an empty competition calendar."""
+    result = []
+    for league in leagues:
+        count = sum(row["league_id"] == league for row in rows)
+        failed = [item for item in failures if item["league_id"] == league]
+        denied = next((item for item in blocked if item["league_id"] == league), None)
+        covered_days = len({row["date"] for row in rows if row["league_id"] == league})
+        if denied:
+            status = "SOURCE_BLOCKED"
+        elif failed:
+            status = "PARTIAL" if count else "SOURCE_UNAVAILABLE"
+        elif not count:
+            status = "NO_VERIFIED_ARCHIVE_FIXTURES"
+        elif covered_days < days:
+            status = "PARTIAL_ARCHIVE_COVERAGE"
+        else:
+            status = "ARCHIVE_FIXTURES_AVAILABLE"
+        result.append({"league_id": league, "status": status,
+                       "archived_matches": count if not denied and not failed else (count if count else None),
+                       "days_with_fixtures": covered_days, "requested_days": days,
+                       "calendar_complete": False})
+    return result
+
+
 def build_daily(day: date, *, store_factory=R2ObjectStore) -> dict:
     today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
     if day < date(2024, 7, 1) or (day - today).days > 14:
@@ -153,6 +178,7 @@ def build_daily(day: date, *, store_factory=R2ObjectStore) -> dict:
     return {"day": day.isoformat(), "season": season, "matches": output,
             "failures": failures,
             "blocked_leagues": blocked, "available_leagues": available,
+            "coverage": archive_coverage([*LEAGUES, "tr.1"], 1, output, failures, blocked),
             "live_guaranteed": False, "kickoff_time_available": False}
 
 
@@ -241,6 +267,7 @@ def build_upcoming(day: date, *, league: str = "all", days: int = 7,
     rows.sort(key=lambda item: (item["date"], item["league_id"], item["home_team"], item["away_team"]))
     return {"day": day.isoformat(), "days": days, "matches": rows[:500],
             "failures": failures, "blocked_leagues": blocked,
+            "coverage": archive_coverage(selected, days, rows, failures, blocked),
             "live_guaranteed": False, "kickoff_time_available": False}
 
 
@@ -251,8 +278,12 @@ def upcoming_fixtures(day: date = Query(...), league: str = Query("all"),
     now = time.monotonic()
     with _LOCK:
         cached = _UPCOMING_CACHE.get(key)
-        if cached and now - cached[0] < UPCOMING_TTL_SECONDS:
-            return cached[1]
+        if cached:
+            saved = cached[1]
+            complete = bool(saved["matches"]) and not saved["failures"] and all(
+                item["status"] == "ARCHIVE_FIXTURES_AVAILABLE" for item in saved.get("coverage", []))
+            if now - cached[0] < (UPCOMING_TTL_SECONDS if complete else 30):
+                return saved
     try:
         result = build_upcoming(day, league=league, days=days)
     except ValueError as exc:
