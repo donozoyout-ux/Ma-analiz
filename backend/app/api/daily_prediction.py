@@ -16,6 +16,7 @@ from app.analysis.daily_preview import cached_history_for_day, prepare_previews
 from app.analysis.prediction_publication import LEDGER, RECORD_COLUMNS, publication_matches
 from app.api.analysis_technical import attach_team_metrics
 from app.api.cup_analysis import CUP_IDS, cup_analysis
+from app.api.cup_archive_analysis import cup_archive_analysis
 from app.api.match_center import read_db
 from app.api.daily_fixtures import collect_fixtures, fixture_pair, with_active_fixtures
 from app.api.r2_daily_bulletin import _season, read_day
@@ -203,10 +204,13 @@ def archived_commentary(report, now):
 
 
 @router.get("/daily-match")
-def daily_match(selection: ValidatedMatch, include_technical: bool = False, include_commentary: bool = False):
+def daily_match(selection: ValidatedMatch, include_technical: bool = False, include_commentary: bool = False,
+                scope: Literal["all", "domestic", "european"] | None = None, last: int = 10):
     league, season, day, _, _, match_id = selection
     now = datetime.now(ISTANBUL)
     if league in CUP_IDS:
+        if scope is not None:
+            return cup_archive_analysis(selection, now, scope, last)
         return cup_analysis(selection, now)
     started = monotonic()
     metrics = {"snapshot_cache": "SKIPPED", "season_cache": "SKIPPED", "r2_reads": 0,

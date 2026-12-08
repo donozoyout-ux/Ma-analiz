@@ -193,12 +193,15 @@ def profile(rows, team, cutoff, historical, last):
     window = eligible[:last]
     venues = {}
     venue_tech = {}
+    venue_tech_windows = {str(size): {} for size in WINDOWS}
     for venue in ("home", "away"):
         venue_rows = [row for row in eligible if is_home(row, team) == (venue == "home")]
         candidates = sum(is_home(row, team) == (venue == "home") for row in scored)
         venues[venue] = {**form(venue_rows[:5], team),
                          "status": status_for(candidates, len(venue_rows), MINIMUM, historical)}
-        venue_tech[venue] = technical_from_rows(venue_rows[:last], team, cutoff=cutoff, historical=historical)
+        for size in WINDOWS:
+            venue_tech_windows[str(size)][venue] = technical_from_rows(venue_rows[:size], team, cutoff=cutoff, historical=historical)
+        venue_tech[venue] = venue_tech_windows[str(last)][venue]
     return {
         "team": team,
         "status": status_for(len(scored), len(eligible), MINIMUM, historical),
@@ -209,6 +212,7 @@ def profile(rows, team, cutoff, historical, last):
         "technical_windows": {str(size): technical_from_rows(eligible[:size], team, cutoff=cutoff, historical=historical)
                               for size in WINDOWS},
         "technical_venue": venue_tech,
+        "technical_venue_windows": venue_tech_windows,
         "goal_trends": trends(window, team),
         **venues,
     }

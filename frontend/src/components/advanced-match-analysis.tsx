@@ -47,6 +47,7 @@ type TechWindow = {
 type Team = { team: string; technical?: Technical;
   technical_windows?: Record<string, TechWindow>;
   technical_venue?: { home?: TechWindow; away?: TechWindow };
+  technical_venue_windows?: Record<string, { home?: TechWindow; away?: TechWindow }>;
   form: Form; windows: Record<string, Form>; home: Form; away: Form;
   coverage: { unscored: number; unproven: number; requested: number; used: number; eligible?: number };
   goal_trends: Sample & { total_goals: Record<string, { over: Rate; under: Rate }>;
@@ -54,6 +55,7 @@ type Team = { team: string; technical?: Technical;
     half_time: Form & { status: string } } };
 type Report = { status: string; cutoff: string; mode: string; teams: [Team, Team];
   match?: { kickoff_time?: string | null };
+  european_history_status?: string; partial?: boolean;
   analysis_delivery?: "SNAPSHOT" | "COMPUTED"; model_version?: string; generated_at?: string;
   source_evidence?: { fixture_revision?: string | null; input_revisions?: string[] };
   ai_commentary?: { model: string; sections: Record<string, { evidence_id: string; text: string }[]> } | null;
@@ -120,27 +122,36 @@ function toMetric(m?: TechMetric) {
 }
 
 function withWindowTechnical(team: Team, windowSize: string): Team {
-  const tw = team.technical_windows?.[windowSize];
-  if (!tw) return team;
-  const existing = team.technical?.status === "AVAILABLE" ? team.technical : undefined;
-  const cornersFor = toMetric(tw.corners_for);
-  const cornersAgainst = toMetric(tw.corners_against);
-  const yellow = toMetric(tw.yellow_cards);
-  const red = toMetric(tw.red_cards);
-  const hasAny = Boolean(cornersFor || cornersAgainst || yellow || red);
-  if (existing || !hasAny) return team;
-  return {
-    ...team,
-    technical: {
-      status: "AVAILABLE",
-      metrics: {
-        corners_for: cornersFor,
-        corners_against: cornersAgainst,
-        yellow_cards: yellow,
-        red_cards: red,
-      },
-    },
-  };
+  const metrics = (tw?: TechWindow) => ({
+    corners_for: toMetric(tw?.corners_for),
+    corners_against: toMetric(tw?.corners_against),
+    yellow_cards: toMetric(tw?.yellow_cards),
+    red_cards: toMetric(tw?.red_cards),
+  });
+  const windows: NonNullable<Technical["windows"]> = { ...team.technical?.windows };
+  for (const size of formWindows) {
+    const tw = team.technical_windows?.[String(size)];
+    if (!tw) continue;
+    const overall = metrics(tw);
+    const venue = team.technical_venue_windows?.[String(size)];
+    if (!Object.values(overall).some(Boolean) && !venue) continue;
+    const previous = windows[size];
+    windows[size] = {
+      fixtures: tw.matches ?? 0,
+      metrics: Object.values(overall).some(Boolean) ? overall : previous?.metrics ?? overall,
+      home: venue?.home ? metrics(venue.home) : previous?.home ?? {},
+      away: venue?.away ? metrics(venue.away) : previous?.away ?? {},
+    };
+  }
+  if (!Object.keys(windows).length) return team;
+  const selected = windows[Number(windowSize) as 5 | 10 | 20]?.metrics;
+  return { ...team, technical: {
+    ...team.technical,
+    status: Object.values(windows).some(w => Object.values(w.metrics).some(Boolean) ||
+      Object.values(w.home).some(Boolean) || Object.values(w.away).some(Boolean)) ? "AVAILABLE" : "NOT_AVAILABLE",
+    metrics: selected ?? team.technical?.metrics,
+    windows,
+  } };
 }
 
 function TechnicalSummaryLine({ label, metric }: { label: string; metric?: TechMetric }) {
@@ -211,7 +222,8 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
   const [away, setAway] = useState(daily?.away ?? initial.away);
   const [mode, setMode] = useState(!daily && initial.day ? "historical" : "current");
   const [before, setBefore] = useState(initial.day ?? "");
-  const [last, setLast] = useState(daily ? "10" : "5");
+  const [last, setLast] = useState(daily && !isCupLeague(daily.league) ? "10" : "5");
+  const [cupScope, setCupScope] = useState<"all" | "domestic" | "european">("all");
   const [tab, setTab] = useState(0);
   const [names, setNames] = useState<{ scope: string; teams: string[] }>();
   const [catalogError, setCatalogError] = useState<{ scope: string; message: string }>();
@@ -241,6 +253,11 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
     if (!daily || !dailyEnabled || blocked) return;
     const controller = new AbortController();
     const query = dailyQuery(daily);
+    if (cup) {
+      query.set("scope", cupScope);
+      query.set("last", last);
+      setDailyResult(undefined);
+    }
     setExtras({ technical: "", commentary: "" });
     query.set("include_technical", "false");
     query.set("include_commentary", "false");
@@ -280,7 +297,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       })
       .catch(error => { if (!controller.signal.aborted) setDailyResult({ error: error.message }); });
     return () => controller.abort();
-  }, [blocked, cup, daily, dailyEnabled, retry]);
+  }, [blocked, cup, cupScope, last, daily, dailyEnabled, retry]);
 
   useEffect(() => {
     if (blocked || cup || (dailyEnabled && !catalogRequested)) return;
@@ -322,7 +339,13 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
     <MatchBanner teams={matchup} context={context} kickoff={dailyEnabled && daily
       ? report?.match?.kickoff_time ? formatMatchTime(report.match.kickoff_time) + " TSİ" : "Kesin başlama saati arşivde yok."
       : undefined} />
-    {cup ? <p role="status">Bu analiz yalnız mevcut sezonun OpenLigaDB kupa skorlarına dayanır. Normal süre, korner, kart ve AI arşivi henüz doğrulanmadı. Geçmiş maçlar için maç öncesi gözlem kanıtı yoksa örneklem boş kalır.</p> : <details className={advanced.disclosure} open={!dailyEnabled} onToggle={event => { if (event.currentTarget.open) setCatalogRequested(true); }}>
+    {cup ? <div>
+      <label>Kapsam<select value={cupScope} onChange={event => setCupScope(event.target.value as typeof cupScope)}>
+        <option value="all">Tüm maçlar</option><option value="domestic">Yerel lig</option><option value="european">Avrupa kupaları</option>
+      </select></label>
+      <p role="status">UEFA geçmişi arşivde mevcut değil. Yerel lig geçmişi ayrı kaynak olarak gösterilir. Bu güncel betimleyici analiz geçmişteki maç öncesi tahmin değildir; fikstür yeniden doğrulanmadı.</p>
+      {report?.partial && <p role="status">Bazı arşiv parçaları veya takım kimlikleri doğrulanamadı; gösterilen kapsam kısmi.</p>}
+    </div> : <details className={advanced.disclosure} open={!dailyEnabled} onToggle={event => { if (event.currentTarget.open) setCatalogRequested(true); }}>
     <summary>Maç ve analiz seçimi</summary>
     <form onSubmit={submit} onChange={() => setDailyEnabled(false)}>
       <div className={styles.controls}>
@@ -357,7 +380,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
     <nav aria-label="Gelişmiş analiz bölümleri" className={advanced.tabs}>
       {tabs.map((title, index) => <button key={title} type="button" aria-pressed={tab === index} onClick={() => setTab(index)}>{title}</button>)}
     </nav>
-    <AnalysisProgress key={dailyEnabled ? `daily:${daily?.matchId}:${retry}` : `manual:${submitted.attempt}`}
+    <AnalysisProgress key={dailyEnabled ? `daily:${daily?.matchId}:${retry}:${cup ? cupScope + ":" + last : ""}` : `manual:${submitted.attempt}`}
       pending={!report && !error && (active || (dailyEnabled && !blocked))} complete={Boolean(report)} error={error}
       onCancel={() => { if (cup) { setDailyResult({error: "Analiz iptal edildi."}); return; } setDailyEnabled(false); setSubmitted(previous => ({ ...previous, query: "" })); }}
       onRetry={() => {
@@ -375,6 +398,8 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       {tab === 0 && <MatchDashboard key={`${matchup?.join("\u0000")}:${last}`}
         teams={[withWindowTechnical(report.teams[0], last), withWindowTechnical(report.teams[1], last)]}
         scores={report.assessment?.scores}
+        selectedSize={cup ? Number(last) as 5 | 10 | 20 : undefined}
+        onSizeChange={cup ? size => setLast(String(size)) : undefined}
         advantage={advantage} commentary={report.ai_commentary} />}
       {tab === 1 && <div className={styles.comparison}>{report.teams.map(team =>
         <section className={styles.stack} key={team.team}><h2>{team.team}</h2>
@@ -391,7 +416,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
             </div>;
           })}</section>)}</div>}
       {tab === 2 && <>
-        <p>Geçmiş gerçekleşme oranları · {cup ? "kaynakta bildirilen skorlar" : "normal süre skorları"}</p>
+        <p>Geçmiş gerçekleşme oranları · normal süre skorları</p>
         <div className={styles.comparison}>{report.teams.map(team => <Goals key={team.team} team={team} />)}</div>
       </>}
       {tab === 3 && <div className={styles.comparison}>{report.teams.map((team, index) => {
@@ -423,7 +448,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
                 {new Date(report.generated_at).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}
               </time></>}
             </p>
-            <p>{cup ? "OpenLigaDB · ODbL 1.0 · kaynakta bildirilen skorlar" : "Doğrulanmış R2 kaynakları"}
+            <p>{cup ? "Doğrulanmış R2 yerel lig kaynakları · UEFA arşivi mevcut değil" : "Doğrulanmış R2 kaynakları"}
               {report.source_evidence?.fixture_revision && ` · Fikstür sürümü ${report.source_evidence.fixture_revision.slice(0, 12)}`}
               {report.source_evidence?.input_revisions?.length
                 ? ` · Girdi sürümü ${report.source_evidence.input_revisions.map(revision => revision.slice(0, 12)).join(", ")}` : ""}
