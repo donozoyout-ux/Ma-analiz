@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'backend/app/jobs/dynamic_team_history.py'
+      - 'backend/app/jobs/v511_history.py'
+      - 'backend/tests/test_v511_history.py'
       - 'backend/app/jobs/v510_three_league_archive.py'
       - 'backend/tests/test_v510_three_league_archive.py'
       - 'backend/app/jobs/dynamic_team_identity.py'
@@ -31,4 +33,4 @@ jobs:
         env:
           AUTO_RETENTION_DELETE_ENABLED: 'false'
           OPERATIONAL_DELETE_ENABLED: 'false'
-        run: python -m pytest tests/test_dynamic_team_history.py tests/test_v59_three_league_pilot.py tests/test_bzzoiro.py tests/test_v510_three_league_archive.py -q
+        run: python -m pytest tests/test_dynamic_team_history.py tests/test_v59_three_league_pilot.py tests/test_bzzoiro.py tests/test_v510_three_league_archive.py tests/test_v511_history.py -q
