@@ -31,7 +31,14 @@ def _pair_metric(values: list[int], total_matches: int) -> dict:
     }
 
 
-def technical_from_rows(rows: list[dict], team: str) -> dict:
+def _technical_allowed(row: dict, cutoff, historical: bool) -> bool:
+    if not historical or cutoff is None:
+        return True
+    tech_stamp = row.get("technical_observed_at") or row.get("observed_at")
+    return tech_stamp is not None and tech_stamp < cutoff
+
+
+def technical_from_rows(rows: list[dict], team: str, *, cutoff=None, historical: bool = False) -> dict:
     """Compute corner, first-half corner, yellow/red card, and referee coverage."""
     total_matches = len(rows)
     corners_for: list[int] = []
@@ -44,6 +51,8 @@ def technical_from_rows(rows: list[dict], team: str) -> dict:
     referee_matches = 0
 
     for row in rows:
+        if not _technical_allowed(row, cutoff, historical):
+            continue
         home = is_home(row, team)
         if row.get("corners") is not None:
             own, opp = row["corners"] if home else row["corners"][::-1]
@@ -182,7 +191,7 @@ def profile(rows, team, cutoff, historical, last):
         candidates = sum(is_home(row, team) == (venue == "home") for row in scored)
         venues[venue] = {**form(venue_rows[:5], team),
                          "status": status_for(candidates, len(venue_rows), MINIMUM, historical)}
-        venue_tech[venue] = technical_from_rows(venue_rows[:last], team)
+        venue_tech[venue] = technical_from_rows(venue_rows[:last], team, cutoff=cutoff, historical=historical)
     return {
         "team": team,
         "status": status_for(len(scored), len(eligible), MINIMUM, historical),
@@ -190,7 +199,7 @@ def profile(rows, team, cutoff, historical, last):
         "form": form(window, team),
         "windows": {str(size): form_window(eligible, size, lambda rows: form(rows, team))
                     for size in WINDOWS},
-        "technical_windows": {str(size): technical_from_rows(eligible[:size], team)
+        "technical_windows": {str(size): technical_from_rows(eligible[:size], team, cutoff=cutoff, historical=historical)
                               for size in WINDOWS},
         "technical_venue": venue_tech,
         "goal_trends": trends(window, team),

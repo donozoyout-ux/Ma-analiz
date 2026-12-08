@@ -2,6 +2,8 @@
 from pathlib import Path
 import re
 
+from botocore.exceptions import ClientError
+
 from app.api.european_league_r2 import observed_at, read_season
 from app.archive.bzzoiro_reader import read_local_bzzoiro_archive, read_r2_bzzoiro_archive, team_key
 from app.jobs.archive_inventory import match_key, merge_archives, read_legacy
@@ -16,88 +18,22 @@ def canonical_team_alias(name: str) -> str:
     return " ".join(cleaned.split()) or team_key(name)
 
 
-def merge_with_bzzoiro(base_rows: list[dict], bzzoiro_rows: list[dict]) -> tuple[list[dict], list[dict]]:
-    """Merge OpenFootball/lifecycle rows with Bzzoiro rows, quarantining score conflicts.
-
-    Returns ``(merged_rows, quarantined)``. Missing technical values stay ``None``.
-    """
-    quarantined: list[dict] = []
-    by_exact: dict[tuple[str, str, str], dict] = {}
-    by_alias: dict[tuple[str, str, str], tuple[str, str, str]] = {}
-
-    for row in base_rows:
-        exact = (row["date"], team_key(row["home_team"]), team_key(row["away_team"]))
-        alias = (row["date"], canonical_team_alias(row["home_team"]), canonical_team_alias(row["away_team"]))
-        by_exact[exact] = dict(row)
-        by_alias[alias] = exact
-
-    for bzz in bzzoiro_rows:
-        exact = (bzz["date"], team_key(bzz["home_team"]), team_key(bzz["away_team"]))
-        alias = (bzz["date"], canonical_team_alias(bzz["home_team"]), canonical_team_alias(bzz["away_team"]))
-        target_key = exact if exact in by_exact else by_alias.get(alias)
-        if target_key is None:
-            by_exact[exact] = dict(bzz)
-            by_alias[alias] = exact
-            continue
-
-        existing = by_exact[target_key]
-        existing_score = tuple(existing["regulation"]) if existing.get("regulation") is not None else None
-        bzz_score = tuple(bzz["regulation"]) if bzz.get("regulation") is not None else None
-        if existing_score is not None and bzz_score is not None and existing_score != bzz_score:
-            quarantined.append({
-                "reason": "CROSS_SOURCE_SCORE_CONFLICT",
-                "date": bzz["date"],
-                "home_team": existing["home_team"],
-                "away_team": existing["away_team"],
-                "existing_score": existing_score,
-                "bzzoiro_score": bzz_score,
-            })
-            by_exact.pop(target_key, None)
-            by_alias.pop(alias, None)
-            continue
-
-        # Compatible match: enrich missing technical & provider ID fields without fabricating observed_at.
-        merged = dict(existing)
-        if merged.get("regulation") is None and bzz_score is not None:
-            merged["regulation"] = bzz["regulation"]
-        for field in (
-            "corners", "first_half_corners", "yellow_cards", "red_cards",
-            "referee", "referee_id", "home_provider_team_id", "away_provider_team_id",
-            "kickoff_utc", "competition_scope",
-        ):
-            if merged.get(field) is None and bzz.get(field) is not None:
-                merged[field] = bzz[field]
-        by_exact[target_key] = merged
-
-    merged_rows = sorted(by_exact.values(), key=lambda row: (row["date"], row["id"]))
-    return merged_rows, quarantined
+def _is_not_found_error(exc: Exception) -> bool:
+    if isinstance(exc, (KeyError, FileNotFoundError)):
+        return True
+    if isinstance(exc, ClientError):
+        code = str(exc.response.get("Error", {}).get("Code", ""))
+        status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+        return status == 404 or code in {"NoSuchKey", "404"}
+    return False
 
 
-def read_combined_archive(
-    store,
-    league: str,
-    season: str,
-    *,
-    bzzoiro_local_dir: Path | None = None,
-    include_bzzoiro_r2: bool = True,
-) -> tuple[list[dict], list[dict]]:
-    """Read OpenFootball/lifecycle archive and enrich with Bzzoiro if available."""
-    base_rows = read_analysis_archive(store, league, season)
-    bzz_rows: list[dict] = []
-    quarantined: list[dict] = []
-    if include_bzzoiro_r2 and store is not None:
-        try:
-            res = read_r2_bzzoiro_archive(store, league, season)
-            bzz_rows.extend(res.rows)
-            quarantined.extend(res.quarantined)
-        except Exception:
-            pass
-    if not bzz_rows and bzzoiro_local_dir is not None:
-        res = read_local_bzzoiro_archive(bzzoiro_local_dir, league, season)
-        bzz_rows.extend(res.rows)
-        quarantined.extend(res.quarantined)
-    merged, cross_quarantined = merge_with_bzzoiro(base_rows, bzz_rows)
-    return merged, [*quarantined, *cross_quarantined]
+def _provider_ids_conflict(existing: dict, candidate: dict) -> bool:
+    for field in ("home_provider_team_id", "away_provider_team_id"):
+        a, b = existing.get(field), candidate.get(field)
+        if a is not None and b is not None and a != b:
+            return True
+    return False
 
 
 class LegacyEvidence:
@@ -143,3 +79,137 @@ def read_analysis_archive(store, league, season, *, expected_raw_sha=None, befor
     if len(ids) != len(rows) or any(row["league"] != league or row["season"] != season for row in rows):
         raise ValueError("ANALYSIS_MATCH_SCOPE_OR_ID_CONFLICT")
     return sorted(rows, key=lambda row: (match_key(row), row["id"]))
+
+
+def merge_with_bzzoiro(base_rows: list[dict], bzzoiro_rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Merge OpenFootball/lifecycle rows with Bzzoiro rows using verified identity matching.
+
+    Keeps score ``observed_at`` and ``technical_observed_at`` strictly separate so new
+    technical observations never inherit an older score timestamp. Quarantines conflicts.
+    """
+    quarantined: list[dict] = []
+    quarantined_keys: set[tuple] = set()
+    by_slot: dict[tuple, dict] = {}
+    by_exact: dict[tuple[str, str, str], tuple] = {}
+    by_pid: dict[tuple[str, int, int], tuple] = {}
+    by_alias: dict[tuple[str, str, str], list[tuple]] = {}
+
+    for idx, row in enumerate(base_rows):
+        slot = ("base", idx, row.get("id"))
+        exact = (row["date"], team_key(row["home_team"]), team_key(row["away_team"]))
+        alias = (row["date"], canonical_team_alias(row["home_team"]), canonical_team_alias(row["away_team"]))
+        by_slot[slot] = dict(row)
+        by_exact.setdefault(exact, slot)
+        hp, ap = row.get("home_provider_team_id"), row.get("away_provider_team_id")
+        if isinstance(hp, int) and isinstance(ap, int):
+            by_pid.setdefault((row["date"], hp, ap), slot)
+        by_alias.setdefault(alias, []).append(slot)
+
+    for idx, bzz in enumerate(bzzoiro_rows):
+        exact = (bzz["date"], team_key(bzz["home_team"]), team_key(bzz["away_team"]))
+        alias = (bzz["date"], canonical_team_alias(bzz["home_team"]), canonical_team_alias(bzz["away_team"]))
+        hp, ap = bzz.get("home_provider_team_id"), bzz.get("away_provider_team_id")
+        pid_key = (bzz["date"], hp, ap) if isinstance(hp, int) and isinstance(ap, int) else None
+
+        if exact in quarantined_keys or (pid_key and pid_key in quarantined_keys):
+            quarantined.append({"reason": "PERMANENTLY_QUARANTINED", "date": bzz["date"], "id": bzz.get("id")})
+            continue
+
+        target_slot = by_pid.get(pid_key) if pid_key else None
+        if target_slot is None:
+            cand = by_exact.get(exact)
+            if cand is not None and not _provider_ids_conflict(by_slot[cand], bzz):
+                target_slot = cand
+        if target_slot is None:
+            alias_cands = [s for s in by_alias.get(alias, []) if s in by_slot and not _provider_ids_conflict(by_slot[s], bzz)]
+            if len(alias_cands) == 1:
+                target_slot = alias_cands[0]
+
+        if target_slot is None:
+            slot = ("bzz", idx, bzz.get("id"))
+            by_slot[slot] = {
+                **bzz,
+                "technical_observed_at": bzz.get("technical_observed_at") or bzz.get("observed_at"),
+            }
+            if pid_key:
+                by_pid.setdefault(pid_key, slot)
+            by_exact.setdefault(exact, slot)
+            by_alias.setdefault(alias, []).append(slot)
+            continue
+
+        existing = by_slot[target_slot]
+        existing_score = tuple(existing["regulation"]) if existing.get("regulation") is not None else None
+        bzz_score = tuple(bzz["regulation"]) if bzz.get("regulation") is not None else None
+        if existing_score is not None and bzz_score is not None and existing_score != bzz_score:
+            quarantined.append({
+                "reason": "CROSS_SOURCE_SCORE_CONFLICT",
+                "date": bzz["date"],
+                "home_team": existing["home_team"],
+                "away_team": existing["away_team"],
+                "existing_score": existing_score,
+                "bzzoiro_score": bzz_score,
+            })
+            quarantined_keys.add(exact)
+            if pid_key:
+                quarantined_keys.add(pid_key)
+            by_slot.pop(target_slot, None)
+            continue
+
+        merged = dict(existing)
+        if merged.get("regulation") is None and bzz_score is not None:
+            merged["regulation"] = bzz["regulation"]
+            # Score observed_at stays strictly tied to when the score was observed, never backdated.
+            if merged.get("observed_at") is None:
+                merged["observed_at"] = bzz.get("observed_at")
+
+        tech_obs = bzz.get("technical_observed_at") or bzz.get("observed_at")
+        has_tech = any(
+            bzz.get(f) is not None
+            for f in ("corners", "first_half_corners", "yellow_cards", "red_cards", "referee")
+        )
+        if has_tech and tech_obs is not None:
+            merged["technical_observed_at"] = tech_obs
+
+        for field in (
+            "corners", "first_half_corners", "yellow_cards", "red_cards",
+            "referee", "referee_id", "home_provider_team_id", "away_provider_team_id",
+            "kickoff_utc", "competition_scope",
+        ):
+            if merged.get(field) is None and bzz.get(field) is not None:
+                merged[field] = bzz[field]
+        by_slot[target_slot] = merged
+
+    merged_rows = sorted(by_slot.values(), key=lambda row: (row["date"], row["id"]))
+    return merged_rows, quarantined
+
+
+def read_combined_archive(
+    store,
+    league: str,
+    season: str,
+    *,
+    bzzoiro_local_dir: Path | None = None,
+    include_bzzoiro_r2: bool = True,
+) -> tuple[list[dict], list[dict]]:
+    """Read OpenFootball/lifecycle archive and enrich with Bzzoiro if available.
+
+    Only missing (404/NoSuchKey) Bzzoiro partitions are treated as absent;
+    integrity, checksum, license, or transport failures are raised explicitly.
+    """
+    base_rows = read_analysis_archive(store, league, season)
+    bzz_rows: list[dict] = []
+    quarantined: list[dict] = []
+    if include_bzzoiro_r2 and store is not None:
+        try:
+            res = read_r2_bzzoiro_archive(store, league, season)
+            bzz_rows.extend(res.rows)
+            quarantined.extend(res.quarantined)
+        except Exception as exc:
+            if not _is_not_found_error(exc):
+                raise
+    if not bzz_rows and bzzoiro_local_dir is not None:
+        res = read_local_bzzoiro_archive(bzzoiro_local_dir, league, season, respect_license_block=True)
+        bzz_rows.extend(res.rows)
+        quarantined.extend(res.quarantined)
+    merged, cross_quarantined = merge_with_bzzoiro(base_rows, bzz_rows)
+    return merged, [*quarantined, *cross_quarantined]

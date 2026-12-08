@@ -7,7 +7,7 @@ from time import monotonic
 from app.analysis import advanced_match_analysis as descriptive, daily_prediction as model
 from app.analysis.archive_readback import merge_with_bzzoiro, read_analysis_archive, read_legacy_history
 from app.archive.bzzoiro_reader import read_r2_bzzoiro_archive
-from app.analysis.r2_match_analysis import cutoff_at, deduplicate
+from app.analysis.r2_match_analysis import cutoff_at, deduplicate, team_key
 from app.analysis.verified_read_cache import VerifiedReadCache
 from app.jobs.daily_analysis_snapshot import canonical
 from app.jobs.daily_analysis_worker import ArchiveReads
@@ -18,34 +18,57 @@ _HISTORY = VerifiedReadCache(ttl_seconds=60, max_entries=24)
 _LEGACY = VerifiedReadCache(ttl_seconds=60, max_entries=24)
 
 
-def history_for_fixture_day(store, league, season, day, *, deadline=None, reads=None):
+def _teams_have_window(rows, target_teams, day, required=20):
+    if not target_teams:
+        return False
+    day_iso = day.isoformat()
+    counts = {team_key(t): 0 for t in target_teams}
+    for row in rows:
+        if row.get("regulation") is None or row["date"] >= day_iso:
+            continue
+        ht, at = team_key(row["home_team"]), team_key(row["away_team"])
+        if ht in counts:
+            counts[ht] += 1
+        if at in counts:
+            counts[at] += 1
+    return all(c >= required for c in counts.values())
+
+
+def history_for_fixture_day(store, league, season, day, *, deadline=None, reads=None, target_teams=None):
     reads = ArchiveReads(store, limit=420, deadline=deadline) if reads is None else reads
-    seasons = [season]
     index = SEASONS.index(season)
-    if index and not source_block(league, SEASONS[index - 1]):
-        seasons.append(SEASONS[index - 1])
-    # Verified bulk archives provide a complete, low-request evidence source
-    # when the older daily partitions are sparse or expensive to traverse.
+    seasons = [
+        SEASONS[i] for i in range(index, -1, -1)
+        if not source_block(league, SEASONS[i])
+    ]
+    # Read newest-to-oldest across available seasons; stop once target teams have >=20 scored matches.
     rows = []
-    for scope in seasons:
+    unavailable = []
+    for pos, scope in enumerate(seasons):
         try:
-            rows.extend(_LEGACY.get((BUCKET, league, scope),
-                lambda: read_legacy_history(reads, league, scope), deadline=reads.deadline)
+            scope_rows = (
+                _LEGACY.get((BUCKET, league, scope),
+                    lambda s=scope: read_legacy_history(reads, league, s), deadline=reads.deadline)
                 if getattr(store, "bucket", None) == BUCKET and type(store).__name__ == "R2ObjectStore"
-                else read_legacy_history(reads, league, scope))
+                else read_legacy_history(reads, league, scope)
+            )
+            try:
+                bzz = read_r2_bzzoiro_archive(reads, league, scope).rows
+            except Exception:
+                bzz = []
+            if bzz:
+                scope_rows, _ = merge_with_bzzoiro(scope_rows, bzz)
+            rows.extend(scope_rows)
         except Exception:
-            # Do not cache a history with silently missing source seasons.
-            raise
+            if pos == 0 and not rows:
+                raise
+            unavailable.append(scope)
+            continue
+        if _teams_have_window(rows, target_teams, day, required=20):
+            break
+
     if not rows:
         rows = read_analysis_archive(reads, league, season, before=day)
-    bzz_rows = []
-    for scope in seasons:
-        try:
-            bzz_rows.extend(read_r2_bzzoiro_archive(reads, league, scope).rows)
-        except Exception:
-            pass
-    if bzz_rows:
-        rows, _ = merge_with_bzzoiro(rows, bzz_rows)
     return deduplicate([row for row in rows if row["date"] < day.isoformat()]), reads.calls.total()
 
 

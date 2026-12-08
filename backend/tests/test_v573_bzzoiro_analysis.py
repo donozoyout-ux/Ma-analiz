@@ -152,8 +152,8 @@ def test_v3_daily_match_receives_bzzoiro_technical_windows(monkeypatch):
         {
             "provider": "bzzoiro",
             "provider_match_id": f"syn-{i}",
-            "league_id": "7",
-            "season": "676",
+            "league_id": "5",
+            "season": "227",
             "home_team": r["home_team"],
             "away_team": r["away_team"],
             "kickoff_utc": datetime.fromisoformat(f"{r['date']}T15:00:00+00:00"),
@@ -176,23 +176,186 @@ def test_v3_daily_match_receives_bzzoiro_technical_windows(monkeypatch):
             "source_url": "https://sports.bzzoiro.com/api/v2/events/1/",
             "source_licence": "bzzoiro",
         }
-        for i, r in enumerate(scored_rows[:-1])
+        for i, r in enumerate(scored_rows)
     ]
     payload = parquet_bytes(synthetic_bzz)
     store.put_object(bzzoiro_r2_key("de.bl1", "2024-2025"), payload, content_type="application/octet-stream")
     manifest = {
         "provider": "bzzoiro", "league": "de.bl1", "season": "2024-2025",
         "policy": BZZOIRO_POLICY_VERSION, "key": bzzoiro_r2_key("de.bl1", "2024-2025"),
-        "sha256": hashlib.sha256(payload).hexdigest(), "row_count": len(synthetic_bzz),
+        "sha256": hashlib.sha256(payload).hexdigest(), "size_bytes": len(payload), "row_count": len(synthetic_bzz),
     }
     store.put_object(bzzoiro_manifest_r2_key("de.bl1", "2024-2025"), json.dumps(manifest).encode(), content_type="application/json")
+    r2_api.read_snapshot(store, "de.bl1", "2024-2025")
 
     client = TestClient(app)
     resp = client.get("/api/v1/analysis/v3/daily-match", params={
         "league": "de.bl1", "season": "2024-2025", "day": sample["date"],
         "home_team": sample["home_team"], "away_team": sample["away_team"],
     })
-    assert resp.status_code == 200
+    assert resp.status_code == 200, resp.text
     body = resp.json()
     assert "technical_windows" in body["teams"][0]
     assert "technical_venue" in body["teams"][0]
+
+
+def _make_raw_bzz_row(**overrides):
+    from datetime import timezone
+    base = {
+        "provider": "bzzoiro",
+        "provider_match_id": "9001",
+        "league_id": "5",
+        "season": "227",
+        "home_team": "FC Bayern München",
+        "away_team": "Hamburger SV",
+        "kickoff_utc": datetime(2024, 9, 1, 15, 0, tzinfo=timezone.utc),
+        "status": "FINISHED",
+        "home_score": 2,
+        "away_score": 0,
+        "home_corners": 6,
+        "away_corners": 2,
+        "home_yellow_cards": 1,
+        "away_yellow_cards": 3,
+        "home_red_cards": 0,
+        "away_red_cards": 0,
+        "first_half_home_corners": 3,
+        "first_half_away_corners": 1,
+        "referee": "Ref A",
+        "referee_id": 10,
+        "home_provider_team_id": 79,
+        "away_provider_team_id": 96,
+        "observed_at": datetime(2024, 9, 2, 10, 0, tzinfo=timezone.utc),
+        "statistics_cache_observed_at": datetime(2024, 9, 2, 10, 0, tzinfo=timezone.utc),
+        "source_url": "https://sports.bzzoiro.com/api/v2/events/9001/",
+        "source_licence": "bzzoiro",
+    }
+    base.update(overrides)
+    return base
+
+
+def test_v576_scope_team_id_triple_conflict_and_manifest_sha_validation():
+    import json
+    from app.archive.bzzoiro_reader import (
+        bzzoiro_manifest_r2_key,
+        bzzoiro_r2_key,
+        normalize_bzzoiro_row,
+        read_r2_bzzoiro_archive,
+    )
+    from app.storage.r2 import parquet_bytes
+
+    # 1. Wrong league_id / season rejected
+    assert normalize_bzzoiro_row(_make_raw_bzz_row(league_id="999"), league="de.bl1", season="2024-2025") is None
+    assert normalize_bzzoiro_row(_make_raw_bzz_row(season="999"), league="de.bl1", season="2024-2025") is None
+    # 2. Missing / identical team IDs rejected
+    assert normalize_bzzoiro_row(_make_raw_bzz_row(home_provider_team_id=None), league="de.bl1", season="2024-2025") is None
+    assert normalize_bzzoiro_row(_make_raw_bzz_row(home_provider_team_id=79, away_provider_team_id=79), league="de.bl1", season="2024-2025") is None
+    # 3. Triple conflicting match stays permanently quarantined
+    triple = [
+        _make_raw_bzz_row(provider_match_id="m1", home_score=2, away_score=0),
+        _make_raw_bzz_row(provider_match_id="m2", home_score=1, away_score=1),
+        _make_raw_bzz_row(provider_match_id="m3", home_score=2, away_score=0),
+    ]
+    res = read_bzzoiro_payload(parquet_bytes(triple), league="de.bl1", season="2024-2025")
+    assert res.rows == []
+    assert len(res.quarantined) == 2
+
+    # 4. Missing manifest SHA-256 rejected & Super Lig license block enforced
+    store = InMemoryObjectStore()
+    payload = parquet_bytes([_make_raw_bzz_row()])
+    store.put_object(bzzoiro_r2_key("de.bl1", "2024-2025"), payload, content_type="application/octet-stream")
+    bad_manifest = {"provider": "bzzoiro", "league": "de.bl1", "season": "2024-2025",
+                    "policy": BZZOIRO_POLICY_VERSION, "key": bzzoiro_r2_key("de.bl1", "2024-2025"),
+                    "size_bytes": len(payload), "row_count": 1}
+    store.put_object(bzzoiro_manifest_r2_key("de.bl1", "2024-2025"), json.dumps(bad_manifest).encode(), content_type="application/json")
+    with pytest.raises(ValueError, match="BZZOIRO_MANIFEST_SHA256_REQUIRED"):
+        read_r2_bzzoiro_archive(store, "de.bl1", "2024-2025")
+    with pytest.raises(ValueError, match="BLOCKED_SOURCE_LICENSE"):
+        read_r2_bzzoiro_archive(store, "tr.1", "2026-2027")
+
+
+def test_v576_same_name_different_team_id_and_technical_time_leakage():
+    # Same team name but conflicting provider_team_id must NOT merge
+    base = [{"id": "base-1", "date": "2024-09-01", "home_team": "FC Bayern", "away_team": "HSV",
+             "home_provider_team_id": 79, "away_provider_team_id": 96,
+             "regulation": (2, 0), "observed_at": datetime(2024, 9, 2, tzinfo=ISTANBUL)}]
+    bzz = [{"id": "bzz-1", "date": "2024-09-01", "home_team": "FC Bayern", "away_team": "HSV",
+            "home_provider_team_id": 999, "away_provider_team_id": 96,
+            "regulation": (2, 0), "corners": (7, 2), "observed_at": datetime(2024, 9, 2, tzinfo=ISTANBUL)}]
+    merged, _ = merge_with_bzzoiro(base, bzz)
+    assert len(merged) == 2
+
+    # Technical data observed AFTER cutoff must NOT leak into historical analysis even if score observed_at < cutoff
+    cutoff = datetime(2024, 9, 5, tzinfo=ISTANBUL)
+    row_leak = {
+        "id": "m-leak", "date": "2024-09-01", "home_team": "Team A", "away_team": "Team B",
+        "regulation": (1, 0),
+        "observed_at": datetime(2024, 9, 2, tzinfo=ISTANBUL),
+        "technical_observed_at": datetime(2024, 9, 10, tzinfo=ISTANBUL),
+        "corners": (8, 3), "yellow_cards": (2, 1), "red_cards": (0, 0),
+    }
+    tech_hist = engine.technical_from_rows([row_leak], "Team A", cutoff=cutoff, historical=True)
+    assert tech_hist["corners_for"]["status"] == "NOT_AVAILABLE"
+    assert tech_hist["corners_for"]["sample_size"] == 0
+
+
+def test_v576_european_team_analysis_indexed_cache_and_daily_preview_multiseason(monkeypatch):
+    from datetime import date
+    from fastapi.testclient import TestClient
+    from app.analysis import daily_preview
+    from app.api import european_cups as eu_api
+    from app.main import app
+
+    eu_api._EURO_SEASON_CACHE.clear()
+    eu_api._TEAM_LEAGUE_INDEX.clear()
+    eu_api._TEAM_ID_LEAGUE_INDEX.clear()
+
+    calls = []
+    def fake_load(league, season):
+        calls.append((league, season))
+        if league == "de.bl1":
+            return [
+                {"id": f"{season}-{i}", "date": f"{season[:4]}-09-{i+1:02}", "league": "de.bl1", "season": season,
+                 "home_team": "FC Bayern München", "away_team": f"Opp {i}",
+                 "home_provider_team_id": 79, "away_provider_team_id": 200 + i,
+                 "regulation": (2, 0), "observed_at": datetime(2024, 10, 1, tzinfo=ISTANBUL),
+                 "corners": (6, 2), "yellow_cards": (1, 2), "red_cards": (0, 0)}
+                for i in range(10)
+            ]
+        return []
+
+    monkeypatch.setattr(eu_api, "load_r2_season", fake_load)
+    client = TestClient(app)
+
+    # Cold call locates de.bl1 and stops after 2 seasons (>= 20 matches) instead of scanning all 21
+    cold = client.get("/api/v1/competitions/europe/team-analysis", params={"team": "FC Bayern München", "last": 20})
+    assert cold.status_code == 200
+    assert cold.json()["windows"]["20"]["matches"] == 20
+    assert cold.json()["european_history_status"] == "NOT_AVAILABLE"
+    cold_calls = len(calls)
+    assert cold_calls < 21
+
+    # Warm call hits cache + team-league index with 0 extra R2 season loads
+    warm = client.get("/api/v1/competitions/europe/team-analysis", params={"team": "FC Bayern München", "last": 20})
+    assert warm.status_code == 200
+    assert len(calls) == cold_calls
+
+    # Multi-season daily_preview early-stop & partial degradation
+    seen_seasons = []
+    def fake_legacy(reads, league, season):
+        seen_seasons.append(season)
+        if season == "2024-2025":
+            raise RuntimeError("OLDER_SEASON_UNAVAILABLE")
+        return [
+            {"id": f"{season}-{i}", "date": f"{season[:4]}-09-{i+1:02}", "league": league, "season": season,
+             "home_team": "A", "away_team": "B", "regulation": (1, 0),
+             "observed_at": datetime(2025, 1, 1, tzinfo=ISTANBUL)}
+            for i in range(12)
+        ]
+
+    monkeypatch.setattr(daily_preview, "read_legacy_history", fake_legacy)
+    hist, _ = daily_preview.history_for_fixture_day(
+        InMemoryObjectStore(), "de.bl1", "2026-2027", date(2026, 12, 1), target_teams=("A", "B")
+    )
+    assert len(hist) == 24
+    assert seen_seasons == ["2026-2027", "2025-2026"]
+

@@ -12,8 +12,10 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
+from app.analysis.archive_readback import canonical_team_alias
 from app.analysis.european_team_analysis import analyze_european_team
-from app.analysis.r2_match_analysis import ISTANBUL, LEAGUES, available_seasons
+from app.analysis.r2_match_analysis import ISTANBUL, LEAGUES, available_seasons, team_key
+from app.analysis.verified_read_cache import VerifiedReadCache
 from app.api.r2_match_analysis import load as load_r2_season
 from app.providers.european_cups import EUROPEAN_CUPS
 from app.providers.openligadb import OpenLigaDBProvider, ATTRIBUTION
@@ -24,6 +26,12 @@ _CACHE: dict[tuple[str, str], tuple[float, list[dict]]] = {}
 _CACHE_SECONDS = 900
 _LAST_SOURCE_CALL: dict[str, float] = {}
 _MIN_SOURCE_INTERVAL = 60.0
+_EURO_SEASON_CACHE = VerifiedReadCache(ttl_seconds=60, max_entries=24)
+_TEAM_LEAGUE_INDEX: dict[str, set[str]] = {}
+_TEAM_ID_LEAGUE_INDEX: dict[int, set[str]] = {}
+_INDEX_LOCK = threading.Lock()
+_TEAM_ANALYSIS_TIMEOUT_SECONDS = 6.0
+_TARGET_SEASONS_DESC = ("2026-2027", "2025-2026", "2024-2025")
 
 
 @router.get("/competitions/europe")
@@ -85,27 +93,6 @@ def european_matches(
     }
 
 
-@router.get("/competitions/europe/team-analysis")
-def european_team_analysis(
-    team: str = Query(..., min_length=1, max_length=150),
-    scope: Literal["domestic", "european", "all"] = "all",
-    last: int = 5,
-):
-    """Read-only team analysis across domestic leagues and European competitions."""
-    if last not in (5, 10, 20):
-        raise HTTPException(status_code=422, detail="UNSUPPORTED_FORM_WINDOW")
-    all_rows = []
-    for league in LEAGUES:
-        for season in available_seasons(league):
-            if season not in ("2024-2025", "2025-2026", "2026-2027"):
-                continue
-            try:
-                all_rows.extend(load_r2_season(league, season))
-            except HTTPException:
-                continue
-    return analyze_european_team(all_rows, team, scope=scope, cutoff=datetime.now(ISTANBUL), historical=False, last=last)
-
-
 @router.get("/competitions/bundesliga/matches")
 def bundesliga_matches(
     day: date = Query(..., description="Europe/Istanbul local date YYYY-MM-DD"),
@@ -144,22 +131,118 @@ def bundesliga_matches(
     }
 
 
+def _index_rows(league: str, rows: list[dict]) -> None:
+    with _INDEX_LOCK:
+        for row in rows:
+            for name_f, id_f in (("home_team", "home_provider_team_id"), ("away_team", "away_provider_team_id")):
+                name = row.get(name_f)
+                if name:
+                    _TEAM_LEAGUE_INDEX.setdefault(team_key(name), set()).add(league)
+                    _TEAM_LEAGUE_INDEX.setdefault(canonical_team_alias(name), set()).add(league)
+                pid = row.get(id_f)
+                if isinstance(pid, int) and not isinstance(pid, bool):
+                    _TEAM_ID_LEAGUE_INDEX.setdefault(pid, set()).add(league)
+
+
+def _cached_season_rows(league: str, season: str, deadline: float) -> list[dict]:
+    def _load():
+        rows = load_r2_season(league, season)
+        _index_rows(league, rows)
+        return rows
+
+    return _EURO_SEASON_CACHE.get((league, season), _load, deadline=deadline)
+
+
+def _indexed_leagues_for(team: str, team_id: int | None) -> list[str]:
+    with _INDEX_LOCK:
+        if team_id is not None and team_id in _TEAM_ID_LEAGUE_INDEX:
+            return sorted(_TEAM_ID_LEAGUE_INDEX[team_id])
+        exact = team_key(team)
+        if exact in _TEAM_LEAGUE_INDEX:
+            return sorted(_TEAM_LEAGUE_INDEX[exact])
+        alias = canonical_team_alias(team)
+        if alias in _TEAM_LEAGUE_INDEX:
+            return sorted(_TEAM_LEAGUE_INDEX[alias])
+    return []
+
+
+def _count_team_scored(rows: list[dict], team: str, team_id: int | None) -> int:
+    exact, alias = team_key(team), canonical_team_alias(team)
+    count = 0
+    for row in rows:
+        if row.get("regulation") is None:
+            continue
+        for name_f, id_f in (("home_team", "home_provider_team_id"), ("away_team", "away_provider_team_id")):
+            pid = row.get(id_f)
+            name = row.get(name_f) or ""
+            if (team_id is not None and pid == team_id) or team_key(name) == exact or canonical_team_alias(name) == alias:
+                count += 1
+                break
+    return count
+
+
 @router.get("/competitions/europe/team-analysis")
 def european_team_analysis(
     team: str = Query(..., min_length=1, max_length=150),
     scope: Literal["domestic", "european", "all"] = "all",
     last: int = 5,
+    team_id: int | None = None,
 ):
     """Read-only team analysis across domestic leagues and European competitions."""
     if last not in (5, 10, 20):
         raise HTTPException(status_code=422, detail="UNSUPPORTED_FORM_WINDOW")
-    all_rows = []
-    for league in LEAGUES:
-        for season in available_seasons(league):
-            if season not in ("2024-2025", "2025-2026", "2026-2027"):
+
+    deadline = time.monotonic() + _TEAM_ANALYSIS_TIMEOUT_SECONDS
+    target_leagues = _indexed_leagues_for(team, team_id)
+    collected: list[dict] = []
+    leagues_checked: set[str] = set()
+
+    def _scan_league(league: str) -> None:
+        leagues_checked.add(league)
+        avail = set(available_seasons(league))
+        for season in _TARGET_SEASONS_DESC:
+            if season not in avail or time.monotonic() >= deadline:
+                break
+            try:
+                collected.extend(_cached_season_rows(league, season, deadline))
+            except (HTTPException, TimeoutError):
+                continue
+            if _count_team_scored(collected, team, team_id) >= 20:
+                break
+
+    for league in target_leagues:
+        if time.monotonic() >= deadline:
+            break
+        _scan_league(league)
+
+    if not target_leagues:
+        for league in LEAGUES:
+            if league in leagues_checked or time.monotonic() >= deadline:
+                continue
+            # Probe latest available season first to locate the team without scanning all 21 partitions.
+            avail = [s for s in _TARGET_SEASONS_DESC if s in available_seasons(league)]
+            if not avail:
                 continue
             try:
-                all_rows.extend(load_r2_season(league, season))
-            except HTTPException:
+                latest_rows = _cached_season_rows(league, avail[0], deadline)
+            except (HTTPException, TimeoutError):
                 continue
-    return analyze_european_team(all_rows, team, scope=scope, cutoff=datetime.now(ISTANBUL), historical=False, last=last)
+            if _count_team_scored(latest_rows, team, team_id) > 0:
+                collected.extend(latest_rows)
+                for season in avail[1:]:
+                    if time.monotonic() >= deadline or _count_team_scored(collected, team, team_id) >= 20:
+                        break
+                    try:
+                        collected.extend(_cached_season_rows(league, season, deadline))
+                    except (HTTPException, TimeoutError):
+                        continue
+                break
+
+    return analyze_european_team(
+        collected,
+        team,
+        scope=scope,
+        cutoff=datetime.now(ISTANBUL),
+        historical=False,
+        last=last,
+    )

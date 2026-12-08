@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from app.archive.bzzoiro_reader import (
+    ALLOWED_LICENCES,
     BZZOIRO_POLICY_VERSION,
     bzzoiro_manifest_r2_key,
     bzzoiro_r2_key,
@@ -74,10 +75,12 @@ def build_transfer_package(
 
             verified_rows = [
                 r for r in res.rows
-                if r.get("source_licence") and r.get("source_url")
+                if r.get("source_licence") in ALLOWED_LICENCES
+                and str(r.get("source_url") or "").startswith("https://")
                 and r.get("provider_match_id")
                 and isinstance(r.get("home_provider_team_id"), int)
                 and isinstance(r.get("away_provider_team_id"), int)
+                and r.get("home_provider_team_id") != r.get("away_provider_team_id")
             ]
             unverified_excluded = len(res.rows) - len(verified_rows)
 
@@ -90,7 +93,14 @@ def build_transfer_package(
 
             block_reason = source_block(league, season)
             license_hold = block_reason == "BLOCKED_SOURCE_LICENSE"
-            eligible = bool(verified_rows) and not res.quarantined and not collision and not license_hold
+            eligible = (
+                bool(verified_rows)
+                and unverified_excluded == 0
+                and len(res.quarantined) == 0
+                and len(verified_rows) == res.row_count
+                and not collision
+                and not license_hold
+            )
             if eligible:
                 totals["eligible_partitions"] += 1
                 totals.setdefault("eligible_rows", 0)
