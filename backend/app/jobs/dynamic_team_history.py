@@ -13,6 +13,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from app.providers.base import ProviderUnavailable
+from app.jobs.dynamic_team_identity import event_league, event_side
 from app.providers.bzzoiro import BzzoiroProvider
 
 CANDIDATE_LEAGUES = (
@@ -54,7 +55,7 @@ def _positive_id(value):
     return isinstance(value, (int, str)) and not isinstance(value, bool) and str(value).isascii() and str(value).isdecimal() and int(value) > 0
 
 
-def collect(provider, *, league_id, team_id, team_name, approval, before, window=20):
+def collect(provider, *, league_id, team_id, team_name, approval, before, window=20, identity_evidence=None):
     if window not in (5, 10, 20) or not _positive_id(league_id) or not _positive_id(team_id):
         raise ValueError("INVALID_COLLECTION_SCOPE")
     if not team_name.strip() or len(team_name) > 150:
@@ -68,7 +69,15 @@ def collect(provider, *, league_id, team_id, team_name, approval, before, window
     matches = [t for t in teams if str(t.get("id")) == str(team_id)
                and str(t.get("name", "")).strip().casefold() == team_name.strip().casefold()
                and str(t.get("league_id")) == str(league_id)]
-    if len(matches) != 1:
+    # Discovery evidence is only a candidate; every collected event must
+    # independently carry the exact league and team identity.
+    if len(matches) != 1 and not (
+        isinstance(identity_evidence, dict)
+        and identity_evidence.get("evidence") == "LEAGUE_SEASON_EVENT"
+        and str(identity_evidence.get("id")) == str(team_id)
+        and str(identity_evidence.get("league_id")) == str(league_id)
+        and str(identity_evidence.get("name")).casefold() == team_name.casefold()
+    ):
         raise ValueError("TEAM_IDENTITY_NOT_VERIFIED")
     events = provider.list_events_all(league_id=str(league_id), team_id=str(team_id),
                                       status="finished", date_from=date(2024, 7, 1),
@@ -78,6 +87,17 @@ def collect(provider, *, league_id, team_id, team_name, approval, before, window
         if not isinstance(raw, dict):
             raise ValueError("INVALID_EVENT")
         # Require explicit side IDs and exact league scope from the response.
+        # Preserve compatibility with flat side IDs; normalize nested side
+        # objects only when their explicit identity is consistent.
+        if event_league(raw) is not None and event_league(raw) != str(league_id):
+            raise ValueError("EVENT_SCOPE_CONFLICT")
+        if any(isinstance(raw.get(side+"_team"), dict) for side in ("home", "away")):
+            raw = dict(raw)
+            for side in ("home", "away"):
+                pid, name = event_side(raw, side)
+                if not pid or not name:
+                    raise ValueError("EVENT_IDENTITY_CONFLICT")
+                raw[side+"_team"], raw[side+"_team_id"] = name, pid
         sides = [raw.get("home_team_id"), raw.get("away_team_id")]
         if not all(_positive_id(x) for x in sides) or str(team_id) not in map(str, sides) or len(set(map(str, sides))) != 2:
             raise ValueError("EVENT_IDENTITY_CONFLICT")

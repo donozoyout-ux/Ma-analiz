@@ -7,6 +7,7 @@ from pathlib import Path
 from app.jobs.dynamic_team_history import (
     ISTANBUL, collect, write_isolated, _positive_id,
 )
+from app.jobs.dynamic_team_identity import resolve
 from app.providers.bzzoiro import BzzoiroProvider
 from app.providers.base import ProviderFailure
 
@@ -29,10 +30,10 @@ def discover(provider):
             league = candidates[0]
             league_id = str(league["id"])
             teams = provider.list_teams(league_id=league_id)
-            matches = [t for t in teams if str(t.get("league_id")) == league_id
-                       and str(t.get("name")).strip().casefold() in team_names
-                       and _positive_id(t.get("id"))]
             seasons = provider.list_seasons(league_id)
+            matches = resolve(provider, league_id, team_names, seasons=seasons,
+                              before=datetime.now(ISTANBUL).date(), teams=teams)
+            entry["team_catalog_count"] = len(teams)
             entry.update(league_id=league_id, teams=matches, seasons=seasons,
                          status="IDENTITY_DISCOVERED" if len(matches) == 1 else "TEAM_UNRESOLVED")
         result.append(entry)
@@ -53,7 +54,8 @@ def pilot(provider, approvals, output, before):
             else:
                 try:
                     report = collect(provider, league_id=item["league_id"], team_id=str(team["id"]),
-                                     team_name=team["name"], approval=approval, before=before, window=20)
+                                     team_name=team["name"], approval=approval, before=before, window=20,
+                                     identity_evidence=team)
                     rows = report["rows"]
                     coverage = {}
                     for size in (5, 10, 20):

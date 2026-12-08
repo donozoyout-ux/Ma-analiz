@@ -402,3 +402,16 @@ def test_missing_stats_remain_null():
     assert match["away_red_cards"] is None
     assert match["first_half_home_corners"] is None
     assert match["first_half_away_corners"] is None
+
+
+def test_teams_pagination_and_nested_league():
+    p = _make_provider()
+    pages = iter([
+        MockResponse(200, {"results": [{"id": 1, "name": "Other"}], "next": "https://example.invalid/page2"}),
+        MockResponse(200, {"results": [{"id": 2, "name": "Benfica", "league": {"id": 9}}], "next": None}),
+    ])
+    mock = _patch_get(p, lambda *a, **kw: next(pages))
+    rows = p.list_teams(league_id="9")
+    assert len(rows) == 2 and rows[1]["league_id"] == 9
+    assert mock.get.call_args_list[1].kwargs["params"]["offset"] == 1
+    assert mock.get.call_args_list[1].args[0].startswith(p.base_url)
