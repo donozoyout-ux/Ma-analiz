@@ -17,6 +17,8 @@ router = APIRouter(prefix="/analysis/v2", tags=["Advanced R2 match analysis"])
 Team = Annotated[str, Query(min_length=1, max_length=150)]
 
 
+EUROPEAN_CUP_LEAGUES = {"uefa.cl", "uefa.el", "uefa.ecl"}
+
 @dataclass
 class Scope:
     rows: list
@@ -25,6 +27,7 @@ class Scope:
     last: int
     league: str = ""
     season: str = ""
+    scope: str = "all"
 
     def resolve_team(self, name):
         for row in self.rows:
@@ -80,7 +83,8 @@ def _load_multi_season(league: str, season: str) -> list:
 
 
 def analysis_scope(league: str, season: str, last: int = 5, before: date | None = None,
-                   mode: Literal["current", "historical"] | None = None):
+                   mode: Literal["current", "historical"] | None = None,
+                   scope: str = "all"):
     if last not in engine.WINDOWS:
         raise HTTPException(422, detail="UNSUPPORTED_FORM_WINDOW")
     if league not in LEAGUES or season not in SEASONS:
@@ -92,7 +96,13 @@ def analysis_scope(league: str, season: str, last: int = 5, before: date | None 
         cutoff = engine.evidence_cutoff(mode, before, datetime.now(ISTANBUL))
     except ValueError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
-    return Scope(_load_multi_season(league, season), mode, cutoff, last, league, season)
+    rows = _load_multi_season(league, season)
+    if scope == "domestic":
+        rows = [r for r in rows if r.get("league") in LEAGUES]
+    elif scope == "european":
+        rows = [r for r in rows if r.get("league") in EUROPEAN_CUP_LEAGUES]
+    # scope == "all": keep all rows
+    return Scope(rows, mode, cutoff, last, league, season, scope=scope)
 
 
 @router.get("/team-form")
