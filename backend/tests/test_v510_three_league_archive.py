@@ -29,7 +29,7 @@ def provider():
 
 
 APPROVAL = {"source": "bzzoiro", "league_id": "2", "approved": True,
-            "license_url": job.LICENSE_URL, "review_reference": "synthetic"}
+            "license_url": job.LICENSE_URL, "review_reference": "synthetic", "scope": "isolated_bulk_2024_2027"}
 
 
 def run(p, output, **kwargs):
@@ -94,3 +94,18 @@ def test_pilot_hash_mismatch(tmp_path):
     (tmp_path / (digest + ".json")).write_text("{}")
     with pytest.raises(ValueError, match="PILOT_HASH"):
         job.verify_pilot(tmp_path)
+
+
+def test_quota_arithmetic_and_bulk_scope():
+    plan = job.plan()
+    assert plan["total_estimate"] == 2035
+    assert plan["estimated_total_requests_full_reuse"] == 2005
+    assert plan["estimated_total_requests_no_reuse"] == 2065
+    assert not job.bulk_approved({k: v for k, v in APPROVAL.items() if k != "scope"}, "2")
+
+
+def test_pilot_only_approval_blocks_before_network(tmp_path):
+    p = provider()
+    with pytest.raises(ValueError, match="BULK_LEAGUE_LICENSE"):
+        run(p, tmp_path, approval={k: v for k, v in APPROVAL.items() if k != "scope"})
+    assert not p.mock_calls

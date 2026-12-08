@@ -30,6 +30,10 @@ def approved(approval, league):
             and approval.get("license_url") == LICENSE_URL and bool(str(approval.get("review_reference") or "").strip()))
 
 
+def bulk_approved(approval, league):
+    return approved(approval, league) and approval.get("scope") == "isolated_bulk_2024_2027"
+
+
 def valid_row(row, league, before):
     if str(row.get("league_id")) != league or row.get("status") != "FINISHED":
         raise ValueError("ROW_SCOPE_OR_STATUS")
@@ -87,7 +91,10 @@ def plan():
     total = sum(estimates.values())
     return {"partitions": 9, "estimated_finished_matches": estimates, "total_estimate": total,
             "estimated_stats_requests_upper": total, "potential_pilot_reuse": 60,
-            "additional_fixture_pages_estimate": 30, "suggested_session_cap": 500,
+            "additional_fixture_and_metadata_requests_estimate": 30,
+            "estimated_total_requests_no_reuse": total + 30,
+            "estimated_total_requests_full_reuse": total - 60 + 30,
+            "suggested_session_cap": 500,
             "note": "Counts estimated, no global quota claim; verify remaining shared quota before each session.",
             "promotion": "NO_GO"}
 
@@ -152,8 +159,8 @@ def load_checkpoints(directory, league, season, cutoff):
 
 
 def collect_partition(provider, *, league, year, before, approval, pilot_rows, output):
-    if not approved(approval, league):
-        raise ValueError("LEAGUE_LICENSE_NOT_APPROVED")
+    if not bulk_approved(approval, league):
+        raise ValueError("BULK_LEAGUE_LICENSE_NOT_APPROVED")
     season = SEASONS[league][year]
     season_meta = [s for s in provider.list_seasons(league) if str(s.get("id")) == season and s.get("year") == year
                    and str(s.get("league_id")) == league]
@@ -232,6 +239,7 @@ def collect_partition(provider, *, league, year, before, approval, pilot_rows, o
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--verify-pilot", action="store_true")
+    parser.add_argument("--all", action="store_true", help="Collect all nine partitions with a single shared session cap")
     parser.add_argument("--pilot-dir", type=Path, default=Path(".local/v59-pilot"))
     parser.add_argument("--output", type=Path, default=Path(".local/v510-archive"))
     parser.add_argument("--approvals", type=Path)
@@ -247,20 +255,31 @@ def main(argv=None):
     if not args.allow_provider_requests:
         print(json.dumps(plan()))
         return 0
-    if not args.league or not args.year or not args.approvals or not 1 <= args.max_requests <= 500 or args.before > datetime.now(ISTANBUL).date():
+    if ((args.all and (args.league or args.year)) or (not args.all and (not args.league or not args.year))
+        or not args.approvals or not 1 <= args.max_requests <= 500 or args.before > datetime.now(ISTANBUL).date()):
         parser.error("explicit league, year, approvals, valid cutoff and request cap <=500 required")
     approvals = json.loads(args.approvals.read_text())
-    if not approved(approvals.get(args.league), args.league):
-        parser.error("league approval missing")
+    targets = [(league, year) for year in (2026, 2025, 2024) for league in SEASONS] if args.all else [(args.league, args.year)]
+    if not all(bulk_approved(approvals.get(league), league) for league, _ in targets):
+        parser.error("bulk league approval missing; pilot-only approval is insufficient")
     _, pilot_rows = verify_pilot(args.pilot_dir)
     provider = BzzoiroProvider(base_url="https://sports.bzzoiro.com/api/v2/",
                                daily_request_limit=args.max_requests, cache_enabled=False,
                                requests_per_minute=30)
     try:
-        result = collect_partition(provider, league=args.league, year=args.year, before=args.before,
-                                   approval=approvals[args.league], pilot_rows=pilot_rows, output=args.output)
+        results = []
+        for league, year in targets:
+            result = collect_partition(provider, league=league, year=year, before=args.before,
+                                       approval=approvals[league], pilot_rows=pilot_rows, output=args.output)
+            results.append(result)
+            if result["status"] != "ISOLATED_PARTITION_COMPLETE":
+                break
+        if args.all:
+            result = {"status": "ISOLATED_PARTITION_COMPLETE" if len(results) == len(targets) and all(x["status"] == "ISOLATED_PARTITION_COMPLETE" for x in results) else "BATCH_INCOMPLETE",
+                      "results": results, "promotion": "NO_GO"}
     except ProviderFailure as exc:
-        result = {"status": "PROVIDER_STOPPED_RESUMABLE", "reason": type(exc).__name__, "promotion": "NO_GO"}
+        result = {"status": "PROVIDER_STOPPED_RESUMABLE", "reason": type(exc).__name__,
+                  "results": results, "promotion": "NO_GO"}
     finally:
         quota = provider.quota_status()
         provider.close()
