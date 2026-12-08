@@ -15,6 +15,7 @@ from app.analysis import daily_prediction as model
 from app.analysis.daily_preview import cached_history_for_day, prepare_previews
 from app.analysis.prediction_publication import LEDGER, RECORD_COLUMNS, publication_matches
 from app.api.analysis_technical import attach_team_metrics
+from app.api.cup_analysis import CUP_IDS, cup_analysis
 from app.api.match_center import read_db
 from app.api.daily_fixtures import collect_fixtures, fixture_pair, with_active_fixtures
 from app.api.r2_daily_bulletin import _season, read_day
@@ -45,6 +46,8 @@ class SnapshotMissing(Exception):
 
 
 def scope(league: str, season: str):
+    if league in CUP_IDS and season == "2026-2027":
+        return league, season
     if league not in LEAGUES or season not in SEASONS:
         raise HTTPException(422, detail="UNSUPPORTED_ARCHIVE_SCOPE")
     if blocked := source_block(league, season):
@@ -85,6 +88,8 @@ def resolved_fixture(selection, now):
 
 def match_scope(selection: ValidatedMatch):
     league, season, day, home, away, match_id = selection
+    if league in CUP_IDS:
+        raise HTTPException(422, detail="UNSUPPORTED_ARCHIVE_SCOPE")
     if match_id and match_id.startswith("fixture:"):
         return fixture_history(resolved_fixture(selection, datetime.now(ISTANBUL)), league, season, day)
     rows = load(league, season)
@@ -198,6 +203,8 @@ def archived_commentary(report, now):
 def daily_match(selection: ValidatedMatch, include_technical: bool = False, include_commentary: bool = False):
     league, season, day, _, _, match_id = selection
     now = datetime.now(ISTANBUL)
+    if league in CUP_IDS:
+        return cup_analysis(selection, now)
     started = monotonic()
     metrics = {"snapshot_cache": "SKIPPED", "season_cache": "SKIPPED", "r2_reads": 0,
                "delivery": "UNAVAILABLE", "compute_ms": 0.0}
@@ -489,6 +496,8 @@ def daily_feed():
 @router.get("/model-evaluation")
 def model_evaluation(scope_key: Annotated[tuple[str, str], Depends(scope)]):
     league, season = scope_key
+    if league in CUP_IDS:
+        raise HTTPException(422, detail="UNSUPPORTED_ARCHIVE_SCOPE")
     rows = load(league, season)
     now = datetime.now(ISTANBUL)
     targets = [row for row in rows if row["date"] < now.date().isoformat() and row["regulation"] is not None]

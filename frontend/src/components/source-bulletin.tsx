@@ -6,7 +6,7 @@ import { CalendarDays, Clock3, Grid2X2, List, RefreshCw, Search, ShieldCheck, Tr
 import { formatMatchTime, istanbulDay, statusLabel } from "@/lib/matches";
 import { R2DailyBulletin } from "./r2-daily-bulletin";
 import { archiveLeagues, archiveSeasons } from "@/lib/archive-scope";
-import { dailyAnalysisHref, validDay } from "@/lib/daily-analysis-link";
+import { dailyAnalysisHref, validDay, isCupLeague } from "@/lib/daily-analysis-link";
 
 type Fixture = {
  id:string; provider_match_id:string; league_id:string; league_name:string;
@@ -55,11 +55,12 @@ const scoreText=(score:unknown)=>Array.isArray(score)&&score.length===2&&score.e
 // date-only fixtures are distinct; no score, clock time or analysis is fabricated.
 export function bulletinAnalysisHref(match: Pick<Fixture,"league_id"|"date"|"start_time"|"home_team"|"away_team"|"analysisId">): string | null {
  const day=match.date??(match.start_time?istanbulDay(match.start_time):"");
- if(!validDay(day)||!archiveLeagues.some(id=>id===match.league_id))return null;
+ if(!validDay(day)||(!archiveLeagues.some(id=>id===match.league_id)&&!isCupLeague(match.league_id)))return null;
  const year=Number(day.slice(0,4));
  const seasonStart=Number(day.slice(5,7))>=7?year:year-1;
  const season=seasonStart+"-"+(seasonStart+1);
  if(!archiveSeasons.some(id=>id===season) || (match.league_id==="tr.1" && season>="2026-2027"))return null;
+ if(isCupLeague(match.league_id)&&(season!=="2026-2027"||!/^fixture:openligadb:\d+$/.test(match.analysisId??"")))return null;
  return dailyAnalysisHref({league:match.league_id,season,day,home:match.home_team,away:match.away_team,matchId:match.analysisId});
 }
 
@@ -146,7 +147,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
  const allMatches=useMemo(()=>{
   const matches=(data?.matches??[])
    .filter(match=>!r2?.combined || match.league_id!=="de.bl1" || matchDate(match)!==r2.day)
-   .map(match=>match.league_id==="de.bl1" && /^\d+$/.test(match.provider_match_id)
+   .map(match=>(match.league_id==="de.bl1" || isCupLeague(match.league_id)) && /^\d+$/.test(match.provider_match_id)
     ? {...match,analysisId:"fixture:openligadb:"+match.provider_match_id}:match);
   // Prefer OpenLigaDB Bundesliga rows when that source returned a match.
   // R2 entries are date-only and must not be represented as live scores.
