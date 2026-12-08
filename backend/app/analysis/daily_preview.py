@@ -2,11 +2,18 @@
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+import inspect
 from time import monotonic
 
 from app.analysis import advanced_match_analysis as descriptive, daily_prediction as model
-from app.analysis.archive_readback import read_analysis_archive, read_legacy_history
-from app.analysis.r2_match_analysis import cutoff_at, deduplicate
+from app.analysis.archive_readback import (
+    _is_not_found_error,
+    merge_with_bzzoiro,
+    read_analysis_archive,
+    read_legacy_history,
+)
+from app.archive.bzzoiro_reader import read_r2_bzzoiro_archive
+from app.analysis.r2_match_analysis import cutoff_at, deduplicate, team_key
 from app.analysis.verified_read_cache import VerifiedReadCache
 from app.jobs.daily_analysis_snapshot import canonical
 from app.jobs.daily_analysis_worker import ArchiveReads
@@ -17,34 +24,118 @@ _HISTORY = VerifiedReadCache(ttl_seconds=60, max_entries=24)
 _LEGACY = VerifiedReadCache(ttl_seconds=60, max_entries=24)
 
 
-def history_for_fixture_day(store, league, season, day, *, deadline=None, reads=None):
+def _teams_have_window(rows, target_teams, day, required=20):
+    if not target_teams:
+        return False
+    day_iso = day.isoformat()
+    counts = {team_key(t): 0 for t in target_teams}
+    for row in rows:
+        if row.get("regulation") is None or row["date"] >= day_iso:
+            continue
+        ht, at = team_key(row["home_team"]), team_key(row["away_team"])
+        if ht in counts:
+            counts[ht] += 1
+        if at in counts:
+            counts[at] += 1
+    return all(c >= required for c in counts.values())
+
+
+def history_for_fixture_day(
+    store,
+    league,
+    season,
+    day,
+    *,
+    deadline=None,
+    reads=None,
+    target_teams=None,
+    return_coverage=False,
+):
     reads = ArchiveReads(store, limit=420, deadline=deadline) if reads is None else reads
-    seasons = [season]
     index = SEASONS.index(season)
-    if index and not source_block(league, SEASONS[index - 1]):
-        seasons.append(SEASONS[index - 1])
-    # Verified bulk archives provide a complete, low-request evidence source
-    # when the older daily partitions are sparse or expensive to traverse.
+    seasons = [
+        SEASONS[i] for i in range(index, -1, -1)
+        if not source_block(league, SEASONS[i])
+    ]
+    # Read newest-to-oldest across available seasons; stop once target teams have >=20 scored matches.
     rows = []
-    for scope in seasons:
+    partial_issues = []
+    for pos, scope in enumerate(seasons):
         try:
-            rows.extend(_LEGACY.get((BUCKET, league, scope),
-                lambda: read_legacy_history(reads, league, scope), deadline=reads.deadline)
+            scope_rows = (
+                _LEGACY.get((BUCKET, league, scope),
+                    lambda s=scope: read_legacy_history(reads, league, s), deadline=reads.deadline)
                 if getattr(store, "bucket", None) == BUCKET and type(store).__name__ == "R2ObjectStore"
-                else read_legacy_history(reads, league, scope))
-        except Exception:
-            # Do not cache a history with silently missing source seasons.
-            raise
+                else read_legacy_history(reads, league, scope)
+            )
+        except Exception as exc:
+            if pos == 0 and not rows:
+                raise
+            partial_issues.append({"season": scope, "source": "openfootball", "error": type(exc).__name__})
+            continue
+
+        bzz = []
+        try:
+            bzz = read_r2_bzzoiro_archive(reads, league, scope).rows
+        except Exception as exc:
+            if not _is_not_found_error(exc):
+                partial_issues.append({"season": scope, "source": "bzzoiro", "error": type(exc).__name__})
+
+        if bzz:
+            scope_rows, _ = merge_with_bzzoiro(scope_rows, bzz)
+        rows.extend(scope_rows)
+
+        if _teams_have_window(rows, target_teams, day, required=20):
+            break
+
     if not rows:
         rows = read_analysis_archive(reads, league, season, before=day)
-    return deduplicate([row for row in rows if row["date"] < day.isoformat()]), reads.calls.total()
+    result_rows = deduplicate([row for row in rows if row["date"] < day.isoformat()])
+    if return_coverage:
+        return result_rows, reads.calls.total(), {"partial": bool(partial_issues), "issues": partial_issues}
+    return result_rows, reads.calls.total()
 
 
-def cached_history_for_day(store, league, season, day):
+def _call_history(store, league, season, day, *, deadline=None, reads=None, target_teams=None):
+    sig = inspect.signature(history_for_fixture_day)
+    has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
+    kwargs = {}
+    if deadline is not None and ("deadline" in sig.parameters or has_varkw):
+        kwargs["deadline"] = deadline
+    if reads is not None and ("reads" in sig.parameters or has_varkw):
+        kwargs["reads"] = reads
+    if target_teams is not None and "target_teams" in sig.parameters:
+        kwargs["target_teams"] = target_teams
+    if "return_coverage" in sig.parameters:
+        kwargs["return_coverage"] = True
+    result = history_for_fixture_day(store, league, season, day, **kwargs)
+    if len(result) == 3:
+        return result
+    rows, count = result
+    return rows, count, {"partial": False, "issues": []}
+
+
+def cached_history_for_day(store, league, season, day, *, target_teams=None):
     deadline = monotonic() + 8
-    return _HISTORY.get((BUCKET, league, season, day.isoformat()),
-                        lambda: history_for_fixture_day(store, league, season, day, deadline=deadline)[0],
-                        deadline=deadline)
+    team_scope = tuple(sorted({team_key(t) for t in target_teams})) if target_teams else None
+    key = (BUCKET, league, season, day.isoformat(), team_scope)
+    partial_holder = {}
+
+    def _load():
+        rows, _, coverage = _call_history(
+            store, league, season, day, deadline=deadline, target_teams=target_teams
+        )
+        if coverage["partial"]:
+            partial_holder["rows"] = rows
+            raise RuntimeError("PARTIAL_HISTORY_NOT_CACHEABLE")
+        return rows
+
+    try:
+        return _HISTORY.get(key, _load, deadline=deadline)
+    except RuntimeError as exc:
+        if str(exc) == "PARTIAL_HISTORY_NOT_CACHEABLE" and "rows" in partial_holder:
+            return partial_holder["rows"]
+        raise
 
 
 def candidate(row, now):
@@ -94,11 +185,32 @@ def prepare_previews(store, fixture_report, now, *, deadline=None, cached=True):
     def process(item):
         league, candidates = item
         reads = ArchiveReads(store, limit=420, deadline=deadline)
+        target_teams = tuple(sorted({t for row in candidates for t in (row["home_team"], row["away_team"])}))
+        team_scope = tuple(team_key(t) for t in target_teams)
         try:
-            def load():
-                return history_for_fixture_day(store, league, season, day, reads=reads)[0]
+            partial_holder = {}
 
-            history = _HISTORY.get((BUCKET, league, season, day.isoformat()), load, deadline=deadline) if cached else load()
+            def load():
+                rows, _, coverage = _call_history(
+                    store, league, season, day, reads=reads, target_teams=target_teams
+                )
+                if coverage["partial"]:
+                    partial_holder["rows"] = rows
+                    raise RuntimeError("PARTIAL_HISTORY_NOT_CACHEABLE")
+                return rows
+
+            if cached:
+                try:
+                    history = _HISTORY.get((BUCKET, league, season, day.isoformat(), team_scope), load, deadline=deadline)
+                except RuntimeError as exc:
+                    if str(exc) == "PARTIAL_HISTORY_NOT_CACHEABLE" and "rows" in partial_holder:
+                        history = partial_holder["rows"]
+                    else:
+                        raise
+            else:
+                history = _call_history(
+                    store, league, season, day, reads=reads, target_teams=target_teams
+                )[0]
             known = [row for row in history if row["regulation"] is not None and row["observed_at"] is not None
                      and row["observed_at"] < min(now, cutoff_at(day))]
             calibration = model.calibrate(known)

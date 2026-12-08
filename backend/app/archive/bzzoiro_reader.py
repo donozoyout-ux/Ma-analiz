@@ -1,0 +1,399 @@
+"""Read-only Bzzoiro Parquet archive adapter with strict scope, SHA-256, licence, and quarantine checks.
+
+Supports both:
+- Immutable R2 prefix: ``bzzoiro/archive/season=<season>/league=<league>/``
+- Local bulk directory: ``backend/data/bzzoiro_bulk/archive/season=<season>/league=<league>/data.parquet``
+
+Missing values remain ``None`` (never coerced to 0). Conflicting match IDs or
+scores are permanently quarantined and never re-admitted on later duplicates.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+from typing import Any
+import unicodedata
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+from app.jobs.european_league_r2 import source_block
+
+ISTANBUL = ZoneInfo("Europe/Istanbul")
+BZZOIRO_R2_PREFIX = "bzzoiro/archive"
+BZZOIRO_POLICY_VERSION = "Bzzoiro API Data Usage and License v4.0"
+ALLOWED_LICENCES = frozenset({"bzzoiro", BZZOIRO_POLICY_VERSION})
+ALLOWED_STATUSES = frozenset({"FINISHED", "FINAL", "FT"})
+MAX_BZZOIRO_PARQUET_BYTES = 16 * 1024 * 1024
+MAX_BZZOIRO_ROWS = 5000
+
+BZZOIRO_LEAGUE_IDS: dict[str, str] = {
+    "be.1": "14",
+    "de.bl1": "5",
+    "en.pl": "1",
+    "es.1": "3",
+    "fr.1": "6",
+    "it.1": "4",
+    "tr.1": "11",
+}
+
+BZZOIRO_SEASON_IDS: dict[tuple[str, str], str] = {
+    ("be.1", "2024-2025"): "676",
+    ("de.bl1", "2024-2025"): "227",
+    ("en.pl", "2024-2025"): "336",
+    ("es.1", "2024-2025"): "293",
+    ("fr.1", "2024-2025"): "316",
+    ("it.1", "2024-2025"): "357",
+    ("tr.1", "2024-2025"): "379",
+    ("be.1", "2025-2026"): "338",
+    ("de.bl1", "2025-2026"): "228",
+    ("en.pl", "2025-2026"): "337",
+    ("es.1", "2025-2026"): "294",
+    ("fr.1", "2025-2026"): "317",
+    ("it.1", "2025-2026"): "358",
+    ("tr.1", "2025-2026"): "380",
+    ("be.1", "2026-2027"): "1327",
+    ("de.bl1", "2026-2027"): "1091",
+    ("en.pl", "2026-2027"): "1058",
+    ("es.1", "2026-2027"): "1307",
+    ("fr.1", "2026-2027"): "1311",
+    ("it.1", "2026-2027"): "1375",
+    ("tr.1", "2026-2027"): "1539",
+}
+
+REQUIRED_COLUMNS = frozenset({
+    "provider",
+    "provider_match_id",
+    "league_id",
+    "season",
+    "home_team",
+    "away_team",
+    "kickoff_utc",
+    "status",
+    "home_score",
+    "away_score",
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards",
+    "home_red_cards",
+    "away_red_cards",
+    "first_half_home_corners",
+    "first_half_away_corners",
+    "referee",
+    "referee_id",
+    "home_provider_team_id",
+    "away_provider_team_id",
+    "observed_at",
+    "source_url",
+    "source_licence",
+})
+
+_SAFE_SEGMENT = re.compile(r"^[A-Za-z0-9._-]+$")
+_SHA256_RE = re.compile(r"^[a-f0-9]{64}$")
+
+
+def team_key(name: str) -> str:
+    return " ".join(unicodedata.normalize("NFKC", name).casefold().split())
+
+
+def _safe_segment(value: str) -> str:
+    if not value or value in {".", ".."} or not _SAFE_SEGMENT.fullmatch(value):
+        raise ValueError(f"UNSAFE_ARCHIVE_SEGMENT: {value!r}")
+    return value
+
+
+def bzzoiro_r2_key(league: str, season: str) -> str:
+    return f"{BZZOIRO_R2_PREFIX}/season={_safe_segment(season)}/league={_safe_segment(league)}/data.parquet"
+
+
+def bzzoiro_manifest_r2_key(league: str, season: str) -> str:
+    return f"{BZZOIRO_R2_PREFIX}/season={_safe_segment(season)}/league={_safe_segment(league)}/manifest.json"
+
+
+def _aware_dt(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+
+
+def _nonneg_int_pair(home: Any, away: Any) -> tuple[int, int] | None:
+    if home is None or away is None:
+        return None
+    if isinstance(home, bool) or isinstance(away, bool):
+        return None
+    if not isinstance(home, int) or not isinstance(away, int):
+        return None
+    if home < 0 or away < 0:
+        return None
+    return (home, away)
+
+
+def _valid_team_id(value: Any) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+        return None
+    return value
+
+
+def _valid_source_url(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        parsed = urlsplit(text)
+    except ValueError:
+        return None
+    if parsed.scheme != "https" or not parsed.hostname:
+        return None
+    return text
+
+
+def _decode_parquet_bytes(payload: bytes) -> tuple[list[str], list[dict[str, Any]]]:
+    if len(payload) > MAX_BZZOIRO_PARQUET_BYTES:
+        raise ValueError("BZZOIRO_PARQUET_SIZE_LIMIT")
+    import pyarrow.parquet as pq
+
+    pf = pq.ParquetFile(io.BytesIO(payload))
+    if pf.metadata.num_rows > MAX_BZZOIRO_ROWS:
+        raise ValueError("BZZOIRO_PARQUET_ROW_LIMIT")
+    table = pf.read()
+    return list(table.column_names), table.to_pylist()
+
+
+def normalize_bzzoiro_row(raw: dict[str, Any], *, league: str, season: str) -> dict[str, Any] | None:
+    """Normalize and strictly validate a single Bzzoiro Parquet row."""
+    if raw.get("provider") != "bzzoiro":
+        return None
+    expected_league = BZZOIRO_LEAGUE_IDS.get(league)
+    expected_season = BZZOIRO_SEASON_IDS.get((league, season))
+    if expected_league is None or expected_season is None:
+        return None
+    if str(raw.get("league_id") or "").strip() != expected_league:
+        return None
+    if str(raw.get("season") or "").strip() != expected_season:
+        return None
+
+    status = str(raw.get("status") or "").strip().upper()
+    if status not in ALLOWED_STATUSES:
+        return None
+
+    score = _nonneg_int_pair(raw.get("home_score"), raw.get("away_score"))
+    if score is None:
+        return None
+
+    licence = raw.get("source_licence")
+    if licence not in ALLOWED_LICENCES:
+        return None
+    source_url = _valid_source_url(raw.get("source_url"))
+    if source_url is None:
+        return None
+
+    match_id = str(raw.get("provider_match_id") or "").strip()
+    if not match_id:
+        return None
+
+    home_id = _valid_team_id(raw.get("home_provider_team_id"))
+    away_id = _valid_team_id(raw.get("away_provider_team_id"))
+    if home_id is None or away_id is None or home_id == away_id:
+        return None
+
+    kickoff = _aware_dt(raw.get("kickoff_utc"))
+    if kickoff is None:
+        return None
+    home_team = (raw.get("home_team") or "").strip()
+    away_team = (raw.get("away_team") or "").strip()
+    if not home_team or not away_team or team_key(home_team) == team_key(away_team):
+        return None
+
+    local_day = kickoff.astimezone(ISTANBUL).date().isoformat()
+    corners = _nonneg_int_pair(raw.get("home_corners"), raw.get("away_corners"))
+    first_half_corners = _nonneg_int_pair(
+        raw.get("first_half_home_corners"), raw.get("first_half_away_corners")
+    )
+    yellow_cards = _nonneg_int_pair(raw.get("home_yellow_cards"), raw.get("away_yellow_cards"))
+    red_cards = _nonneg_int_pair(raw.get("home_red_cards"), raw.get("away_red_cards"))
+
+    observed = _aware_dt(raw.get("observed_at"))
+    tech_observed = _aware_dt(raw.get("statistics_cache_observed_at")) or observed
+
+    return {
+        "id": f"bzzoiro:{match_id}",
+        "provider": "bzzoiro",
+        "provider_match_id": match_id,
+        "league": league,
+        "season": season,
+        "date": local_day,
+        "kickoff_utc": kickoff,
+        "status": status,
+        "home_team": home_team,
+        "away_team": away_team,
+        "home_provider_team_id": home_id,
+        "away_provider_team_id": away_id,
+        "regulation": score,
+        "half_time": None,
+        "corners": corners,
+        "first_half_corners": first_half_corners,
+        "yellow_cards": yellow_cards,
+        "red_cards": red_cards,
+        "referee": raw.get("referee"),
+        "referee_id": raw.get("referee_id"),
+        "observed_at": observed,
+        "technical_observed_at": tech_observed,
+        "source_url": source_url,
+        "source_licence": licence,
+        "competition_scope": "domestic",
+    }
+
+
+@dataclass
+class BzzoiroReadResult:
+    rows: list[dict[str, Any]] = field(default_factory=list)
+    quarantined: list[dict[str, Any]] = field(default_factory=list)
+    provider_team_ids: dict[str, set[int]] = field(default_factory=dict)
+    sha256: str | None = None
+    size_bytes: int = 0
+    row_count: int = 0
+
+
+def read_bzzoiro_payload(
+    payload: bytes,
+    *,
+    league: str,
+    season: str,
+    expected_sha256: str | None = None,
+    expected_size_bytes: int | None = None,
+    expected_row_count: int | None = None,
+) -> BzzoiroReadResult:
+    """Validate checksum, size, schema, licence, and permanently quarantine conflicts."""
+    if expected_size_bytes is not None and len(payload) != expected_size_bytes:
+        raise ValueError("BZZOIRO_SIZE_MISMATCH")
+    actual_sha = hashlib.sha256(payload).hexdigest()
+    if expected_sha256 is not None and actual_sha != expected_sha256:
+        raise ValueError("BZZOIRO_SHA256_MISMATCH")
+
+    cols, raw_rows = _decode_parquet_bytes(payload)
+    missing_cols = REQUIRED_COLUMNS - set(cols)
+    if missing_cols:
+        raise ValueError(f"BZZOIRO_SCHEMA_MISSING_COLUMNS: {sorted(missing_cols)}")
+    if expected_row_count is not None and len(raw_rows) != expected_row_count:
+        raise ValueError("BZZOIRO_ROW_COUNT_MISMATCH")
+
+    result = BzzoiroReadResult(sha256=actual_sha, size_bytes=len(payload), row_count=len(raw_rows))
+    seen_ids: dict[str, tuple[str, str, str]] = {}
+    by_key: dict[tuple[str, str, str], dict[str, Any]] = {}
+    quarantined_keys: set[tuple[str, str, str]] = set()
+    quarantined_ids: set[str] = set()
+
+    for raw in raw_rows:
+        norm = normalize_bzzoiro_row(raw, league=league, season=season)
+        if norm is None:
+            result.quarantined.append({"reason": "INVALID_OR_UNLICENSED_ROW", "provider_match_id": raw.get("provider_match_id")})
+            continue
+        key = (norm["date"], team_key(norm["home_team"]), team_key(norm["away_team"]))
+        mid = norm["id"]
+
+        if key in quarantined_keys or mid in quarantined_ids:
+            result.quarantined.append({"reason": "PERMANENTLY_QUARANTINED", "id": mid, "key": key})
+            continue
+
+        prev_key = seen_ids.get(mid)
+        if prev_key is not None and prev_key != key:
+            quarantined_ids.add(mid)
+            quarantined_keys.add(prev_key)
+            quarantined_keys.add(key)
+            by_key.pop(prev_key, None)
+            result.quarantined.append({"reason": "MATCH_ID_CONFLICT", "id": mid, "key": key})
+            continue
+        seen_ids[mid] = key
+
+        existing = by_key.get(key)
+        if existing is not None:
+            if existing["regulation"] != norm["regulation"]:
+                quarantined_keys.add(key)
+                quarantined_ids.add(existing["id"])
+                quarantined_ids.add(mid)
+                by_key.pop(key, None)
+                result.quarantined.append({
+                    "reason": "SCORE_CONFLICT",
+                    "existing_id": existing["id"],
+                    "conflicting_id": mid,
+                    "key": key,
+                })
+            continue
+        by_key[key] = norm
+
+    for row in by_key.values():
+        for side_name, side_id in (
+            (row["home_team"], row["home_provider_team_id"]),
+            (row["away_team"], row["away_provider_team_id"]),
+        ):
+            result.provider_team_ids.setdefault(team_key(side_name), set()).add(side_id)
+
+    result.rows = sorted(by_key.values(), key=lambda r: (r["date"], r["id"]))
+    return result
+
+
+def read_local_bzzoiro_archive(
+    base_dir: Path,
+    league: str,
+    season: str,
+    *,
+    respect_license_block: bool = False,
+) -> BzzoiroReadResult:
+    """Read and verify a local Bzzoiro Parquet partition (read-only)."""
+    if respect_license_block and source_block(league, season) == "BLOCKED_SOURCE_LICENSE":
+        raise ValueError("BLOCKED_SOURCE_LICENSE")
+    path = base_dir / f"season={_safe_segment(season)}" / f"league={_safe_segment(league)}" / "data.parquet"
+    if not path.exists():
+        return BzzoiroReadResult()
+    return read_bzzoiro_payload(path.read_bytes(), league=league, season=season)
+
+
+def read_r2_bzzoiro_archive(store: Any, league: str, season: str) -> BzzoiroReadResult:
+    """Read and manifest-verify an immutable Bzzoiro Parquet partition from R2."""
+    if source_block(league, season) == "BLOCKED_SOURCE_LICENSE":
+        raise ValueError("BLOCKED_SOURCE_LICENSE")
+    manifest_key = bzzoiro_manifest_r2_key(league, season)
+    manifest_bytes = store.get_object(manifest_key)
+    manifest = json.loads(manifest_bytes)
+    if (manifest.get("provider") != "bzzoiro"
+            or manifest.get("league") != league
+            or manifest.get("season") != season
+            or manifest.get("policy") != BZZOIRO_POLICY_VERSION):
+        raise ValueError("BZZOIRO_MANIFEST_SCOPE_MISMATCH")
+    data_key = manifest.get("key")
+    if data_key != bzzoiro_r2_key(league, season):
+        raise ValueError("BZZOIRO_MANIFEST_KEY_MISMATCH")
+
+    sha = manifest.get("sha256")
+    size_bytes = manifest.get("size_bytes")
+    row_count = manifest.get("row_count")
+    if not isinstance(sha, str) or not _SHA256_RE.fullmatch(sha):
+        raise ValueError("BZZOIRO_MANIFEST_SHA256_REQUIRED")
+    if isinstance(size_bytes, bool) or not isinstance(size_bytes, int) or size_bytes <= 0:
+        raise ValueError("BZZOIRO_MANIFEST_SIZE_REQUIRED")
+    if isinstance(row_count, bool) or not isinstance(row_count, int) or row_count <= 0:
+        raise ValueError("BZZOIRO_MANIFEST_ROW_COUNT_REQUIRED")
+
+    payload = store.get_object(data_key)
+    return read_bzzoiro_payload(
+        payload,
+        league=league,
+        season=season,
+        expected_sha256=sha,
+        expected_size_bytes=size_bytes,
+        expected_row_count=row_count,
+    )

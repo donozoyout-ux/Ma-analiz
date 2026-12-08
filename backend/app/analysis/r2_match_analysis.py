@@ -4,7 +4,8 @@ from datetime import date, datetime, time
 import unicodedata
 from zoneinfo import ZoneInfo
 
-from app.analysis.archive_readback import read_analysis_archive
+from app.analysis.archive_readback import read_analysis_archive, read_combined_archive
+from app.archive.team_identity import resolve_verified_team_id
 from app.jobs.european_league_r2 import LEAGUES, SEASONS, source_block
 
 ISTANBUL = ZoneInfo("Europe/Istanbul")
@@ -22,7 +23,8 @@ def team_key(name):
 
 
 def read_snapshot(store, league, season):
-    return deduplicate(read_analysis_archive(store, league, season))
+    rows, _ = read_combined_archive(store, league, season)
+    return deduplicate(rows)
 
 
 def deduplicate(rows):
@@ -30,7 +32,12 @@ def deduplicate(rows):
     games = {}
     for row in rows:
         day = date.fromisoformat(row["date"])
-        key = (day, team_key(row["home_team"]), team_key(row["away_team"]))
+        lg = row.get("league")
+        hp = resolve_verified_team_id(lg, row["home_team"], row.get("home_provider_team_id"))
+        ap = resolve_verified_team_id(lg, row["away_team"], row.get("away_provider_team_id"))
+        key = (day, hp, ap) if (hp is not None and ap is not None) else (
+            day, team_key(row["home_team"]), team_key(row["away_team"])
+        )
         score = row["regulation"]
         if score is not None:
             if (not isinstance(score, (list, tuple)) or len(score) != 2
@@ -53,7 +60,19 @@ def cutoff_at(day):
 
 def team_games(rows, team):
     key = team_key(team)
-    return [row for row in rows if key in (team_key(row["home_team"]), team_key(row["away_team"]))]
+    matched = []
+    for row in rows:
+        if key in (team_key(row["home_team"]), team_key(row["away_team"])):
+            matched.append(row)
+            continue
+        lg = row.get("league")
+        target_pid = resolve_verified_team_id(lg, team)
+        if target_pid is not None and target_pid in (
+            resolve_verified_team_id(lg, row["home_team"], row.get("home_provider_team_id")),
+            resolve_verified_team_id(lg, row["away_team"], row.get("away_provider_team_id")),
+        ):
+            matched.append(row)
+    return matched
 
 
 def stats(scores):

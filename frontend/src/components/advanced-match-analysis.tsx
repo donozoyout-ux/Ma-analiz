@@ -34,7 +34,20 @@ type Form = Sample & { wins?: number; draws?: number; losses?: number; points_pe
   goals_for?: number; goals_against?: number; total_goals_per_match?: number; goal_difference?: number;
   clean_sheet_rate?: number; scoreless_rate?: number; form?: string[] };
 type Rate = { hits: number; matches: number; rate: number | null };
-type Team = { team: string; technical?: Technical; form: Form; windows: Record<string, Form>; home: Form; away: Form;
+type TechMetric = { status?: string; sample_size?: number; missing?: number; total?: number | null; average?: number | null };
+type TechWindow = {
+  matches?: number;
+  corners_for?: TechMetric;
+  corners_against?: TechMetric;
+  first_half_corners_for?: TechMetric;
+  first_half_corners_against?: TechMetric;
+  yellow_cards?: TechMetric;
+  red_cards?: TechMetric;
+};
+type Team = { team: string; technical?: Technical;
+  technical_windows?: Record<string, TechWindow>;
+  technical_venue?: { home?: TechWindow; away?: TechWindow };
+  form: Form; windows: Record<string, Form>; home: Form; away: Form;
   coverage: { unscored: number; unproven: number; requested: number; used: number; eligible?: number };
   goal_trends: Sample & { total_goals: Record<string, { over: Rate; under: Rate }>;
     both_teams_score: { yes: Rate; no: Rate }; team_goals_over: Record<string, Rate>;
@@ -99,6 +112,42 @@ function Goals({ team }: { team: Team }) {
       ? <p>İlk yarı · {trend.half_time.wins} G · {trend.half_time.draws} B · {trend.half_time.losses} M · {evidence(trend.half_time)}</p>
       : <p>Doğrulanmış devre skoru bulunamadı.</p>}
   </article>;
+}
+
+function toMetric(m?: TechMetric) {
+  if (!m || !m.sample_size || m.average === null || m.average === undefined) return null;
+  return { average: m.average, matches: m.sample_size, total: m.total ?? undefined };
+}
+
+function withWindowTechnical(team: Team, windowSize: string): Team {
+  const tw = team.technical_windows?.[windowSize];
+  if (!tw) return team;
+  const existing = team.technical?.status === "AVAILABLE" ? team.technical : undefined;
+  const cornersFor = toMetric(tw.corners_for);
+  const cornersAgainst = toMetric(tw.corners_against);
+  const yellow = toMetric(tw.yellow_cards);
+  const red = toMetric(tw.red_cards);
+  const hasAny = Boolean(cornersFor || cornersAgainst || yellow || red);
+  if (existing || !hasAny) return team;
+  return {
+    ...team,
+    technical: {
+      status: "AVAILABLE",
+      metrics: {
+        corners_for: cornersFor,
+        corners_against: cornersAgainst,
+        yellow_cards: yellow,
+        red_cards: red,
+      },
+    },
+  };
+}
+
+function TechnicalSummaryLine({ label, metric }: { label: string; metric?: TechMetric }) {
+  if (!metric || !metric.sample_size || metric.average === null || metric.average === undefined) {
+    return <span>{label}: Veri yok</span>;
+  }
+  return <span>{label}: {format(metric.average)} (n={metric.sample_size})</span>;
 }
 
 function Evidence({ team, venue }: { team: Team; venue: Form }) {
@@ -323,19 +372,38 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
         <p className={advanced.status} role="status">{messages[report.status]}</p>}
       {dailyEnabled && !cup && (extras.technical === "loading" || extras.commentary === "loading") && <p role="status">Korner, kart ve arşivlenmiş AI verileri ayrı olarak okunuyor.</p>}
       {dailyEnabled && !cup && (extras.technical === "error" || extras.commentary === "error") && <p role="status">Bazı ek veriler okunamadı. Temel analiz korunuyor.</p>}
-      {tab === 0 && <MatchDashboard key={matchup?.join("\u0000")} teams={report.teams} scores={report.assessment?.scores}
+      {tab === 0 && <MatchDashboard key={`${matchup?.join("\u0000")}:${last}`}
+        teams={[withWindowTechnical(report.teams[0], last), withWindowTechnical(report.teams[1], last)]}
+        scores={report.assessment?.scores}
         advantage={advantage} commentary={report.ai_commentary} />}
       {tab === 1 && <div className={styles.comparison}>{report.teams.map(team =>
         <section className={styles.stack} key={team.team}><h2>{team.team}</h2>
-          {formWindows.map(size => <WindowCard key={size} size={size} sample={team.windows[size]} />)}</section>)}</div>}
+          {formWindows.map(size => {
+            const tw = team.technical_windows?.[String(size)];
+            return <div key={size}>
+              <WindowCard size={size} sample={team.windows[size]} />
+              {tw && <p className={styles.muted}>
+                <TechnicalSummaryLine label="Korner" metric={tw.corners_for} /> ·{" "}
+                <TechnicalSummaryLine label="Yenilen korner" metric={tw.corners_against} /> ·{" "}
+                <TechnicalSummaryLine label="Sarı kart" metric={tw.yellow_cards} /> ·{" "}
+                <TechnicalSummaryLine label="Kırmızı kart" metric={tw.red_cards} />
+              </p>}
+            </div>;
+          })}</section>)}</div>}
       {tab === 2 && <>
         <p>Geçmiş gerçekleşme oranları · {cup ? "kaynakta bildirilen skorlar" : "normal süre skorları"}</p>
         <div className={styles.comparison}>{report.teams.map(team => <Goals key={team.team} team={team} />)}</div>
       </>}
       {tab === 3 && <div className={styles.comparison}>{report.teams.map((team, index) => {
         const venue = index === 0 ? team.home : team.away;
+        const venueTech = index === 0 ? team.technical_venue?.home : team.technical_venue?.away;
         return <div key={team.team}>
           <FormCard title={`${team.team} · ${index === 0 ? "İç saha" : "Deplasman"}`} sample={venue} />
+          {venueTech && <p className={styles.muted}>
+            <TechnicalSummaryLine label="Korner" metric={venueTech.corners_for} /> ·{" "}
+            <TechnicalSummaryLine label="Sarı kart" metric={venueTech.yellow_cards} /> ·{" "}
+            <TechnicalSummaryLine label="Kırmızı kart" metric={venueTech.red_cards} />
+          </p>}
           {venue.points_per_match !== undefined && <label className={advanced.meter}>
             Puan / maç <meter min={0} max={3} value={venue.points_per_match}>{venue.points_per_match}</meter></label>}
         </div>;

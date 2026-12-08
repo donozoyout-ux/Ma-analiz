@@ -9,6 +9,17 @@ type CupMatch = { provider_match_id: string; league_id: string; home_team: strin
   start_time: string; status: string; score: [number, number] | null };
 type Catalog = { competitions: Cup[]; odds_available: boolean; attribution: string };
 type DayResponse = { matches: CupMatch[]; league_name: string; attribution: string; odds_available: boolean };
+type TeamMetric = { status?: string; sample_size?: number; average?: number | null };
+type TeamWindow = { matches: number; required_matches: number; status: string; wins?: number; draws?: number; losses?: number;
+  goals_for?: number; goals_against?: number };
+type TeamTechWindow = { corners_for?: TeamMetric; corners_against?: TeamMetric; yellow_cards?: TeamMetric; red_cards?: TeamMetric };
+type EuropeanTeamReport = {
+  resolved_team: string; scope: "all" | "domestic" | "european";
+  domestic_matches: number; european_matches: number; european_history_status: string;
+  leagues_used: string[]; status: string;
+  windows?: Record<string, TeamWindow>;
+  technical_windows?: Record<string, TeamTechWindow>;
+};
 
 const FALLBACK_CUPS: Cup[] = [
   { slug: "bundesliga", name: "Bundesliga", league_id: "de.bl1", shortcut: "bl1", season: "2026-2027" },
@@ -24,6 +35,12 @@ export function EuropeanCups() {
   const [rows, setRows] = useState<CupMatch[] | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [selectedMatch, setSelectedMatch] = useState<CupMatch | null>(null);
+  const [analysisScope, setAnalysisScope] = useState<"all" | "domestic" | "european">("all");
+  const [analysisLast, setAnalysisLast] = useState<5 | 10 | 20>(10);
+  const [teamReports, setTeamReports] = useState<[EuropeanTeamReport, EuropeanTeamReport] | null>(null);
+  const [analysisLoading, setAnalysisLoading] = useState(false);
+  const [analysisError, setAnalysisError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -58,6 +75,35 @@ export function EuropeanCups() {
     return () => controller.abort();
   }, [slug, day, refresh]); // use only the currently selected competition, never mix sources
 
+  useEffect(() => {
+    if (!selectedMatch) {
+      setTeamReports(null);
+      setAnalysisError("");
+      return;
+    }
+    const controller = new AbortController();
+    setAnalysisLoading(true);
+    setAnalysisError("");
+    const loadTeam = (team: string) =>
+      fetch(`/api/v1/competitions/europe/team-analysis?team=${encodeURIComponent(team)}&scope=${analysisScope}&last=${analysisLast}`,
+        { signal: controller.signal, cache: "no-store" })
+        .then(async r => {
+          if (!r.ok) throw new Error("Takım analizi alınamadı.");
+          return r.json() as Promise<EuropeanTeamReport>;
+        });
+    Promise.all([loadTeam(selectedMatch.home_team), loadTeam(selectedMatch.away_team)])
+      .then(([homeRep, awayRep]) => {
+        if (!controller.signal.aborted) setTeamReports([homeRep, awayRep]);
+      })
+      .catch(err => {
+        if (!controller.signal.aborted) setAnalysisError(err instanceof Error ? err.message : "Analiz yüklenemedi.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setAnalysisLoading(false);
+      });
+    return () => controller.abort();
+  }, [selectedMatch, analysisScope, analysisLast]);
+
   return <div className="explorer-stack">
     <div className="card filter-panel">
       <div className="filter-heading"><span><CalendarDays size={17} /> Bundesliga ve Avrupa kupaları</span><span>2026–2027</span></div>
@@ -84,16 +130,63 @@ export function EuropeanCups() {
       : !rows ? <div className="center-loading" role="status">OpenLigaDB maçları yükleniyor…</div>
       : rows.length === 0 ? <div className="empty"><CalendarDays size={28}/><strong>Bu tarihte kayıtlı maç bulunamadı</strong><span>Başka bir tarih deneyebilirsin.</span></div>
       : <div className="records-scroll" role="region" tabIndex={0} aria-label="Avrupa kupası maçları">
-          <table className="records-table"><thead><tr><th>Tarih · TSİ</th><th>Maç</th><th>Durum</th><th>Kaynak skoru</th></tr></thead>
+          <table className="records-table"><thead><tr><th>Tarih · TSİ</th><th>Maç</th><th>Durum</th><th>Kaynak skoru</th><th>Analiz</th></tr></thead>
             <tbody>{rows.map(match => <tr key={match.provider_match_id}>
               <td>{formatMatchTime(match.start_time)}</td>
               <td>{match.home_team} – {match.away_team}</td>
               <td>{statusLabel(match.status)}</td>
               <td>{match.score ? `${match.score[0]} – ${match.score[1]}` : "Henüz yok"}</td>
+              <td><button type="button" className="quiet-button" onClick={() => setSelectedMatch(match)}>Takım Geçmişi</button></td>
             </tr>)}</tbody>
           </table>
         </div>}
     </section>
+    {selectedMatch && <section className="card match-list-panel" aria-live="polite">
+      <div className="list-toolbar">
+        <div>
+          <strong>{selectedMatch.home_team} – {selectedMatch.away_team}</strong>
+          <span>Ortak takım analiz motoru (yerel lig + UEFA kapsamı)</span>
+        </div>
+        <div className="filter-grid">
+          <label><span>Kapsam</span>
+            <select aria-label="Turnuva kapsamı" value={analysisScope} onChange={e => setAnalysisScope(e.target.value as "all" | "domestic" | "european")}>
+              <option value="all">Tüm turnuvalar</option>
+              <option value="domestic">Yerel lig</option>
+              <option value="european">Avrupa kupaları</option>
+            </select>
+          </label>
+          <label><span>Örneklem</span>
+            <select aria-label="Maç penceresi" value={analysisLast} onChange={e => setAnalysisLast(Number(e.target.value) as 5 | 10 | 20)}>
+              <option value={5}>Son 5 maç</option>
+              <option value={10}>Son 10 maç</option>
+              <option value={20}>Son 20 maç</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      {analysisLoading ? <p className="center-loading" role="status">Takım geçmişi hesaplanıyor…</p>
+      : analysisError ? <p className="empty" role="alert">{analysisError}</p>
+      : teamReports && <div className="filter-grid">
+        {teamReports.map(rep => {
+          const w = rep.windows?.[String(analysisLast)];
+          const tw = rep.technical_windows?.[String(analysisLast)];
+          const fmt = (m?: TeamMetric) => m?.sample_size && m.average !== null && m.average !== undefined ? `${m.average} (n=${m.sample_size})` : "Veri yok";
+          return <article key={rep.resolved_team} className="card">
+            <h3>{rep.resolved_team}</h3>
+            <p className="scope-note">
+              Yerel lig: {rep.domestic_matches} maç · UEFA: {rep.european_matches} maç ({rep.european_history_status === "AVAILABLE" ? "UEFA mevcut" : "UEFA geçmişi mevcut değil"})
+            </p>
+            {w ? <p>
+              Son {analysisLast}: {w.matches}/{w.required_matches} ({w.status})
+              {w.wins !== undefined ? ` · ${w.wins}G ${w.draws}B ${w.losses}M · Gol ${w.goals_for}/${w.goals_against}` : ""}
+            </p> : <p>Pencere verisi yok</p>}
+            {tw && <p className="scope-note">
+              Korner: {fmt(tw.corners_for)} · Sarı kart: {fmt(tw.yellow_cards)} · Kırmızı kart: {fmt(tw.red_cards)}
+            </p>}
+          </article>;
+        })}
+      </div>}
+    </section>}
     <p className="scope-note">Veri: OpenLigaDB · ODbL 1.0. Skorlar tek kaynak gözlemidir, bağımsız doğrulama değildir. Oran verisi bu kaynakta yoktur. Bu ekran henüz PostgreSQL/R2 arşivi değil, salt okunur kaynak görünümüdür.</p>
   </div>;
 }
