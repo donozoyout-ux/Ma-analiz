@@ -106,6 +106,7 @@ def fixture_history(fixture, league, season, day):
     try:
         rows = cached_history_for_day(store, league, season, day)
     except Exception as exc:
+        LOGGER.warning("daily_fixture_history_failed league=%s season=%s error_type=%s", league, season, type(exc).__name__)
         raise HTTPException(503, detail="VERIFIED_ARCHIVE_UNAVAILABLE") from exc
     finally:
         store.client.close()

@@ -114,8 +114,9 @@ def exercise(browser, width, delivery):
         technical.get_by_role("button", name="Deplasman").click()
         expect(technical.locator("meter")).to_have_count(0)
         expected = {"league": [LEAGUE], "season": [SEASON], "day": [DAY], "home_team": [HOME],
-                    "away_team": [AWAY], "match_id": [MATCH], "include_technical": ["true"], "include_commentary": ["true"]}
-        assert comparison_requests and all(request == expected for request in comparison_requests)
+                    "away_team": [AWAY], "match_id": [MATCH] }
+        assert comparison_requests and all({k: v for k, v in request.items() if k not in ("include_technical", "include_commentary")} == expected for request in comparison_requests)
+        assert {(r["include_technical"][0], r["include_commentary"][0]) for r in comparison_requests} == {("false", "false"), ("true", "false"), ("false", "true")}
         expect(page.get_by_role("combobox", name="Ev sahibi", exact=True)).to_be_enabled()
         expect(page.get_by_role("combobox", name="Deplasman", exact=True)).to_be_enabled()
         expect(page.get_by_role("button", name="Analiz et", exact=True)).to_be_enabled()
@@ -160,8 +161,12 @@ def exercise_loader(browser, width, outcome):
         elif path.endswith("/analysis/r2/teams"):
             route.fulfill(json={"teams": [HOME, AWAY], "fixtures": []})
         elif path.endswith("/daily-match"):
-            requests.append(route.request)
-            paused.append(route)
+            flags = parse_qs(urlsplit(route.request.url).query)
+            if flags.get("include_technical") == ["true"] or flags.get("include_commentary") == ["true"]:
+                route.fulfill(status=503, json={"detail": "EXTRA_UNAVAILABLE"})
+            else:
+                requests.append(route.request)
+                paused.append(route)
         else:
             route.fulfill(status=503, json={"detail": "OFFLINE_SMOKE"})
 
