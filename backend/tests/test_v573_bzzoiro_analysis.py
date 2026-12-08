@@ -125,3 +125,45 @@ def test_transfer_package_and_super_lig_license_guard():
     assert pkg["totals"]["rows"] == 5680
     assert pkg["totals"]["eligible_rows"] == 5558
     assert pkg["totals"]["r2_collisions"] == 0
+
+
+def test_v3_daily_match_receives_bzzoiro_technical_windows(monkeypatch):
+    from datetime import date
+    import json
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+    from app.api import daily_prediction as v3_api
+    from app.api import r2_match_analysis as r2_api
+    from app.archive.bzzoiro_reader import bzzoiro_manifest_r2_key, bzzoiro_r2_key
+    from app.main import app
+    from test_bundesliga_r2_archive import setup_archive
+
+    store, _ = setup_archive(monkeypatch)
+    store.client = SimpleNamespace(close=lambda: None)
+    if LOCAL_BZZOIRO_ARCHIVE.exists():
+        bzz_path = LOCAL_BZZOIRO_ARCHIVE / "season=2024-2025" / "league=de.bl1" / "data.parquet"
+        payload = bzz_path.read_bytes()
+        import hashlib
+        res = read_local_bzzoiro_archive(LOCAL_BZZOIRO_ARCHIVE, "de.bl1", "2024-2025")
+        store.put_object(bzzoiro_r2_key("de.bl1", "2024-2025"), payload, content_type="application/octet-stream")
+        manifest = {
+            "provider": "bzzoiro", "league": "de.bl1", "season": "2024-2025",
+            "policy": BZZOIRO_POLICY_VERSION, "key": bzzoiro_r2_key("de.bl1", "2024-2025"),
+            "sha256": hashlib.sha256(payload).hexdigest(), "row_count": res.row_count,
+        }
+        store.put_object(bzzoiro_manifest_r2_key("de.bl1", "2024-2025"), json.dumps(manifest).encode(), content_type="application/json")
+
+    monkeypatch.setattr(r2_api, "R2ObjectStore", lambda **_: store)
+    monkeypatch.setattr(v3_api, "ready_analysis", lambda *a, **k: None)
+
+    rows = r2_api.load("de.bl1", "2024-2025")
+    sample = next(r for r in rows if r["date"] > "2024-11-01" and r["regulation"] is not None)
+    client = TestClient(app)
+    resp = client.get("/api/v1/analysis/v3/daily-match", params={
+        "league": "de.bl1", "season": "2024-2025", "day": sample["date"],
+        "home_team": sample["home_team"], "away_team": sample["away_team"],
+    })
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "technical_windows" in body["teams"][0]
+    assert "technical_venue" in body["teams"][0]

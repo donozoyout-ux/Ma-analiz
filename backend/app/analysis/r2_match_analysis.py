@@ -4,7 +4,7 @@ from datetime import date, datetime, time
 import unicodedata
 from zoneinfo import ZoneInfo
 
-from app.analysis.archive_readback import read_analysis_archive
+from app.analysis.archive_readback import read_analysis_archive, read_combined_archive
 from app.jobs.european_league_r2 import LEAGUES, SEASONS, source_block
 
 ISTANBUL = ZoneInfo("Europe/Istanbul")
@@ -22,7 +22,8 @@ def team_key(name):
 
 
 def read_snapshot(store, league, season):
-    return deduplicate(read_analysis_archive(store, league, season))
+    rows, _ = read_combined_archive(store, league, season)
+    return deduplicate(rows)
 
 
 def deduplicate(rows):

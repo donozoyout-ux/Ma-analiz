@@ -5,7 +5,8 @@ from datetime import date
 from time import monotonic
 
 from app.analysis import advanced_match_analysis as descriptive, daily_prediction as model
-from app.analysis.archive_readback import read_analysis_archive, read_legacy_history
+from app.analysis.archive_readback import merge_with_bzzoiro, read_analysis_archive, read_legacy_history
+from app.archive.bzzoiro_reader import read_r2_bzzoiro_archive
 from app.analysis.r2_match_analysis import cutoff_at, deduplicate
 from app.analysis.verified_read_cache import VerifiedReadCache
 from app.jobs.daily_analysis_snapshot import canonical
@@ -37,6 +38,14 @@ def history_for_fixture_day(store, league, season, day, *, deadline=None, reads=
             raise
     if not rows:
         rows = read_analysis_archive(reads, league, season, before=day)
+    bzz_rows = []
+    for scope in seasons:
+        try:
+            bzz_rows.extend(read_r2_bzzoiro_archive(reads, league, scope).rows)
+        except Exception:
+            pass
+    if bzz_rows:
+        rows, _ = merge_with_bzzoiro(rows, bzz_rows)
     return deduplicate([row for row in rows if row["date"] < day.isoformat()]), reads.calls.total()
 
 
