@@ -136,8 +136,8 @@ function Assessment({ report }: { report: Report }) {
   </article>;
 }
 
-async function read<T>(path: string, query: URLSearchParams, signal: AbortSignal): Promise<T> {
-  const timeout = AbortSignal.timeout(15000);
+async function read<T>(path: string, query: URLSearchParams, signal: AbortSignal, timeoutMs = 15000): Promise<T> {
+  const timeout = AbortSignal.timeout(timeoutMs);
   try {
     return await readAnalysis<T>(path, query, AbortSignal.any([signal, timeout]));
   } catch (error) {
@@ -171,6 +171,8 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
   const [dailyEnabled, setDailyEnabled] = useState(Boolean(daily));
   const [retry, setRetry] = useState(0);
   const [dailyResult, setDailyResult] = useState<{ report?: Report; error?: string }>();
+  const [catalogRequested, setCatalogRequested] = useState(!daily);
+  const [extras, setExtras] = useState<{ technical: string; commentary: string }>({ technical: "", commentary: "" });
   const scope = `${league}/${season}`;
   const blocked = league === "tr.1" && season >= "2026-2027" ? "BLOCKED_SOURCE_LICENSE"
     : season === "2027-2028" ? "WAITING_FOR_SOURCE" : "";
@@ -190,21 +192,49 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
     if (!daily || !dailyEnabled || blocked) return;
     const controller = new AbortController();
     const query = dailyQuery(daily);
-    query.set("include_technical", "true");
-    query.set("include_commentary", "true");
-    read<Report>("v3/daily-match", query, controller.signal)
+    setExtras({ technical: "", commentary: "" });
+    query.set("include_technical", "false");
+    query.set("include_commentary", "false");
+    read<Report>("v3/daily-match", query, controller.signal, 30000)
       .then(report => {
         if (controller.signal.aborted) return;
         setHome(report.teams[0].team);
         setAway(report.teams[1].team);
         setDailyResult({ report });
+        if (cup) return;
+        setExtras({ technical: "loading", commentary: "loading" });
+        const loadExtra = async (kind: "technical" | "commentary") => {
+          const extraQuery = new URLSearchParams(query);
+          extraQuery.set(kind === "technical" ? "include_technical" : "include_commentary", "true");
+          try {
+            const extra = await read<Report>("v3/daily-match", extraQuery, controller.signal, 30000);
+            if (controller.signal.aborted) return;
+            if (extra.cutoff !== report.cutoff || extra.teams.length !== 2 ||
+                extra.teams.some((team, index) => team.team !== report.teams[index].team)) {
+              throw new Error("ANALYSIS_SCOPE_CHANGED");
+            }
+            setDailyResult(previous => {
+              if (!previous?.report) return previous;
+              const base = previous.report;
+              return { report: kind === "technical" ? { ...base, teams: [
+                { ...base.teams[0], technical: extra.teams[0].technical ?? base.teams[0].technical },
+                { ...base.teams[1], technical: extra.teams[1].technical ?? base.teams[1].technical },
+              ] } : { ...base, ai_commentary: extra.ai_commentary } };
+            });
+            setExtras(previous => ({ ...previous, [kind]: "done" }));
+          } catch {
+            if (!controller.signal.aborted) setExtras(previous => ({ ...previous, [kind]: "error" }));
+          }
+        };
+        void loadExtra("technical");
+        void loadExtra("commentary");
       })
       .catch(error => { if (!controller.signal.aborted) setDailyResult({ error: error.message }); });
     return () => controller.abort();
-  }, [blocked, daily, dailyEnabled, retry]);
+  }, [blocked, cup, daily, dailyEnabled, retry]);
 
   useEffect(() => {
-    if (blocked || cup) return;
+    if (blocked || cup || (dailyEnabled && !catalogRequested)) return;
     const controller = new AbortController();
     read<{ teams: string[] }>("r2/teams", new URLSearchParams({ league, season }), controller.signal)
       .then(data => { if (!controller.signal.aborted) {
@@ -213,7 +243,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       } })
       .catch(error => { if (!controller.signal.aborted) setCatalogError({ scope, message: error.message }); });
     return () => controller.abort();
-  }, [blocked, cup, league, scope, season, retry]);
+  }, [blocked, cup, dailyEnabled, catalogRequested, league, scope, season, retry]);
 
   useEffect(() => {
     if (!active) return;
@@ -243,7 +273,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
     <MatchBanner teams={matchup} context={context} kickoff={dailyEnabled && daily
       ? report?.match?.kickoff_time ? formatMatchTime(report.match.kickoff_time) + " TSİ" : "Kesin başlama saati arşivde yok."
       : undefined} />
-    {cup ? <p role="status">Bu analiz yalnız mevcut sezonun OpenLigaDB kupa skorlarına dayanır. Normal süre, korner, kart ve AI arşivi henüz doğrulanmadı. Geçmiş maçlar için maç öncesi gözlem kanıtı yoksa örneklem boş kalır.</p> : <details className={advanced.disclosure} open={!dailyEnabled}>
+    {cup ? <p role="status">Bu analiz yalnız mevcut sezonun OpenLigaDB kupa skorlarına dayanır. Normal süre, korner, kart ve AI arşivi henüz doğrulanmadı. Geçmiş maçlar için maç öncesi gözlem kanıtı yoksa örneklem boş kalır.</p> : <details className={advanced.disclosure} open={!dailyEnabled} onToggle={event => { if (event.currentTarget.open) setCatalogRequested(true); }}>
     <summary>Maç ve analiz seçimi</summary>
     <form onSubmit={submit} onChange={() => setDailyEnabled(false)}>
       <div className={styles.controls}>
@@ -291,6 +321,8 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
     </p> : <>
       {report.status !== "AVAILABLE" && (tab !== 0 || report.status !== "INSUFFICIENT_DATA") && messages[report.status] &&
         <p className={advanced.status} role="status">{messages[report.status]}</p>}
+      {dailyEnabled && !cup && (extras.technical === "loading" || extras.commentary === "loading") && <p role="status">Korner, kart ve arşivlenmiş AI verileri ayrı olarak okunuyor.</p>}
+      {dailyEnabled && !cup && (extras.technical === "error" || extras.commentary === "error") && <p role="status">Bazı ek veriler okunamadı. Temel analiz korunuyor.</p>}
       {tab === 0 && <MatchDashboard key={matchup?.join("\u0000")} teams={report.teams} scores={report.assessment?.scores}
         advantage={advantage} commentary={report.ai_commentary} />}
       {tab === 1 && <div className={styles.comparison}>{report.teams.map(team =>
