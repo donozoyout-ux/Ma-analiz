@@ -174,18 +174,21 @@ function TechnicalCards({ teams, size }: { teams: Pair<TeamProfile>; size: Windo
   </section>;
 }
 
-export function MatchDashboard({ teams, scores, advantage, commentary }: {
+export function MatchDashboard({ teams, scores, advantage, commentary, selectedSize, onSizeChange }: {
   teams: Pair<TeamProfile>; scores?: Pair<number>; advantage?: string;
   commentary?: Commentary | null;
+  selectedSize?: Window;
+  onSizeChange?: (size: Window) => void;
 }) {
-  const [size, setSize] = useState<Window>(5);
+  const [localSize, setSize] = useState<Window>(5);
+  const size = selectedSize ?? localSize;
   return <div className={css.dashboard}>
     <article className={`${css.dashboardCard} ${css.fullWidth}`}>
       <header className={css.cardHeader}>
         <h2><Activity size={21} aria-hidden="true" /> Takım formu</h2>
         <div className={css.windowPicker} role="group" aria-label="Form penceresi">
           {formWindows.map(window => <button key={window} type="button" aria-pressed={window === size}
-            onClick={() => setSize(window)}>Son {window} maç</button>)}
+            onClick={() => { setSize(window); onSizeChange?.(window); }}>Son {window} maç</button>)}
         </div>
       </header>
       <div className={css.formTeams} aria-live="polite">
