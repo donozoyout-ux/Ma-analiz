@@ -104,7 +104,9 @@ def match_scope(selection: ValidatedMatch):
 def fixture_history(fixture, league, season, day):
     store = open_read_store()
     try:
-        rows = cached_history_for_day(store, league, season, day)
+        rows = cached_history_for_day(
+            store, league, season, day, target_teams=(fixture["home_team"], fixture["away_team"])
+        )
     except Exception as exc:
         LOGGER.warning("daily_fixture_history_failed league=%s season=%s error_type=%s", league, season, type(exc).__name__)
         raise HTTPException(503, detail="VERIFIED_ARCHIVE_UNAVAILABLE") from exc

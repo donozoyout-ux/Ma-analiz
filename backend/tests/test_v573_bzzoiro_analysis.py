@@ -81,10 +81,12 @@ def test_real_zero_vs_missing_none_and_quarantine():
     assert tech["red_cards"] == {"status": "AVAILABLE", "sample_size": 1, "missing": 1, "total": 0, "average": 0.0}
     assert tech["first_half_corners_for"] == {"status": "NOT_AVAILABLE", "sample_size": 0, "missing": 2, "total": None, "average": None}
 
-    # Cross-source score conflict is quarantined
-    base = [{"id": "of1", "date": "2026-10-01", "home_team": "Barcelona", "away_team": "Getafe",
+    # Cross-source score conflict is quarantined (matched via verified provider_team_id or exact identity)
+    base = [{"id": "of1", "date": "2026-10-01", "home_team": "FC Barcelona", "away_team": "Getafe CF",
+             "home_provider_team_id": 44, "away_provider_team_id": 58,
              "regulation": (2, 0), "observed_at": datetime(2026, 10, 2, tzinfo=ISTANBUL)}]
     bzz = [{"id": "bzz1", "date": "2026-10-01", "home_team": "FC Barcelona", "away_team": "Getafe CF",
+            "home_provider_team_id": 44, "away_provider_team_id": 58,
             "regulation": (1, 0), "observed_at": datetime(2026, 10, 2, tzinfo=ISTANBUL)}]
     merged, quarantined = merge_with_bzzoiro(base, bzz)
     assert merged == []
@@ -94,12 +96,14 @@ def test_real_zero_vs_missing_none_and_quarantine():
 def test_european_scopes_do_not_mislabel_domestic_matches():
     rows = [
         {"id": "d1", "date": "2026-09-01", "league": "de.bl1", "home_team": "FC Bayern München", "away_team": "HSV",
+         "home_provider_team_id": 79, "away_provider_team_id": 96,
          "regulation": (3, 1), "observed_at": datetime(2026, 9, 2, tzinfo=ISTANBUL), "competition_scope": "domestic"},
         {"id": "u1", "date": "2026-09-15", "league": "uefa.cl", "home_team": "FC Bayern München", "away_team": "Arsenal",
+         "home_provider_team_id": 79, "away_provider_team_id": 15,
          "regulation": (2, 1), "observed_at": datetime(2026, 9, 16, tzinfo=ISTANBUL), "competition_scope": "european"},
     ]
     cutoff = datetime(2026, 10, 1, tzinfo=ISTANBUL)
-    eu_only = analyze_european_team(rows, "Bayern München", scope="european", cutoff=cutoff)
+    eu_only = analyze_european_team(rows, "Bayern München", scope="european", cutoff=cutoff, team_id=79)
     assert eu_only["european_matches"] == 1
     assert eu_only["domestic_matches"] == 1
     assert eu_only["leagues_used"] == ["uefa.cl"]
@@ -358,4 +362,59 @@ def test_v576_european_team_analysis_indexed_cache_and_daily_preview_multiseason
     )
     assert len(hist) == 24
     assert seen_seasons == ["2026-2027", "2025-2026"]
+
+
+def test_v577_unscored_observed_at_ambiguous_identity_and_partial_cache_guard(monkeypatch):
+    from datetime import date
+    from app.analysis import daily_preview
+    from app.analysis.european_team_analysis import resolve_team_rows
+
+    # 1. Unscored fixture + Bzzoiro score must use score's observed_at, never old fixture observed_at
+    old_fixture_obs = datetime(2024, 8, 1, tzinfo=ISTANBUL)
+    new_score_obs = datetime(2024, 9, 2, 12, 0, tzinfo=ISTANBUL)
+    base = [{"id": "fix-1", "date": "2024-09-01", "home_team": "FC Bayern München", "away_team": "HSV",
+             "home_provider_team_id": 79, "away_provider_team_id": 96,
+             "regulation": None, "observed_at": old_fixture_obs}]
+    bzz = [{"id": "bzz-1", "date": "2024-09-01", "home_team": "FC Bayern München", "away_team": "HSV",
+            "home_provider_team_id": 79, "away_provider_team_id": 96,
+            "regulation": (3, 0), "observed_at": new_score_obs}]
+    merged, _ = merge_with_bzzoiro(base, bzz)
+    assert len(merged) == 1
+    assert merged[0]["regulation"] == (3, 0)
+    assert merged[0]["observed_at"] == new_score_obs
+
+    # 2. Ambiguous / fuzzy-only team identity must not merge across different provider IDs
+    ambiguous_rows = [
+        {"id": "a1", "date": "2024-09-01", "league": "es.1", "home_team": "FC Barcelona", "away_team": "X",
+         "home_provider_team_id": 44, "away_provider_team_id": 10, "regulation": (2, 0), "observed_at": old_fixture_obs},
+        {"id": "a2", "date": "2024-09-02", "league": "ec.1", "home_team": "Barcelona SC", "away_team": "Y",
+         "home_provider_team_id": 9999, "away_provider_team_id": 11, "regulation": (1, 1), "observed_at": old_fixture_obs},
+    ]
+    scoped, meta = resolve_team_rows(ambiguous_rows, "Barcelona")
+    assert scoped == []
+    assert meta["ambiguous_identity"] is True
+
+    # 3. Non-404 Bzzoiro error in daily_preview marks partial=True and is NOT cached in _HISTORY
+    daily_preview._HISTORY.clear()
+    calls = []
+    monkeypatch.setattr(daily_preview, "read_legacy_history", lambda *a, **k: (calls.append(1) or [
+        {"id": "l1", "date": "2026-11-01", "league": "de.bl1", "season": "2026-2027",
+         "home_team": "A", "away_team": "B", "regulation": (1, 0), "observed_at": old_fixture_obs}
+    ]))
+    monkeypatch.setattr(daily_preview, "read_r2_bzzoiro_archive", lambda *a, **k: (_ for _ in ()).throw(ValueError("BZZOIRO_SHA256_MISMATCH")))
+    rows, _, cov = daily_preview.history_for_fixture_day(
+        InMemoryObjectStore(), "de.bl1", "2026-2027", date(2026, 12, 1), return_coverage=True
+    )
+    assert len(rows) == 1
+    assert cov["partial"] is True
+    assert cov["issues"][0]["error"] == "ValueError"
+
+    first_cached = daily_preview.cached_history_for_day(
+        InMemoryObjectStore(), "de.bl1", "2026-2027", date(2026, 12, 1), target_teams=("A", "B")
+    )
+    second_cached = daily_preview.cached_history_for_day(
+        InMemoryObjectStore(), "de.bl1", "2026-2027", date(2026, 12, 1), target_teams=("A", "B")
+    )
+    assert len(first_cached) == 1 and len(second_cached) == 1
+    assert len(calls) >= 4  # Partial history was never cached across calls
 

@@ -90,24 +90,20 @@ def merge_with_bzzoiro(base_rows: list[dict], bzzoiro_rows: list[dict]) -> tuple
     quarantined: list[dict] = []
     quarantined_keys: set[tuple] = set()
     by_slot: dict[tuple, dict] = {}
-    by_exact: dict[tuple[str, str, str], tuple] = {}
+    by_exact: dict[tuple[str, str, str], list[tuple]] = {}
     by_pid: dict[tuple[str, int, int], tuple] = {}
-    by_alias: dict[tuple[str, str, str], list[tuple]] = {}
 
     for idx, row in enumerate(base_rows):
         slot = ("base", idx, row.get("id"))
         exact = (row["date"], team_key(row["home_team"]), team_key(row["away_team"]))
-        alias = (row["date"], canonical_team_alias(row["home_team"]), canonical_team_alias(row["away_team"]))
         by_slot[slot] = dict(row)
-        by_exact.setdefault(exact, slot)
+        by_exact.setdefault(exact, []).append(slot)
         hp, ap = row.get("home_provider_team_id"), row.get("away_provider_team_id")
         if isinstance(hp, int) and isinstance(ap, int):
             by_pid.setdefault((row["date"], hp, ap), slot)
-        by_alias.setdefault(alias, []).append(slot)
 
     for idx, bzz in enumerate(bzzoiro_rows):
         exact = (bzz["date"], team_key(bzz["home_team"]), team_key(bzz["away_team"]))
-        alias = (bzz["date"], canonical_team_alias(bzz["home_team"]), canonical_team_alias(bzz["away_team"]))
         hp, ap = bzz.get("home_provider_team_id"), bzz.get("away_provider_team_id")
         pid_key = (bzz["date"], hp, ap) if isinstance(hp, int) and isinstance(ap, int) else None
 
@@ -115,15 +111,12 @@ def merge_with_bzzoiro(base_rows: list[dict], bzzoiro_rows: list[dict]) -> tuple
             quarantined.append({"reason": "PERMANENTLY_QUARANTINED", "date": bzz["date"], "id": bzz.get("id")})
             continue
 
+        # Match only via verified provider_team_id pair or unambiguous exact normalized name (never fuzzy alias alone).
         target_slot = by_pid.get(pid_key) if pid_key else None
         if target_slot is None:
-            cand = by_exact.get(exact)
-            if cand is not None and not _provider_ids_conflict(by_slot[cand], bzz):
-                target_slot = cand
-        if target_slot is None:
-            alias_cands = [s for s in by_alias.get(alias, []) if s in by_slot and not _provider_ids_conflict(by_slot[s], bzz)]
-            if len(alias_cands) == 1:
-                target_slot = alias_cands[0]
+            exact_cands = [s for s in by_exact.get(exact, []) if s in by_slot and not _provider_ids_conflict(by_slot[s], bzz)]
+            if len(exact_cands) == 1:
+                target_slot = exact_cands[0]
 
         if target_slot is None:
             slot = ("bzz", idx, bzz.get("id"))
@@ -133,8 +126,7 @@ def merge_with_bzzoiro(base_rows: list[dict], bzzoiro_rows: list[dict]) -> tuple
             }
             if pid_key:
                 by_pid.setdefault(pid_key, slot)
-            by_exact.setdefault(exact, slot)
-            by_alias.setdefault(alias, []).append(slot)
+            by_exact.setdefault(exact, []).append(slot)
             continue
 
         existing = by_slot[target_slot]
@@ -158,9 +150,8 @@ def merge_with_bzzoiro(base_rows: list[dict], bzzoiro_rows: list[dict]) -> tuple
         merged = dict(existing)
         if merged.get("regulation") is None and bzz_score is not None:
             merged["regulation"] = bzz["regulation"]
-            # Score observed_at stays strictly tied to when the score was observed, never backdated.
-            if merged.get("observed_at") is None:
-                merged["observed_at"] = bzz.get("observed_at")
+            # Score observed_at MUST reflect the new score's actual observation time, never the unscored fixture's timestamp.
+            merged["observed_at"] = bzz.get("observed_at")
 
         tech_obs = bzz.get("technical_observed_at") or bzz.get("observed_at")
         has_tech = any(

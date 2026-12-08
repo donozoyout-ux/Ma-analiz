@@ -25,16 +25,31 @@ def row_competition_scope(row: dict[str, Any]) -> str:
 def _collect_provider_ids(all_rows: list[dict[str, Any]], team: str) -> set[int]:
     exact = team_key(team)
     alias = canonical_team_alias(team)
-    ids: set[int] = set()
+    exact_ids: set[int] = set()
+    alias_ids: set[int] = set()
     for row in all_rows:
         for name_f, id_f in (("home_team", "home_provider_team_id"), ("away_team", "away_provider_team_id")):
             name = row.get(name_f)
             pid = row.get(id_f)
             if not name or not isinstance(pid, int) or isinstance(pid, bool):
                 continue
-            if team_key(name) == exact or canonical_team_alias(name) == alias:
-                ids.add(pid)
-    return ids
+            if team_key(name) == exact:
+                exact_ids.add(pid)
+            elif canonical_team_alias(name) == alias:
+                alias_ids.add(pid)
+    # Prefer exact name match; fall back to alias only if it resolves to a single unambiguous provider ID.
+    if exact_ids:
+        return exact_ids
+    return alias_ids
+
+
+def _side_matches(name: str, pid: Any, exact: str, provider_ids: set[int]) -> bool:
+    has_pid = isinstance(pid, int) and not isinstance(pid, bool)
+    if provider_ids:
+        if has_pid:
+            return pid in provider_ids
+        return team_key(name) == exact
+    return team_key(name) == exact
 
 
 def resolve_team_rows(
@@ -42,14 +57,25 @@ def resolve_team_rows(
     team: str,
     *,
     scope: AnalysisScope = "all",
+    team_id: int | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Filter rows for ``team`` across domestic and/or European competitions."""
     if scope not in {"domestic", "european", "all"}:
         raise ValueError("INVALID_COMPETITION_SCOPE")
 
     exact = team_key(team)
-    alias = canonical_team_alias(team)
-    provider_ids = _collect_provider_ids(all_rows, team)
+    provider_ids = {team_id} if isinstance(team_id, int) and not isinstance(team_id, bool) else _collect_provider_ids(all_rows, team)
+    if len(provider_ids) > 1:
+        return [], {
+            "resolved_team": team,
+            "provider_team_ids": sorted(provider_ids),
+            "ambiguous_identity": True,
+            "scope": scope,
+            "domestic_matches": 0,
+            "european_matches": 0,
+            "european_history_status": "NOT_AVAILABLE",
+            "leagues_used": [],
+        }
 
     matched_all: list[dict[str, Any]] = []
     canonical_name: str | None = None
@@ -58,9 +84,7 @@ def resolve_team_rows(
         for name_f, id_f in (("home_team", "home_provider_team_id"), ("away_team", "away_provider_team_id")):
             name = row.get(name_f) or ""
             pid = row.get(id_f)
-            if (isinstance(pid, int) and not isinstance(pid, bool) and pid in provider_ids) or (
-                team_key(name) == exact or canonical_team_alias(name) == alias
-            ):
+            if _side_matches(name, pid, exact, provider_ids):
                 is_match = True
                 if canonical_name is None or team_key(name) == exact:
                     canonical_name = name
@@ -83,19 +107,16 @@ def resolve_team_rows(
     normalized_scoped: list[dict[str, Any]] = []
     for r in scoped:
         copy = dict(r)
-        if (isinstance(r.get("home_provider_team_id"), int) and r.get("home_provider_team_id") in provider_ids) or (
-            team_key(r["home_team"]) == exact or canonical_team_alias(r["home_team"]) == alias
-        ):
+        if _side_matches(r["home_team"], r.get("home_provider_team_id"), exact, provider_ids):
             copy["home_team"] = resolved_name
-        if (isinstance(r.get("away_provider_team_id"), int) and r.get("away_provider_team_id") in provider_ids) or (
-            team_key(r["away_team"]) == exact or canonical_team_alias(r["away_team"]) == alias
-        ):
+        if _side_matches(r["away_team"], r.get("away_provider_team_id"), exact, provider_ids):
             copy["away_team"] = resolved_name
         normalized_scoped.append(copy)
 
     meta = {
         "resolved_team": resolved_name,
         "provider_team_ids": sorted(provider_ids),
+        "ambiguous_identity": False,
         "scope": scope,
         "domestic_matches": domestic_count,
         "european_matches": european_count,
@@ -113,12 +134,13 @@ def analyze_european_team(
     cutoff: datetime | None = None,
     historical: bool = False,
     last: int = 5,
+    team_id: int | None = None,
 ) -> dict[str, Any]:
     """Run multi-competition analysis for a team across domestic and/or European scopes."""
     if last not in engine.WINDOWS:
         raise ValueError("UNSUPPORTED_FORM_WINDOW")
     cutoff = cutoff or datetime.now(ISTANBUL)
-    scoped_rows, meta = resolve_team_rows(all_rows, team, scope=scope)
+    scoped_rows, meta = resolve_team_rows(all_rows, team, scope=scope, team_id=team_id)
     if not scoped_rows:
         return {
             **meta,

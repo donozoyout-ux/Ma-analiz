@@ -245,4 +245,5 @@ def european_team_analysis(
         cutoff=datetime.now(ISTANBUL),
         historical=False,
         last=last,
+        team_id=team_id,
     )
