@@ -454,3 +454,62 @@ def test_v579_verified_team_identity_dedup_date_mismatch_and_separate_sources():
     assert len(q_dm) == 1 and q_dm[0]["reason"] == "DATE_MISMATCH_REVIEW"
 
 
+def test_v581_partial_recovery_and_current_season_freshness_guard(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.api import advanced_match_analysis as v2_api
+    from app.archive.bzzoiro_recovery import build_recovered_candidates
+    from app.main import app
+    from app.storage.r2 import parquet_bytes
+
+    # 1. Partial recovery excludes only quarantined date-mismatch row and never mutates original Parquet
+    orig_dir = tmp_path / "orig"
+    rec_dir = tmp_path / "rec"
+    p_dir = orig_dir / "season=2026-2027" / "league=de.bl1"
+    p_dir.mkdir(parents=True)
+    raw_rows = [
+        _make_raw_bzz_row(provider_match_id="clean-1", league_id="5", season="1091",
+                          kickoff_utc=datetime(2026, 11, 20, 19, 30, tzinfo=engine.cutoff_at.__globals__["ISTANBUL"]),
+                          home_team="FC Bayern München", away_team="Hamburger SV",
+                          home_provider_team_id=79, away_provider_team_id=96),
+        _make_raw_bzz_row(provider_match_id="bad-date", league_id="5", season="1091",
+                          kickoff_utc=datetime(2026, 12, 4, 19, 30, tzinfo=engine.cutoff_at.__globals__["ISTANBUL"]),
+                          home_team="FC Bayern München", away_team="SC Paderborn 07",
+                          home_provider_team_id=79, away_provider_team_id=1293),
+    ]
+    orig_bytes = parquet_bytes(raw_rows)
+    (p_dir / "data.parquet").write_bytes(orig_bytes)
+
+    import app.archive.bzzoiro_recovery as rec_mod
+    monkeypatch.setattr(rec_mod, "read_analysis_archive", lambda *a, **k: [
+        {"id": "of-1", "league": "de.bl1", "season": "2026-2027", "date": "2026-11-20",
+         "home_team": "FC Bayern München", "away_team": "Hamburger SV", "regulation": (2, 0),
+         "observed_at": datetime(2026, 11, 21, tzinfo=ISTANBUL)},
+        {"id": "of-2", "league": "de.bl1", "season": "2026-2027", "date": "2026-12-05",
+         "home_team": "FC Bayern München", "away_team": "SC Paderborn 07", "regulation": None,
+         "observed_at": datetime(2026, 11, 28, tzinfo=ISTANBUL)},
+    ])
+    pkg = build_recovered_candidates(
+        original_archive_dir=orig_dir, recovered_dir=rec_dir, store=InMemoryObjectStore(),
+        targets=[("de.bl1", "2026-2027"), ("tr.1", "2026-2027")],
+    )
+    assert pkg["totals"]["partitions"] == 1
+    assert pkg["totals"]["recovered_rows"] == 1
+    assert pkg["totals"]["quarantined_rows"] == 1
+    assert (p_dir / "data.parquet").read_bytes() == orig_bytes
+
+    # 2. Current-season freshness guard: 2026-2027 mode=current with 0 2026-2027 matches must NOT report AVAILABLE
+    stale_rows = [
+        {"id": f"s-{i}", "date": f"2025-09-{i+1:02}", "league": "de.bl1", "season": "2025-2026",
+         "home_team": "A", "away_team": "B", "regulation": (2, 0), "observed_at": datetime(2025, 10, 1, tzinfo=ISTANBUL)}
+        for i in range(6)
+    ]
+    monkeypatch.setattr(v2_api, "load", lambda lg, se: stale_rows if se == "2025-2026" else [])
+    client = TestClient(app)
+    res = client.get("/api/v1/analysis/v2/team-form", params={"league": "de.bl1", "season": "2026-2027", "team": "A"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["current_season_status"] == "STALE_NO_CURRENT_SEASON_MATCHES"
+    assert body["status"] == "INSUFFICIENT_DATA"
+
+
+
