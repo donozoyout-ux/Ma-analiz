@@ -34,3 +34,12 @@ Per-process request cap is not a global quota manager.
 Output is content-addressed JSON with SHA-256, no overwrite. Missing values
 remain null/absent. Production publication requires independent license,
 identity, source coverage, chronology and integrity verification.
+
+## Three-league pilot
+From backend: python -m app.jobs.v59_three_league_pilot (zero IO).
+With local BZZOIRO_API_KEY and verified shared quota: python -m app.jobs.v59_three_league_pilot --allow-provider-requests --max-requests 85
+Without approvals this only discovers catalog, identities and seasons (normally 7 requests).
+After independent per-league permission review, supply --approvals path/to/local.json,
+a mapping keyed by verified string league ID to the approval objects described above.
+Pilot collects up to 20 matches each and reports 5/10/20 coverage; it never promotes.
+Actual IDs, response schema and account access remain unverified until this local run.

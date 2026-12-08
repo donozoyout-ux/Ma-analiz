@@ -4,6 +4,8 @@ on:
     paths:
       - 'backend/app/jobs/dynamic_team_history.py'
       - 'backend/tests/test_dynamic_team_history.py'
+      - 'backend/app/jobs/v59_three_league_pilot.py'
+      - 'backend/tests/test_v59_three_league_pilot.py'
       - '.github/workflows/v59-dynamic-team-history.yml'
 permissions:
   contents: read
@@ -24,4 +26,4 @@ jobs:
         env:
           AUTO_RETENTION_DELETE_ENABLED: 'false'
           OPERATIONAL_DELETE_ENABLED: 'false'
-        run: python -m pytest tests/test_dynamic_team_history.py tests/test_bzzoiro.py -q
+        run: python -m pytest tests/test_dynamic_team_history.py tests/test_v59_three_league_pilot.py tests/test_bzzoiro.py -q
