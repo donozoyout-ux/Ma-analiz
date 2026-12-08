@@ -127,3 +127,26 @@ def test_bundesliga_day_endpoint_is_read_only_and_isolated(monkeypatch):
     assert invalid.value.status_code == 422
     api._CACHE.clear()
     api._LAST_SOURCE_CALL.clear()
+
+
+
+@pytest.mark.parametrize("league", ["uefa.cl", "uefa.el", "uefa.ecl"])
+def test_cup_analysis_resolves_exact_native_fixture_and_excludes_future(monkeypatch, league):
+    from datetime import datetime, timedelta, timezone
+    from app.api import cup_analysis as cup
+    now = datetime.now(timezone.utc)
+    kickoff = now + timedelta(days=1)
+    day = kickoff.astimezone(cup.ISTANBUL).date()
+    def fixture(identifier, stamp, status, score):
+        return {"provider_match_id": identifier, "league_id": league, "season": "2026-2027",
+                "match_date": stamp.astimezone(cup.ISTANBUL).date(), "start_time": stamp,
+                "home_team": "Alpha", "away_team": "Beta", "status": status, "score": score}
+    rows = [fixture("1", kickoff, "SCHEDULED", None), fixture("2", now-timedelta(days=2), "FINISHED", [2, 0]),
+            fixture("3", kickoff+timedelta(days=1), "FINISHED", [9, 0])]
+    monkeypatch.setattr(cup, "season_rows", lambda league: (now-timedelta(seconds=1), rows))
+    result = cup.cup_analysis((league, "2026-2027", day, "alpha", "beta", "fixture:openligadb:1"), now)
+    assert result["teams"][0]["coverage"]["eligible"] == 1
+    assert result["assessment"] is None and result["ai_commentary"] is None
+    with pytest.raises(HTTPException) as exc:
+        cup.cup_analysis((league, "2026-2027", day, "wrong", "beta", "fixture:openligadb:1"), now)
+    assert exc.value.status_code == 404

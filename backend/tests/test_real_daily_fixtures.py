@@ -143,3 +143,22 @@ def test_prediction_feed_uses_combined_fixture_and_preserves_no_publish(monkeypa
     finally:
         api._DAILY_FEED.clear()
         daily_preview._HISTORY.clear()
+
+
+
+def test_daily_history_cache_uses_season_and_passes_read_deadline(monkeypatch):
+    calls = []
+    def load(store, league, season, day, *, deadline):
+        assert deadline > daily_preview.monotonic()
+        calls.append((league, season, day))
+        return [{"season": season}], 1
+    monkeypatch.setattr(daily_preview, "history_for_fixture_day", load)
+    day = NOW.date()
+    daily_preview._HISTORY.clear()
+    try:
+        assert daily_preview.cached_history_for_day(object(), "es.1", "2026-2027", day) == [{"season": "2026-2027"}]
+        assert daily_preview.cached_history_for_day(object(), "es.1", "2026-2027", day) == [{"season": "2026-2027"}]
+        assert daily_preview.cached_history_for_day(object(), "es.1", "2025-2026", day) == [{"season": "2025-2026"}]
+        assert len(calls) == 2
+    finally:
+        daily_preview._HISTORY.clear()

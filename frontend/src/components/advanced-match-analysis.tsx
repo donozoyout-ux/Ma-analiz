@@ -3,7 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { archiveLeagues, archiveSeasons } from "@/lib/archive-scope";
 import { formatMatchTime } from "@/lib/matches";
-import { dailyQuery, type DailyMatch } from "@/lib/daily-analysis-link";
+import { dailyQuery, isCupLeague, type DailyMatch } from "@/lib/daily-analysis-link";
 import styles from "./r2-learning.module.css";
 import advanced from "./advanced-match-analysis.module.css";
 import { AnalysisNotice, WindowCard, formWindows, type Technical } from "./team-analysis-card";
@@ -174,6 +174,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
   const scope = `${league}/${season}`;
   const blocked = league === "tr.1" && season >= "2026-2027" ? "BLOCKED_SOURCE_LICENSE"
     : season === "2027-2028" ? "WAITING_FOR_SOURCE" : "";
+  const cup = isCupLeague(league);
   const catalogReady = names?.scope === scope;
   const teams = catalogReady ? names.teams : dailyEnabled && daily ? [home, away] : [];
   const ready = !blocked && catalogReady && teams.includes(home) && teams.includes(away) && home !== away &&
@@ -203,7 +204,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
   }, [blocked, daily, dailyEnabled, retry]);
 
   useEffect(() => {
-    if (blocked) return;
+    if (blocked || cup) return;
     const controller = new AbortController();
     read<{ teams: string[] }>("r2/teams", new URLSearchParams({ league, season }), controller.signal)
       .then(data => { if (!controller.signal.aborted) {
@@ -212,7 +213,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       } })
       .catch(error => { if (!controller.signal.aborted) setCatalogError({ scope, message: error.message }); });
     return () => controller.abort();
-  }, [blocked, league, scope, season, retry]);
+  }, [blocked, cup, league, scope, season, retry]);
 
   useEffect(() => {
     if (!active) return;
@@ -233,7 +234,8 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
 
   const matchup: [string, string] | undefined = report
     ? [report.teams[0].team, report.teams[1].team] : home && away ? [home, away] : undefined;
-  const context = [leagues[archiveLeagues.findIndex(key => key === league)], season,
+  const cupNames: Record<string,string> = {"uefa.cl":"Şampiyonlar Ligi","uefa.el":"Avrupa Ligi","uefa.ecl":"Konferans Ligi"};
+  const context = [cupNames[league] ?? leagues[archiveLeagues.findIndex(key => key === league)], season,
     dailyEnabled ? daily?.day : before].filter(Boolean).join(" · ");
   const advantage = report?.assessment ? edgeLabels[report.assessment.advantage] : undefined;
 
@@ -241,7 +243,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
     <MatchBanner teams={matchup} context={context} kickoff={dailyEnabled && daily
       ? report?.match?.kickoff_time ? formatMatchTime(report.match.kickoff_time) + " TSİ" : "Kesin başlama saati arşivde yok."
       : undefined} />
-    <details className={advanced.disclosure} open={!dailyEnabled}>
+    {cup ? <p role="status">Bu analiz yalnız mevcut sezonun OpenLigaDB kupa skorlarına dayanır. Normal süre, korner, kart ve AI arşivi henüz doğrulanmadı. Geçmiş maçlar için maç öncesi gözlem kanıtı yoksa örneklem boş kalır.</p> : <details className={advanced.disclosure} open={!dailyEnabled}>
     <summary>Maç ve analiz seçimi</summary>
     <form onSubmit={submit} onChange={() => setDailyEnabled(false)}>
       <div className={styles.controls}>
@@ -272,13 +274,13 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
       ? <p role="alert">{catalogError.message} <button type="button" onClick={() => { setCatalogError(undefined); setRetry(value => value + 1); }}>Yeniden dene</button></p> : names?.scope !== scope
         ? <p role="status">Takım listesi okunuyor…</p> : !teams.length
           ? <p role="status">Bu sezonda arşivlenmiş takım bulunamadı.</p> : null}
-    </details>
+    </details>}
     <nav aria-label="Gelişmiş analiz bölümleri" className={advanced.tabs}>
       {tabs.map((title, index) => <button key={title} type="button" aria-pressed={tab === index} onClick={() => setTab(index)}>{title}</button>)}
     </nav>
     <AnalysisProgress key={dailyEnabled ? `daily:${daily?.matchId}:${retry}` : `manual:${submitted.attempt}`}
       pending={!report && !error && (active || (dailyEnabled && !blocked))} complete={Boolean(report)} error={error}
-      onCancel={() => { setDailyEnabled(false); setSubmitted(previous => ({ ...previous, query: "" })); }}
+      onCancel={() => { if (cup) { setDailyResult({error: "Analiz iptal edildi."}); return; } setDailyEnabled(false); setSubmitted(previous => ({ ...previous, query: "" })); }}
       onRetry={() => {
         if (dailyEnabled) { setDailyResult(undefined); setRetry(value => value + 1); }
         else setSubmitted(previous => ({ ...previous, attempt: previous.attempt + 1 }));
@@ -295,7 +297,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
         <section className={styles.stack} key={team.team}><h2>{team.team}</h2>
           {formWindows.map(size => <WindowCard key={size} size={size} sample={team.windows[size]} />)}</section>)}</div>}
       {tab === 2 && <>
-        <p>Geçmiş gerçekleşme oranları · normal süre skorları</p>
+        <p>Geçmiş gerçekleşme oranları · {cup ? "kaynakta bildirilen skorlar" : "normal süre skorları"}</p>
         <div className={styles.comparison}>{report.teams.map(team => <Goals key={team.team} team={team} />)}</div>
       </>}
       {tab === 3 && <div className={styles.comparison}>{report.teams.map((team, index) => {
@@ -321,7 +323,7 @@ export function AdvancedMatchAnalysis({ initial, daily }: { initial: Initial; da
                 {new Date(report.generated_at).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}
               </time></>}
             </p>
-            <p>Doğrulanmış R2 kaynakları
+            <p>{cup ? "OpenLigaDB · ODbL 1.0 · kaynakta bildirilen skorlar" : "Doğrulanmış R2 kaynakları"}
               {report.source_evidence?.fixture_revision && ` · Fikstür sürümü ${report.source_evidence.fixture_revision.slice(0, 12)}`}
               {report.source_evidence?.input_revisions?.length
                 ? ` · Girdi sürümü ${report.source_evidence.input_revisions.map(revision => revision.slice(0, 12)).join(", ")}` : ""}

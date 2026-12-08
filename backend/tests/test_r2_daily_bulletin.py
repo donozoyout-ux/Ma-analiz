@@ -124,3 +124,26 @@ def test_upcoming_turkish_license_block_does_not_call_r2(monkeypatch):
     result = bulletin.build_upcoming(today, league="tr.1", days=7, store_factory=FakeStore)
     assert result["matches"] == []
     assert result["blocked_leagues"][0]["league_id"] == "tr.1"
+
+
+
+def test_archive_coverage_distinguishes_empty_missing_failed_and_blocked():
+    rows = [{"league_id": "de.bl1", "date": "2026-12-07"}]
+    result = bulletin.archive_coverage(
+        ["de.bl1", "en.pl", "be.1", "tr.1"], 7, rows,
+        [{"league_id": "be.1", "reason": "R2_ARCHIVE_UNAVAILABLE"}],
+        [{"league_id": "tr.1", "reason": "SOURCE_REUSE_NOT_APPROVED"}])
+    assert [row["status"] for row in result] == [
+        "PARTIAL_ARCHIVE_COVERAGE", "NO_VERIFIED_ARCHIVE_FIXTURES",
+        "SOURCE_UNAVAILABLE", "SOURCE_BLOCKED"]
+    assert [row["archived_matches"] for row in result] == [1, 0, None, None]
+    assert not any(row["calendar_complete"] for row in result)
+
+
+def test_upcoming_empty_partition_reports_unknown_calendar(monkeypatch):
+    today = datetime.now(ZoneInfo("Europe/Istanbul")).date()
+    monkeypatch.setattr(bulletin, "read_day", lambda *args: [])
+    result = bulletin.build_upcoming(today, league="en.pl", days=7, store_factory=FakeStore)
+    assert result["coverage"] == [{"league_id": "en.pl",
+        "status": "NO_VERIFIED_ARCHIVE_FIXTURES", "archived_matches": 0,
+        "days_with_fixtures": 0, "requested_days": 7, "calendar_complete": False}]

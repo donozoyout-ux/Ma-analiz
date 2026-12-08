@@ -226,6 +226,23 @@ class OpenLigaDBProvider:
         return [m for m in matches if start_day <= m["match_date"] <= end_day
                 and m["season_year"] == 2026]
 
+    def get_cup_season(self, league_shortcut: str) -> list[dict[str, Any]]:
+        """One bounded read of the reviewed 2026/27 cup season."""
+        from app.providers.european_cups import EUROPEAN_CUPS
+        entry = next((item for item in EUROPEAN_CUPS.values() if item["shortcut"] == league_shortcut), None)
+        if entry is None:
+            raise ValueError("Unsupported European competition")
+        payload = self._get(f"getmatchdata/{league_shortcut}/2026")
+        if not isinstance(payload, list) or len(payload) > 600 or any(
+            not isinstance(row, dict) or (row.get("leagueId") is not None and
+                str(row["leagueId"]) != str(entry["source_league_id"])) for row in payload
+        ):
+            raise ProviderInvalidResponse("CUP_SEASON_SCOPE_INVALID")
+        rows = self._parse_matches(payload, league_id=entry["league_id"], league_name=entry["name"], country="Europe")
+        if len(rows) != len(payload) or any(row["season"] != "2026-2027" for row in rows):
+            raise ProviderInvalidResponse("CUP_SEASON_ROWS_INVALID")
+        return rows
+
     def get_competition_matches(self, league_shortcut: str, day: date) -> list[dict[str, Any]]:
         """Read-only daily UEFA fixtures, restricted to the reviewed 2026/27 catalog.
 
