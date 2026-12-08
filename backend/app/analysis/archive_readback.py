@@ -6,6 +6,7 @@ from botocore.exceptions import ClientError
 
 from app.api.european_league_r2 import observed_at, read_season
 from app.archive.bzzoiro_reader import read_local_bzzoiro_archive, read_r2_bzzoiro_archive, team_key
+from app.archive.team_identity import resolve_verified_team_id
 from app.jobs.archive_inventory import match_key, merge_archives, read_legacy
 from app.jobs.european_league_r2 import source_for
 
@@ -92,40 +93,80 @@ def merge_with_bzzoiro(base_rows: list[dict], bzzoiro_rows: list[dict]) -> tuple
     by_slot: dict[tuple, dict] = {}
     by_exact: dict[tuple[str, str, str], list[tuple]] = {}
     by_pid: dict[tuple[str, int, int], tuple] = {}
+    by_fixture_pair: dict[tuple[str | None, str | None, int, int], list[tuple]] = {}
 
     for idx, row in enumerate(base_rows):
         slot = ("base", idx, row.get("id"))
-        exact = (row["date"], team_key(row["home_team"]), team_key(row["away_team"]))
-        by_slot[slot] = dict(row)
+        copy = dict(row)
+        lg, se = copy.get("league"), copy.get("season")
+        hp = resolve_verified_team_id(lg, copy["home_team"], copy.get("home_provider_team_id"))
+        ap = resolve_verified_team_id(lg, copy["away_team"], copy.get("away_provider_team_id"))
+        if hp is not None:
+            copy["home_provider_team_id"] = hp
+        if ap is not None:
+            copy["away_provider_team_id"] = ap
+        if copy.get("regulation") is not None and "score_source" not in copy:
+            copy["score_source"] = copy.get("source_url") or "openfootball"
+
+        exact = (copy["date"], team_key(copy["home_team"]), team_key(copy["away_team"]))
+        by_slot[slot] = copy
         by_exact.setdefault(exact, []).append(slot)
-        hp, ap = row.get("home_provider_team_id"), row.get("away_provider_team_id")
         if isinstance(hp, int) and isinstance(ap, int):
-            by_pid.setdefault((row["date"], hp, ap), slot)
+            by_pid.setdefault((copy["date"], hp, ap), slot)
+            by_fixture_pair.setdefault((lg, se, hp, ap), []).append(slot)
 
     for idx, bzz in enumerate(bzzoiro_rows):
+        lg, se = bzz.get("league"), bzz.get("season")
         exact = (bzz["date"], team_key(bzz["home_team"]), team_key(bzz["away_team"]))
-        hp, ap = bzz.get("home_provider_team_id"), bzz.get("away_provider_team_id")
+        hp = resolve_verified_team_id(lg, bzz["home_team"], bzz.get("home_provider_team_id"))
+        ap = resolve_verified_team_id(lg, bzz["away_team"], bzz.get("away_provider_team_id"))
         pid_key = (bzz["date"], hp, ap) if isinstance(hp, int) and isinstance(ap, int) else None
+        pair_key = (lg, se, hp, ap) if isinstance(hp, int) and isinstance(ap, int) else None
 
         if exact in quarantined_keys or (pid_key and pid_key in quarantined_keys):
             quarantined.append({"reason": "PERMANENTLY_QUARANTINED", "date": bzz["date"], "id": bzz.get("id")})
             continue
 
-        # Match only via verified provider_team_id pair or unambiguous exact normalized name (never fuzzy alias alone).
+        # Match only via verified (date, home_pid, away_pid) or unambiguous exact normalized name.
         target_slot = by_pid.get(pid_key) if pid_key else None
         if target_slot is None:
             exact_cands = [s for s in by_exact.get(exact, []) if s in by_slot and not _provider_ids_conflict(by_slot[s], bzz)]
             if len(exact_cands) == 1:
                 target_slot = exact_cands[0]
 
+        # If same (league, season, home_pid, away_pid) exists on a different date, hold for review instead of auto-merging or duplicating.
+        if target_slot is None and pair_key and pair_key in by_fixture_pair:
+            other_slots = [s for s in by_fixture_pair[pair_key] if s in by_slot]
+            if len(other_slots) == 1:
+                other = by_slot[other_slots[0]]
+                quarantined.append({
+                    "reason": "DATE_MISMATCH_REVIEW",
+                    "league": lg,
+                    "season": se,
+                    "home_provider_team_id": hp,
+                    "away_provider_team_id": ap,
+                    "base_date": other["date"],
+                    "bzzoiro_date": bzz["date"],
+                })
+                quarantined_keys.add(exact)
+                if pid_key:
+                    quarantined_keys.add(pid_key)
+                by_slot.pop(other_slots[0], None)
+                continue
+
         if target_slot is None:
             slot = ("bzz", idx, bzz.get("id"))
             by_slot[slot] = {
                 **bzz,
+                "score_source": bzz.get("source_url") if bzz.get("regulation") is not None else None,
+                "technical_source": bzz.get("source_url"),
+                "technical_licence": bzz.get("source_licence"),
                 "technical_observed_at": bzz.get("technical_observed_at") or bzz.get("observed_at"),
             }
             if pid_key:
                 by_pid.setdefault(pid_key, slot)
+            if pair_key:
+                by_fixture_pair.setdefault(pair_key, []).append(slot)
             by_exact.setdefault(exact, []).append(slot)
             continue
 
@@ -152,6 +193,7 @@ def merge_with_bzzoiro(base_rows: list[dict], bzzoiro_rows: list[dict]) -> tuple
             merged["regulation"] = bzz["regulation"]
             # Score observed_at MUST reflect the new score's actual observation time, never the unscored fixture's timestamp.
             merged["observed_at"] = bzz.get("observed_at")
+            merged["score_source"] = bzz.get("source_url")
 
         tech_obs = bzz.get("technical_observed_at") or bzz.get("observed_at")
         has_tech = any(
@@ -160,6 +202,8 @@ def merge_with_bzzoiro(base_rows: list[dict], bzzoiro_rows: list[dict]) -> tuple
         )
         if has_tech and tech_obs is not None:
             merged["technical_observed_at"] = tech_obs
+            merged["technical_source"] = bzz.get("source_url")
+            merged["technical_licence"] = bzz.get("source_licence")
 
         for field in (
             "corners", "first_half_corners", "yellow_cards", "red_cards",

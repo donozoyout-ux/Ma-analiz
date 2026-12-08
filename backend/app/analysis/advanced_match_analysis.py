@@ -2,6 +2,7 @@
 from math import isclose, isfinite
 
 from app.analysis.r2_match_analysis import FORM_WINDOWS, cutoff_at, form_window, stats, team_games, team_key
+from app.archive.team_identity import resolve_verified_team_id
 
 WINDOWS = FORM_WINDOWS
 MINIMUM = 5
@@ -114,7 +115,13 @@ def status_for(candidate_count, eligible_count, required, historical):
 
 
 def is_home(row, team):
-    return team_key(row["home_team"]) == team_key(team)
+    if team_key(row["home_team"]) == team_key(team):
+        return True
+    lg = row.get("league")
+    target_pid = resolve_verified_team_id(lg, team)
+    if target_pid is not None:
+        return resolve_verified_team_id(lg, row["home_team"], row.get("home_provider_team_id")) == target_pid
+    return False
 
 
 def oriented(row, team, field="regulation"):

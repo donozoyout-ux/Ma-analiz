@@ -418,3 +418,39 @@ def test_v577_unscored_observed_at_ambiguous_identity_and_partial_cache_guard(mo
     assert len(first_cached) == 1 and len(second_cached) == 1
     assert len(calls) >= 4  # Partial history was never cached across calls
 
+
+def test_v579_verified_team_identity_dedup_date_mismatch_and_separate_sources():
+    from app.analysis.r2_match_analysis import deduplicate
+
+    old_obs = datetime(2025, 8, 17, tzinfo=ISTANBUL)
+    # 1. OpenFootball "Real Madrid CF" + "RCD Mallorca" merges with Bzzoiro "Real Madrid" (57) + "Mallorca" (43)
+    of_row = {
+        "id": "of-1", "league": "es.1", "season": "2025-2026", "date": "2025-08-30",
+        "home_team": "Real Madrid CF", "away_team": "RCD Mallorca",
+        "regulation": (2, 1), "observed_at": old_obs, "source_url": "https://openfootball.example/es.json",
+    }
+    bzz_row = {
+        "id": "bzz-1", "league": "es.1", "season": "2025-2026", "date": "2025-08-30",
+        "home_team": "Real Madrid", "away_team": "Mallorca",
+        "home_provider_team_id": 57, "away_provider_team_id": 43,
+        "regulation": (2, 1), "corners": (7, 2), "yellow_cards": (1, 3), "red_cards": (0, 0),
+        "observed_at": datetime(2026, 12, 6, tzinfo=ISTANBUL),
+        "technical_observed_at": datetime(2026, 12, 6, tzinfo=ISTANBUL),
+        "source_url": "https://sports.bzzoiro.com/api/v2/events/1/",
+        "source_licence": "bzzoiro",
+    }
+    merged, quarantined = merge_with_bzzoiro([of_row], [bzz_row])
+    assert quarantined == []
+    assert len(merged) == 1
+    assert merged[0]["corners"] == (7, 2)
+    assert merged[0]["score_source"] == "https://openfootball.example/es.json"
+    assert merged[0]["technical_source"] == "https://sports.bzzoiro.com/api/v2/events/1/"
+    assert len(deduplicate(merged)) == 1
+
+    # 2. Same teams & season on DIFFERENT dates -> quarantined as DATE_MISMATCH_REVIEW (no auto-merge/dup)
+    bzz_diff_date = {**bzz_row, "id": "bzz-2", "date": "2025-08-31"}
+    merged_dm, q_dm = merge_with_bzzoiro([of_row], [bzz_diff_date])
+    assert merged_dm == []
+    assert len(q_dm) == 1 and q_dm[0]["reason"] == "DATE_MISMATCH_REVIEW"
+
+
