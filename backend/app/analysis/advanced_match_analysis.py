@@ -9,6 +9,78 @@ DEFAULT_WEIGHTS = {"form": .30, "venue": .30, "attack": .20, "defense": .20}
 EDGE_THRESHOLD = 5
 
 
+def _pair_metric(values: list[int], total_matches: int) -> dict:
+    """Summarize a numeric metric while keeping missing (None) distinct from real 0."""
+    count = len(values)
+    missing = total_matches - count
+    if not count:
+        return {
+            "status": "NOT_AVAILABLE",
+            "sample_size": 0,
+            "missing": missing,
+            "total": None,
+            "average": None,
+        }
+    total = sum(values)
+    return {
+        "status": "AVAILABLE",
+        "sample_size": count,
+        "missing": missing,
+        "total": total,
+        "average": round(total / count, 2),
+    }
+
+
+def technical_from_rows(rows: list[dict], team: str) -> dict:
+    """Compute corner, first-half corner, yellow/red card, and referee coverage."""
+    total_matches = len(rows)
+    corners_for: list[int] = []
+    corners_against: list[int] = []
+    fh_corners_for: list[int] = []
+    fh_corners_against: list[int] = []
+    yellow_cards: list[int] = []
+    red_cards: list[int] = []
+    referees: set[str] = set()
+    referee_matches = 0
+
+    for row in rows:
+        home = is_home(row, team)
+        if row.get("corners") is not None:
+            own, opp = row["corners"] if home else row["corners"][::-1]
+            corners_for.append(own)
+            corners_against.append(opp)
+        if row.get("first_half_corners") is not None:
+            own, opp = row["first_half_corners"] if home else row["first_half_corners"][::-1]
+            fh_corners_for.append(own)
+            fh_corners_against.append(opp)
+        if row.get("yellow_cards") is not None:
+            own = row["yellow_cards"][0] if home else row["yellow_cards"][1]
+            yellow_cards.append(own)
+        if row.get("red_cards") is not None:
+            own = row["red_cards"][0] if home else row["red_cards"][1]
+            red_cards.append(own)
+        ref = row.get("referee") or row.get("referee_id")
+        if ref is not None and str(ref).strip():
+            referee_matches += 1
+            referees.add(str(ref))
+
+    return {
+        "matches": total_matches,
+        "corners_for": _pair_metric(corners_for, total_matches),
+        "corners_against": _pair_metric(corners_against, total_matches),
+        "first_half_corners_for": _pair_metric(fh_corners_for, total_matches),
+        "first_half_corners_against": _pair_metric(fh_corners_against, total_matches),
+        "yellow_cards": _pair_metric(yellow_cards, total_matches),
+        "red_cards": _pair_metric(red_cards, total_matches),
+        "referee": {
+            "status": "AVAILABLE" if referee_matches else "NOT_AVAILABLE",
+            "sample_size": referee_matches,
+            "missing": total_matches - referee_matches,
+            "distinct_referees": len(referees),
+        },
+    }
+
+
 def select_games(rows, team, cutoff, historical):
     prior = sorted(
         (row for row in team_games(rows, team) if row["date"] < cutoff.date().isoformat()),
@@ -104,11 +176,13 @@ def profile(rows, team, cutoff, historical, last):
     scored, eligible, coverage = select_games(rows, team, cutoff, historical)
     window = eligible[:last]
     venues = {}
+    venue_tech = {}
     for venue in ("home", "away"):
         venue_rows = [row for row in eligible if is_home(row, team) == (venue == "home")]
         candidates = sum(is_home(row, team) == (venue == "home") for row in scored)
         venues[venue] = {**form(venue_rows[:5], team),
                          "status": status_for(candidates, len(venue_rows), MINIMUM, historical)}
+        venue_tech[venue] = technical_from_rows(venue_rows[:last], team)
     return {
         "team": team,
         "status": status_for(len(scored), len(eligible), MINIMUM, historical),
@@ -116,6 +190,9 @@ def profile(rows, team, cutoff, historical, last):
         "form": form(window, team),
         "windows": {str(size): form_window(eligible, size, lambda rows: form(rows, team))
                     for size in WINDOWS},
+        "technical_windows": {str(size): technical_from_rows(eligible[:size], team)
+                              for size in WINDOWS},
+        "technical_venue": venue_tech,
         "goal_trends": trends(window, team),
         **venues,
     }

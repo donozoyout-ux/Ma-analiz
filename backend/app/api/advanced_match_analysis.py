@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.analysis import advanced_match_analysis as engine
 from app.api.analysis_technical import attach_team_metrics, technical_seasons
-from app.analysis.r2_match_analysis import ISTANBUL, LEAGUES, team_key
+from app.analysis.r2_match_analysis import ISTANBUL, LEAGUES, available_seasons, deduplicate, team_key
 from app.api.r2_match_analysis import load
 from app.core.config import get_settings
 from app.jobs.european_league_r2 import SEASONS, source_block
@@ -42,6 +42,19 @@ class Scope:
                               self.mode == "historical", self.last)
 
 
+def _load_multi_season(league: str, season: str) -> list:
+    history = list(load(league, season))
+    for earlier in available_seasons(league):
+        if earlier >= season:
+            break
+        try:
+            history.extend(load(league, earlier))
+        except HTTPException as exc:
+            if exc.status_code != 503:
+                raise
+    return deduplicate(history)
+
+
 def analysis_scope(league: str, season: str, last: int = 5, before: date | None = None,
                    mode: Literal["current", "historical"] | None = None):
     if last not in engine.WINDOWS:
@@ -55,7 +68,7 @@ def analysis_scope(league: str, season: str, last: int = 5, before: date | None 
         cutoff = engine.evidence_cutoff(mode, before, datetime.now(ISTANBUL))
     except ValueError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
-    return Scope(load(league, season), mode, cutoff, last, league, season)
+    return Scope(_load_multi_season(league, season), mode, cutoff, last, league, season)
 
 
 @router.get("/team-form")

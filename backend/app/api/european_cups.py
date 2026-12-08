@@ -5,12 +5,16 @@ Source may be incomplete because OpenLigaDB is community maintained.
 """
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 import threading
 import time
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Query
 
+from app.analysis.european_team_analysis import analyze_european_team
+from app.analysis.r2_match_analysis import ISTANBUL, LEAGUES, available_seasons
+from app.api.r2_match_analysis import load as load_r2_season
 from app.providers.european_cups import EUROPEAN_CUPS
 from app.providers.openligadb import OpenLigaDBProvider, ATTRIBUTION
 
@@ -81,6 +85,27 @@ def european_matches(
     }
 
 
+@router.get("/competitions/europe/team-analysis")
+def european_team_analysis(
+    team: str = Query(..., min_length=1, max_length=150),
+    scope: Literal["domestic", "european", "all"] = "all",
+    last: int = 5,
+):
+    """Read-only team analysis across domestic leagues and European competitions."""
+    if last not in (5, 10, 20):
+        raise HTTPException(status_code=422, detail="UNSUPPORTED_FORM_WINDOW")
+    all_rows = []
+    for league in LEAGUES:
+        for season in available_seasons(league):
+            if season not in ("2024-2025", "2025-2026", "2026-2027"):
+                continue
+            try:
+                all_rows.extend(load_r2_season(league, season))
+            except HTTPException:
+                continue
+    return analyze_european_team(all_rows, team, scope=scope, cutoff=datetime.now(ISTANBUL), historical=False, last=last)
+
+
 @router.get("/competitions/bundesliga/matches")
 def bundesliga_matches(
     day: date = Query(..., description="Europe/Istanbul local date YYYY-MM-DD"),
@@ -117,3 +142,24 @@ def bundesliga_matches(
         "odds_available": False,
         "matches": matches,
     }
+
+
+@router.get("/competitions/europe/team-analysis")
+def european_team_analysis(
+    team: str = Query(..., min_length=1, max_length=150),
+    scope: Literal["domestic", "european", "all"] = "all",
+    last: int = 5,
+):
+    """Read-only team analysis across domestic leagues and European competitions."""
+    if last not in (5, 10, 20):
+        raise HTTPException(status_code=422, detail="UNSUPPORTED_FORM_WINDOW")
+    all_rows = []
+    for league in LEAGUES:
+        for season in available_seasons(league):
+            if season not in ("2024-2025", "2025-2026", "2026-2027"):
+                continue
+            try:
+                all_rows.extend(load_r2_season(league, season))
+            except HTTPException:
+                continue
+    return analyze_european_team(all_rows, team, scope=scope, cutoff=datetime.now(ISTANBUL), historical=False, last=last)
