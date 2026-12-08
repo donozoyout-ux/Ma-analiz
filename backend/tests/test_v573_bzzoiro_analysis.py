@@ -128,7 +128,8 @@ def test_transfer_package_and_super_lig_license_guard():
 
 
 def test_v3_daily_match_receives_bzzoiro_technical_windows(monkeypatch):
-    from datetime import date
+    from datetime import timezone
+    import hashlib
     import json
     from types import SimpleNamespace
     from fastapi.testclient import TestClient
@@ -136,28 +137,56 @@ def test_v3_daily_match_receives_bzzoiro_technical_windows(monkeypatch):
     from app.api import r2_match_analysis as r2_api
     from app.archive.bzzoiro_reader import bzzoiro_manifest_r2_key, bzzoiro_r2_key
     from app.main import app
+    from app.storage.r2 import parquet_bytes
     from test_bundesliga_r2_archive import setup_archive
 
     store, _ = setup_archive(monkeypatch)
     store.client = SimpleNamespace(close=lambda: None)
-    if LOCAL_BZZOIRO_ARCHIVE.exists():
-        bzz_path = LOCAL_BZZOIRO_ARCHIVE / "season=2024-2025" / "league=de.bl1" / "data.parquet"
-        payload = bzz_path.read_bytes()
-        import hashlib
-        res = read_local_bzzoiro_archive(LOCAL_BZZOIRO_ARCHIVE, "de.bl1", "2024-2025")
-        store.put_object(bzzoiro_r2_key("de.bl1", "2024-2025"), payload, content_type="application/octet-stream")
-        manifest = {
-            "provider": "bzzoiro", "league": "de.bl1", "season": "2024-2025",
-            "policy": BZZOIRO_POLICY_VERSION, "key": bzzoiro_r2_key("de.bl1", "2024-2025"),
-            "sha256": hashlib.sha256(payload).hexdigest(), "row_count": res.row_count,
-        }
-        store.put_object(bzzoiro_manifest_r2_key("de.bl1", "2024-2025"), json.dumps(manifest).encode(), content_type="application/json")
-
     monkeypatch.setattr(r2_api, "R2ObjectStore", lambda **_: store)
     monkeypatch.setattr(v3_api, "ready_analysis", lambda *a, **k: None)
 
-    rows = r2_api.load("de.bl1", "2024-2025")
-    sample = next(r for r in rows if r["date"] > "2024-11-01" and r["regulation"] is not None)
+    base_rows = r2_api.load("de.bl1", "2024-2025")
+    scored_rows = [r for r in base_rows if r["regulation"] is not None]
+    sample = scored_rows[-1]
+    synthetic_bzz = [
+        {
+            "provider": "bzzoiro",
+            "provider_match_id": f"syn-{i}",
+            "league_id": "7",
+            "season": "676",
+            "home_team": r["home_team"],
+            "away_team": r["away_team"],
+            "kickoff_utc": datetime.fromisoformat(f"{r['date']}T15:00:00+00:00"),
+            "status": "FINISHED",
+            "home_score": r["regulation"][0],
+            "away_score": r["regulation"][1],
+            "home_corners": 5,
+            "away_corners": 3,
+            "home_yellow_cards": 2,
+            "away_yellow_cards": 1,
+            "home_red_cards": 0,
+            "away_red_cards": 0,
+            "first_half_home_corners": 2,
+            "first_half_away_corners": 1,
+            "referee": "Test Ref",
+            "referee_id": 1,
+            "home_provider_team_id": 100 + i,
+            "away_provider_team_id": 200 + i,
+            "observed_at": datetime(2024, 8, 1, tzinfo=timezone.utc),
+            "source_url": "https://sports.bzzoiro.com/api/v2/events/1/",
+            "source_licence": "bzzoiro",
+        }
+        for i, r in enumerate(scored_rows[:-1])
+    ]
+    payload = parquet_bytes(synthetic_bzz)
+    store.put_object(bzzoiro_r2_key("de.bl1", "2024-2025"), payload, content_type="application/octet-stream")
+    manifest = {
+        "provider": "bzzoiro", "league": "de.bl1", "season": "2024-2025",
+        "policy": BZZOIRO_POLICY_VERSION, "key": bzzoiro_r2_key("de.bl1", "2024-2025"),
+        "sha256": hashlib.sha256(payload).hexdigest(), "row_count": len(synthetic_bzz),
+    }
+    store.put_object(bzzoiro_manifest_r2_key("de.bl1", "2024-2025"), json.dumps(manifest).encode(), content_type="application/json")
+
     client = TestClient(app)
     resp = client.get("/api/v1/analysis/v3/daily-match", params={
         "league": "de.bl1", "season": "2024-2025", "day": sample["date"],
