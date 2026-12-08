@@ -9,7 +9,6 @@ export const validDay = (day: string) => /^\d{4}-\d{2}-\d{2}$/.test(day) &&
 export function dailyMatch(params: Record<string, string | string[] | undefined>): DailyMatch | undefined {
   const { league, season, day, home_team, away_team, match_id } = params;
   if ((!archiveLeagues.some(value => value === league) && !isCupLeague(league)) || !archiveSeasons.some(value => value === season) ||
-    (isCupLeague(league) && (season !== "2026-2027" || typeof match_id !== "string" || !/^fixture:openligadb:\d+$/.test(match_id))) ||
     typeof day !== "string" || !validDay(day) ||
     typeof home_team !== "string" || !home_team.trim() || home_team.length > 150 ||
     typeof away_team !== "string" || !away_team.trim() || away_team.length > 150 ||
