@@ -106,4 +106,22 @@ def comment(teams,size):
         for field,label in (("corners_for","korner"),("first_half_corners_for","ilk yarı korner"),("yellow_cards","sarı kart"),("red_cards","kırmızı kart")):
             v=team["technical"]["windows"][str(size)]["metrics"].get(field)
             if v is not None:claims.append({"evidence_id":team["team"]+":"+field,"text":f'{team["team"]}: {label} ortalaması {v["average"]:.2f} ({v["matches"]}/{size} maç).'})
-    return {"model":"MA-ANALİZ Yerel Bot","sections":{"statistics":claims}}
+    comparisons=[]
+    a,b=teams
+    aw,bw=[t["windows"][str(size)] for t in teams]
+    def compare(key,label,x,y,lower=False):
+        gap=abs(x-y)
+        if gap<.15:text=f"{label}: iki takımın ortalamaları birbirine yakın."
+        else:
+            winner=a["team"] if (x<y if lower else x>y) else b["team"]
+            text=f"{label}: {winner} önde; ortalama fark {gap:.2f}. Bu yalnız geçmiş örneklemi açıklar."
+        comparisons.append({"evidence_id":"comparison:"+key,"text":text})
+    if aw["matches"]==bw["matches"]==size:
+        compare("attack","Hücum",aw["goals_for"],bw["goals_for"])
+        compare("defence","Savunma (daha az gol yeme)",aw["goals_against"],bw["goals_against"],True)
+        compare("form","Form (maç başına puan)",aw["points_per_match"],bw["points_per_match"])
+    for key,label in (("corners_for","Korner üretimi"),("yellow_cards","Sarı kart sıklığı"),("first_half_corners_for","İlk yarı korner")):
+        x,y=[t["technical"]["windows"][str(size)]["metrics"].get(key) for t in teams]
+        if x and y and x["matches"]==y["matches"]==size:compare(key,label,x["average"],y["average"])
+        else:comparisons.append({"evidence_id":"comparison:"+key,"text":label+": tam ve eşit örneklem yok; üstünlük çıkarılmadı."})
+    return {"model":"MA-ANALİZ Yerel Bot","sections":{"comparison":comparisons,"statistics":claims}}
