@@ -70,16 +70,20 @@ def recover(rows,index):
     return output,dict(counts)
 
 
-def safe_profile(rows,league,team_name,cutoff,window=20):
+def safe_profile(rows,league,team_name,cutoff,window=20,*,provider_team_id=None,aliases=()):
     """Strict temporal coverage and separate descriptive source-reported preview."""
     from app.analysis.advanced_match_analysis import profile
-    target=resolve_verified_team_id(league,team_name)
+    target=provider_team_id if provider_team_id is not None else resolve_verified_team_id(league,team_name)
+    variants={norm(team_name),*(norm(n) for n in aliases)}
     selected=[];strict=[]
     for row in rows:
         if row["league"]!=league or row["date"]>=cutoff.date().isoformat(): continue
-        sides=[norm(row[s+"_team"])==norm(team_name) or
-               (target is not None and json.loads(row[s+"_identity"])==["bzzoiro",target])
-               for s in ("home","away")]
+        sides=[]
+        for side in ("home","away"):
+            token=json.loads(row[side+"_identity"])
+            sides.append((target is not None and token==["bzzoiro",target]) or
+                         (norm(row[side+"_team"]) in variants and
+                          (target is None or token[0]=="name" or token==["bzzoiro",target])))
         if sum(sides)!=1: continue
         base={**row,"id":json.dumps(ready.archive_key(row)),"regulation":pair([row["home_score"],row["away_score"]]),
               "observed_at":None,"technical_observed_at":None,"source_url":None}

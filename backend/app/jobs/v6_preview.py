@@ -47,7 +47,7 @@ def team_rows(rows,lg,name,pid=None):
             token=json.loads(row[side+"_identity"])
             if (pid is not None and token==["bzzoiro",pid]) or (norm(row[side+"_team"]) in variants and (pid is None or token[0]=="name" or token==["bzzoiro",pid])):
                 hit.append(side)
-        if len(hit)==1: output.append({**row,hit[0]+"_team":name})
+        if len(hit)==1: output.append(row)
     return output
 
 def metrics(window):
@@ -60,7 +60,9 @@ def metrics(window):
     return result
 
 def profile(rows,lg,name,cutoff,pid=None):
-    p=ev.safe_profile(team_rows(rows,lg,name,pid),lg,name,cutoff)
+    alias=ALIASES.get(name)
+    variants=alias[1] if alias and alias[0]==lg else ()
+    p=ev.safe_profile(team_rows(rows,lg,name,pid),lg,name,cutoff,provider_team_id=pid,aliases=variants)
     preview=p["preview"]
     windows={}
     for n in ("5","10","20"):
