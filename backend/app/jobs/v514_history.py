@@ -16,7 +16,7 @@ CUTOFF=prev.CUTOFF
 MONTHS={m:i for i,m in enumerate("Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(),1)}
 DATE=re.compile(r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([A-Z][a-z]{2}) (\d{1,2})(?: (\d{4}))?$")
 SCORE=r"(\d{1,2})-(\d{1,2})"
-VERSUS=re.compile(r"^(.+?)\s+v\s+(.+?)\s{2,}"+SCORE+r"(?:\s+\(\d{1,2}-\d{1,2}\))?$")
+VERSUS=re.compile(r"^(.+?)\s+v\s+(.+?)\s+"+SCORE+r"(?:\s+\(\d{1,2}-\d{1,2}\))?$")
 MIDDLE=re.compile(r"^(.+?)\s{2,}"+SCORE+r"(?:\s+\(\d{1,2}-\d{1,2}\))?\s{2,}(.+?)$")
 COUNTRY=re.compile(r"\s+\([A-Z]{3}\)$")
 
@@ -37,6 +37,8 @@ def parse(entry,data):
     for number,line in enumerate(lines,1):
         s=line.strip()
         if not s or s.startswith(("#","=","▪","»","//")):
+            if s.startswith(("▪","»","=")):
+                day=None
             continue
         d=DATE.fullmatch(s)
         if d:
@@ -53,12 +55,23 @@ def parse(entry,data):
         if re.match(r"^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b",s):
             day=None
         s=re.sub(r"^\d{1,2}:\d{2}\s+","",s)
-        a=VERSUS.fullmatch(s);b=MIDDLE.fullmatch(s)
+        # Never interpret penalty, extra-time, awarded or scorer annotation as a team.
+        if re.search(r"\bpen\.|a\.e\.t\.|\b(?:awarded|abandoned|cancelled|postponed)\b",s,re.I):
+            rejected.append({"line":number,"reason":"SPECIAL_RESULT_REVIEW","text":s[:300]});continue
+        if s.startswith("(") or re.search(r"\d[\u2032\u2019\x27]",s):
+            continue
+        a=VERSUS.fullmatch(s);b=None if " v " in s else MIDDLE.fullmatch(s)
         if a:
             home,away,h,g=a.groups()
         elif b:
             home,h,g,away=b.groups()
         else:
+            if re.fullmatch(r".+?\s+v\s+.+?",s) and not re.search(r"\d+-\d+|\d+:\d+",s):
+                if day is not None and day>=CUTOFF:
+                    future+=1
+                else:
+                    rejected.append({"line":number,"reason":"UNSCORED_FIXTURE","text":s[:300]})
+                continue
             if re.search(r"\bv\b|\d+-\d+|\d+:\d+",s):
                 rejected.append({"line":number,"reason":"UNSUPPORTED_OR_UNPLAYED_ROW","text":s[:300]})
             continue
@@ -70,7 +83,7 @@ def parse(entry,data):
         home=home.strip();away=away.strip()
         if entry["league"].startswith("uefa."):
             home=COUNTRY.sub("",home);away=COUNTRY.sub("",away)
-        if norm(home)==norm(away):
+        if re.search(r"\d+-\d+|\b(?:pen\.|a\.e\.t\.)|[\[\]]",home+" "+away) or norm(home)==norm(away):
             rejected.append({"line":number,"reason":"SAME_TEAM"});continue
         key=(entry["league"],season,day.isoformat(),norm(home),norm(away))
         score=[int(h),int(g)]
