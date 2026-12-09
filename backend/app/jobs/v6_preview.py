@@ -9,6 +9,9 @@ from fastapi import FastAPI, HTTPException
 from app.jobs import v514_history as txt, v515_archive as stage, v516_readiness as ready, v517_evidence as ev
 from app.jobs.v511_inventory import norm, pair
 from app.jobs.v6_final import ALIASES
+from app.jobs.v519_bulletin_history import BULLETIN
+from app.analysis.local_hybrid import HybridState
+from app.jobs import v6_prediction_ledger as ledger
 from app.analysis import local_rating as rating, local_calibration as calibration, local_model_selection as selection
 from app.jobs.dynamic_team_history import write_isolated
 
@@ -100,6 +103,8 @@ def build(manifest):
             coverage["full_"+n]+=int(flags[n])
         if not flags["20"]: missing.append({"fixture_id":s["fixture_id"],"team":s["team"],"status":item.get("status","NOT_CHECKED"),"windows":flags})
         fixtures.setdefault(s["fixture_id"],{"id":s["fixture_id"],"date":s["fixture_date"],"competition":s["competition"],"teams":[]})["teams"].append(p)
+    bulletin=txt.checked_json(BULLETIN)
+    sources={f["id"]:f for f in bulletin["matches"]}
     if any(len(f["teams"])!=2 for f in fixtures.values()): raise ValueError("PREVIEW_FIXTURE_SIDES")
     for fixture in fixtures.values():
         day=min(fixture["date"],date.today().isoformat())
@@ -113,7 +118,25 @@ def build(manifest):
     calibrated=calibration.calibration(rows,today)
     bridges=calibration.bridge(rows,today)
     competition=selection.tournament(rows,today)
-    summary={"model_tournament":competition,"calibration":calibrated,"cross_league":bridges,"rating_scope":"LEAGUE_LOCAL","ranking":{lg:model.rank(lg) for lg in sorted({k[0] for k in model.count})},"backtest":{"exploratory":exploratory,"strict":strict},"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
+    states={}
+    # Freeze model selection before the fixture date; no future-date selection.
+    for fixture in fixtures.values():
+        source=sources.get(fixture["id"],{})
+        ordered=[source.get("home_team"),source.get("away_team")]
+        if all(ordered) and set(ordered)=={t["team"] for t in fixture["teams"]}:
+            fixture["teams"].sort(key=lambda t:ordered.index(t["team"]))
+            fixture["ordered_teams"]=ordered
+        fixture["kickoff"]=source.get("start_time") or source.get("kickoff_utc")
+        fixture["fixture_status"]=str(source.get("status") or "").upper()
+        fixture["bulletin_sha256"]=BULLETIN.stem
+        day=min(fixture["date"],today);fixture["model_cutoff"]=day
+        if day!=today or not fixture.get("ordered_teams"):
+            fixture["hybrid"]={};continue
+        if day not in states:states[day]=HybridState(rows,day)
+        keys=[t["rating_key"] for t in fixture["teams"]]
+        fixture["hybrid"]=states[day].predict(*(tuple(k) if k else None for k in keys),competition,day)
+    model_receipt=write_isolated({"archive_sha256":Path(manifest).stem,"cutoff":today,"tournament":competition,"promotion":"NO_GO"},ROOT/"model-receipts")
+    summary={"model_receipt":model_receipt,"ledger":ledger.report(),"model_tournament":competition,"calibration":calibrated,"cross_league":bridges,"rating_scope":"LEAGUE_LOCAL","ranking":{lg:model.rank(lg) for lg in sorted({k[0] for k in model.count})},"backtest":{"exploratory":exploratory,"strict":strict},"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
              "missing":missing,"blockers":m["blockers"],"publishable":False,"production":"NO_GO","archive_sha256":Path(manifest).stem}
     return summary,list(fixtures.values())
 
@@ -128,9 +151,16 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--manifest",type=Path,default=MANIFEST)
     p.add_argument("--serve",action="store_true")
+    p.add_argument("--record-predictions",action="store_true",help="Explicit local-only pre-match receipt creation")
     p.add_argument("--daily",action="store_true",help="Recompute immutable local daily rating snapshot from explicit manifest")
     a=p.parse_args()
     summary,fixtures=build(a.manifest)
+    if a.record_predictions:
+        counts=Counter()
+        for fixture in fixtures:
+            status,_=ledger.capture(fixture,summary["archive_sha256"],summary["model_receipt"]);counts[status]+=1
+        summary["ledger"]=ledger.report()
+        print(json.dumps({"prediction_capture":dict(counts),"ledger":summary["ledger"]},ensure_ascii=False),flush=True)
     report=write_isolated({**summary,"promotion":"NO_GO"},ROOT/"preview-reports")
     print(json.dumps({**summary,"missing_count":len(summary["missing"]),"report":report},ensure_ascii=False),flush=True)
     if a.daily:
