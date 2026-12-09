@@ -7,6 +7,7 @@ from pathlib import Path
 import argparse
 import json
 import re
+import time
 
 from app.jobs import v519_bulletin_history as old, v518_technical as tech
 from app.jobs import v517_evidence as ev, v516_readiness as ready, v515_archive as stage
@@ -16,7 +17,7 @@ from app.jobs.dynamic_team_identity import positive_id
 from app.jobs.v511_inventory import norm,pair
 from app.archive.team_identity import resolve_verified_team_id
 from app.providers.bzzoiro import BzzoiroProvider
-from app.providers.base import ProviderFailure
+from app.providers.base import ProviderFailure, ProviderUnavailable
 
 TECH=old.TECH
 LEAGUES=old.LEAGUES
@@ -88,6 +89,58 @@ def choose(slot,cups,allow_exact=False):
         return selected if selected in candidates else None
     return candidates[0] if len(candidates)==1 else None
 
+def retry_unavailable(call, *, sleep=time.sleep):
+    """Only transient provider unavailability is retried; 404 is not."""
+    for attempt in range(3):
+        try: return call()
+        except ProviderUnavailable as exc:
+            if "HTTP 404" in str(exc) or attempt==2: raise
+            sleep(2**attempt)
+
+def candidate_row(k,mid,score,sides,stamp,digest,index,blocked):
+    """Accept only an exact, dated, source-reported candidate; no fuzzy merge.
+    Hold same ordered pair on alternate dates, possible aliases, prior issues.
+    """
+    if k in blocked or k in index: return None,"EXISTING_OR_BLOCKED"
+    if date.fromisoformat(k[2])>=prev.CUTOFF: return None,"ARCHIVE_CUTOFF"
+    observed=ev.aware(stamp)
+    if observed is None or observed.astimezone(ISTANBUL).date()<=date.fromisoformat(k[2]): return None,"OBSERVATION_TIME"
+    if not positive_id(mid) or not re.fullmatch(r"[a-f0-9]{64}",digest): return None,"EVIDENCE"
+    if pair(score) is None: return None,"SCORE"
+    for i,(_,name) in enumerate(sides):
+        if resolve_verified_team_id(k[0],name) not in (None,k[i+3][1]): return None,"IDENTITY_CONFLICT"
+    for existing in blocked:
+        if existing[:2]==k[:2] and (existing[3:]==k[3:] or existing[3:]==k[3:][::-1] and existing[2]==k[2]):
+            return None,"PRIOR_QUARANTINE_PAIR"
+    for key,row in index.items():
+        if key[:2]!=k[:2]: continue
+        same=[]
+        for side,i in (("home",0),("away",1)):
+            token=key[3+i]
+            name=row[side+"_team"]
+            same.append(token==k[3+i] or stage.hint(name)==stage.hint(sides[i][1]))
+        if all(same): return None,"POSSIBLE_EXISTING_FIXTURE_OR_DATE"
+        if key[2]==k[2] and (key[3:]==k[3:][::-1] or
+           all(stage.hint(row[side+"_team"])==stage.hint(sides[i][1]) for side,i in (("home",1),("away",0)))):
+            return None,"POSSIBLE_REVERSED_FIXTURE"
+        for side,i in (("home",0),("away",1)):
+            token=key[3+i]
+            if norm(row[side+"_team"])==norm(sides[i][1]) and token[0]=="bzzoiro" and token!=k[3+i]:
+                return None,"IDENTITY_CONFLICT"
+    source="https://sports.bzzoiro.com/api/v2/events/"+str(mid)+"/"
+    proof={"observed_at":stamp,"provider":"bzzoiro","provider_match_id":str(mid),"source_url":source,
+           "source_licence":"bzzoiro","input_sha256":digest,"values":list(score),"regulation_verified":False}
+    evidence={f:[] for f in ready.FIELDS};evidence["score"]=[proof]
+    row={"league":k[0],"season":k[1],"date":k[2],"home_team":sides[0][1],"away_team":sides[1][1],
+         "home_identity":json.dumps(k[3]),"away_identity":json.dumps(k[4]),
+         "sources":["bzzoiro"],"receipts":[source+"@"+digest],"independent_final_verified":False,
+         "regulation_verified":False,"promotion":"NO_GO","field_evidence_json":json.dumps(evidence,sort_keys=True),
+         "score_observed_at":stamp,"technical_observed_at":None,"home_score":score[0],"away_score":score[1]}
+    for f in TECH:
+        row["home_"+f]=row["away_"+f]=row[f+"_observed_at"]=None
+    if ready.archive_key(row)!=k: raise ValueError("NEW_ROW_SCOPE")
+    return row,None
+
 def collect(rows,slots,grant,allowed,limit,output,provider_factory=None):
     """One shared low-level request budget; durable response cache.
     Process each target's stats before discovering the next target.
@@ -97,7 +150,8 @@ def collect(rows,slots,grant,allowed,limit,output,provider_factory=None):
     for k,r in index.items(): aliases[(k[:3],norm(r["home_team"]),norm(r["away_team"]))].append(k)
     blocked=set()
     base=txt.checked_json(ready.MANIFEST)
-    prior=txt.checked_json(Path(base["review"]["path"]))["prior_issues"]
+    review=txt.checked_json(Path(base["review"]["path"]))
+    prior=review["prior_issues"]+review["issues"]
     for item in prior:
         k=item["key"];blocked.add((*k[:3],tuple(k[3]),tuple(k[4])))
     results=[];issues=[];counts=Counter(); catalogs={}; seen_events={}; done=set()
@@ -105,8 +159,10 @@ def collect(rows,slots,grant,allowed,limit,output,provider_factory=None):
         before=json.loads(budget.path.read_text())["attempts"] if budget.path.exists() else 0
         class Metered(BzzoiroProvider):
             def _get(self,*a,**kw):
-                budget.reserve()
-                return super()._get(*a,**kw)
+                def attempt():
+                    budget.reserve()
+                    return super(Metered,self)._get(*a,**kw)
+                return retry_unavailable(attempt)
         provider=(provider_factory or Metered)(base_url="https://sports.bzzoiro.com/api/v2/",cache_enabled=False,
                        daily_request_limit=limit,requests_per_minute=30)
         class NoDouble:
@@ -114,7 +170,10 @@ def collect(rows,slots,grant,allowed,limit,output,provider_factory=None):
         session=old.Session(provider,NoDouble(),output)
         try:
             for lg in sorted(allowed):
-                obj=session.request("teams",{"league":LEAGUES[lg]},lambda:provider.list_teams(league_id=LEAGUES[lg]))
+                try:
+                    obj=session.request("teams",{"league":LEAGUES[lg]},lambda:provider.list_teams(league_id=LEAGUES[lg]))
+                except ProviderUnavailable as exc:
+                    issues.append({"reason":"CATALOG_UNAVAILABLE","league":lg,"detail":str(exc)});continue
                 catalogs[lg]=obj["raw"]
             resolved=identity_candidates(slots,catalogs)
             for slot in sorted(resolved,key=lambda x:(x["fixture_date"],x["team"],x["competition"])):
@@ -135,7 +194,12 @@ def collect(rows,slots,grant,allowed,limit,output,provider_factory=None):
                     begin=max(date(year,7,1),cutoff-timedelta(days=450))
                     end=min(cutoff-timedelta(days=1),date(year+1,6,30))
                     if end<begin: continue
-                    for raw,stamp,digest in session.events(LEAGUES[lg],old.SEASON_IDS[(lg,season)],str(pid),begin,end):
+                    try:
+                        page_rows=session.events(LEAGUES[lg],old.SEASON_IDS[(lg,season)],str(pid),begin,end)
+                    except ProviderUnavailable as exc:
+                        issues.append({"reason":"HISTORY_UNAVAILABLE","team":slot["team"],"season":season,"detail":str(exc)})
+                        counts["history_unavailable"]+=1;continue
+                    for raw,stamp,digest in page_rows:
                         try: k,mid,score,sides=old.normalized_event(raw,lg,season,pid,cutoff)
                         except (ValueError,KeyError,TypeError) as exc:
                             issues.append({"reason":"EVENT_REJECTED","detail":str(exc),"team":slot["team"]});continue
@@ -159,16 +223,23 @@ def collect(rows,slots,grant,allowed,limit,output,provider_factory=None):
                             if all(old.side_token(candidate,s)==("name",norm(candidate[s+"_team"])) or old.side_token(candidate,s)==k[3+i] for i,s in enumerate(("home","away"))):
                                 row=candidate;k=matches[0]
                     if row is None:
-                        # No silent insertion: new fixture needs reconciliation
-                        # against alternate dates/aliases and quarantined records.
                         counts["history_not_in_archive"]+=1
-                        issues.append({"reason":"NEW_HISTORY_RECONCILIATION_REQUIRED","key":k,"id":mid,"score":score,
-                                       "names":[sides[0][1],sides[1][1]],"observed_at":stamp,"evidence_sha256":digest})
-                        continue
+                        row,reason=candidate_row(k,mid,score,sides,stamp,digest,index,blocked)
+                        if row is None:
+                            issues.append({"reason":"NEW_HISTORY_REVIEW","detail":reason,"key":k,"id":mid,"score":score,
+                                           "names":[sides[0][1],sides[1][1]],"observed_at":stamp,"evidence_sha256":digest})
+                            counts["new_history_held"]+=1;continue
+                        index[k]=row
+                        aliases[(k[:3],norm(row["home_team"]),norm(row["away_team"]))].append(k)
+                        counts["new_source_reported_candidates"]+=1
                     if k in blocked or pair([row["home_score"],row["away_score"]])!=score:
                         issues.append({"reason":"SCORE_OR_PRIOR_CONFLICT","id":mid,"key":k});continue
                     if any(pair([row.get("home_"+f),row.get("away_"+f)]) is None for f in TECH):
-                        obj=session.request("stats",{"id":mid},lambda:provider.get_event_statistics(mid))
+                        try:
+                            obj=session.request("stats",{"id":mid},lambda:provider.get_event_statistics(mid))
+                        except ProviderUnavailable as exc:
+                            issues.append({"reason":"STATS_UNAVAILABLE","id":mid,"detail":str(exc)})
+                            counts["stats_unavailable"]+=1;sample.append(index[k]);continue
                         if str(obj["raw"].get("event_id"))!=mid: raise ValueError("STATS_ID")
                         enriched=provider.enrich_from_statistics({},obj["raw"]);values={}
                         for f in TECH:
@@ -190,7 +261,7 @@ def collect(rows,slots,grant,allowed,limit,output,provider_factory=None):
                 results.append({**slot,"status":"HISTORY_CHECKED","provider_team_id":pid,"domestic":lg,
                                 "provider_history":len(recent),"windows":windows})
         except (ProviderFailure,ValueError) as exc:
-            counts["stopped"]=1;issues.append({"reason":"STOPPED","detail":getattr(exc,"code",str(exc))})
+            counts["stopped"]=1;issues.append({"reason":"STOPPED","code":getattr(exc,"code",type(exc).__name__),"detail":str(exc)})
         finally: provider.close()
         after=json.loads(budget.path.read_text())["attempts"] if budget.path.exists() else before
         counts["requests_this_run"]=after-before
@@ -221,6 +292,8 @@ def finish(rows,slots,results,issues,counts,output):
               "OPERATOR_PRODUCTION_APPROVAL_REQUIRED"]
     if len(results)<len(slots) or any(x.get("status") not in {"HISTORY_CHECKED","HISTORY_REUSED"} for x in results) or any(x.get("status")=="HISTORY_CHECKED" and (x["windows"]["20"]["matches"]<20 or any(v<20 for v in x["windows"]["20"]["coverage"].values())) for x in results): blockers.append("BULLETIN_IDENTITY_OR_COVERAGE_INCOMPLETE")
     if counts.get("stopped"): blockers.append("COLLECTION_STOPPED")
+    if counts.get("history_unavailable") or counts.get("stats_unavailable"): blockers.append("PROVIDER_PARTIAL_FAILURE")
+    if counts.get("new_source_reported_candidates"): blockers.append("NEW_CANDIDATES_INDEPENDENT_REVIEW")
     if not counts.get("fields_added"): blockers.append("NO_NEW_TECHNICAL_FIELDS")
     report={"status":"FINAL_LOCAL_REVIEW","promotion":"NO_GO","rows":len(rows),"coverage":dict(coverage),
             "partitions":receipts,"parquet_bytes":sum(x["parquet"]["bytes"] for x in receipts),
