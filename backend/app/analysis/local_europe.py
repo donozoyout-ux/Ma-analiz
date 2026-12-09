@@ -8,6 +8,9 @@ from app.archive.team_identity import VERIFIED_TEAM_IDS
 from app.jobs.v6_final import ALIASES
 from app.jobs.v511_inventory import norm,pair
 from app.analysis.local_rating import expected
+from app.analysis.local_model_selection import distribution
+from app.analysis.local_calibration import Scores
+from math import exp
 import json
 
 TOP={"en.pl","es.1","it.1","de.bl1","fr.1","be.1","tr.1","pt.1","nl.1","sco.1"}
@@ -21,9 +24,10 @@ class Europe:
         self.count=Counter();self.cup_count=Counter();self.edges=Counter()
         self.names={};self.name_index=defaultdict(set);self.domestic=defaultdict(set)
         self.issues=Counter();self.matched=0;self.cup_rows=0
+        self.samples=[];self.cup_totals=Counter();self.goal_sum=0
         ordered=sorted((r for r in rows if r["date"]<cutoff and r["league"] in TOP|CUPS),key=lambda r:(r["date"],r["league"],r["home_team"],r["away_team"]))
         for _,group in groupby(ordered,key=lambda r:r["date"]):
-            batch=list(group);delta=defaultdict(float)
+            batch=list(group);delta=defaultdict(float);cup_updates=[]
             for row in batch:
                 lg=row["league"];cup=lg in CUPS
                 if cup:self.cup_rows+=1
@@ -35,15 +39,25 @@ class Europe:
                 if cup:
                     if h[0]==a[0]:
                         self.issues["SAME_DOMESTIC_LEAGUE"]+=1;continue
-                    self.edges[tuple(sorted((h[0],a[0])))]+=1
+                    diagnostic=self.diagnose((h[0],"bzzoiro",h[1]),(a[0],"bzzoiro",a[1]))
+                    if diagnostic["eligible"] and sum(self.cup_totals.values())>=30:
+                        self.samples.append({"date":row["date"],"gap":self.ratings[h]-self.ratings[a],"mean":self.goal_sum/sum(self.cup_totals.values()),"frequency":dict(self.cup_totals),"score":[row["home_score"],row["away_score"]]})
+                    cup_updates.append((h,a,row["home_score"],row["away_score"]))
                     self.matched+=1
-                    self.cup_count.update(ids)
                 x,y=row["home_score"],row["away_score"]
                 score=1 if x>y else .5 if x==y else 0
                 d=20*(score-expected(self.ratings[h],self.ratings[a]))
-                delta[h]+=d;delta[a]-=d;self.count.update(ids)
+                delta[h]+=d;delta[a]-=d
                 for side,k in zip(("home","away"),ids):self.names[k]=row[side+"_team"]
             for k,v in delta.items():self.ratings[k]+=v
+            for row in batch:
+                ids=[self.resolve(row,s) for s in ("home","away")]
+                if None not in ids and ids[0]!=ids[1] and not (row["league"] in CUPS and ids[0][0]==ids[1][0]):self.count.update(ids)
+            for h,a,x,y in cup_updates:
+                self.edges[tuple(sorted((h[0],a[0])))]+=1
+                self.cup_count.update((h,a))
+                self.cup_totals[0 if x>y else 1 if x==y else 2]+=1
+                self.goal_sum+=x+y
             # Identity observations become usable only after their date.
             for row in batch:
                 if row["league"] not in TOP:continue
@@ -79,14 +93,62 @@ class Europe:
             new=reached|{y for edge,n in self.edges.items() if n>=MIN_EDGE for x,y in (edge,edge[::-1]) if x in reached}
             if new==reached:return b in reached
             reached=new
+    def diagnose(self,h,a):
+        teams=[];reasons=[]
+        for key in (h,a):
+            if not key or len(key)!=3 or key[1]!="bzzoiro":
+                teams.append({"league":None,"matches":0,"cup_matches":0,"reasons":["IDENTITY_MISSING"]});continue
+            k=(key[0],key[2]);issues=[]
+            if self.count[k]<20:issues.append("TOTAL_HISTORY_SHORT")
+            if self.cup_count[k]<MIN_CLUB:issues.append("CUP_HISTORY_SHORT")
+            teams.append({"league":k[0],"matches":self.count[k],"cup_matches":self.cup_count[k],"reasons":issues})
+        if any(t["league"] is None for t in teams):reasons.append("IDENTITY_MISSING")
+        elif teams[0]["league"]==teams[1]["league"]:reasons.append("SAME_LEAGUE")
+        elif not self.connected(teams[0]["league"],teams[1]["league"]):reasons.append("LEAGUE_CONNECTION_SHORT")
+        return {"eligible":not reasons and not any(t["reasons"] for t in teams),"teams":teams,"reasons":reasons}
     def compare(self,h,a):
-        if not h or not a:return None
+        if not self.diagnose(h,a)["eligible"]:return None
         h=(h[0],h[2]);a=(a[0],a[2])
-        if h[0]==a[0] or not self.connected(h[0],a[0]) or min(self.count[h],self.count[a])<20 or min(self.cup_count[h],self.cup_count[a])<MIN_CLUB:return None
         return {"home":round(self.ratings[h],1),"away":round(self.ratings[a],1),
-                "cup_samples":[self.cup_count[h],self.cup_count[a]],"status":"EXPLORATORY_CONNECTED_ELO",
-                "probabilities":None,"note":"Cross-league ratings not yet calibrated for match probabilities"}
+                "cup_samples":[self.cup_count[h],self.cup_count[a]],"status":"EXPLORATORY_CONNECTED_ELO","probabilities":None}
+    def calibrated(self):
+        return cup_test(self.samples)
+    def predict(self,h,a,report):
+        if not self.diagnose(h,a)["eligible"] or report.get("decision")!="EXPERIMENTAL_CANDIDATE":return {}
+        n=sum(self.cup_totals.values())
+        if n<30:return {}
+        gap=self.ratings[(h[0],h[2])]-self.ratings[(a[0],a[2])]
+        p=cup_probs(gap,self.goal_sum/n,report["selected"])
+        return {"1X2":{"status":"EXPERIMENTAL","model":"EUROPE_"+report["selected"],"probabilities":p,
+                       "labels":["HOME","DRAW","AWAY"],"team_samples":[self.cup_count[(h[0],h[2])],self.cup_count[(a[0],a[2])]],
+                       "league_samples":n,"basis":"EUROPE_CUP_HISTORY","uncertainty":"UNVERIFIED_AS_OF","test":report["holdout"][report["selected"]]}}
     def report(self):
         return {"cup_rows":self.cup_rows,"matched":self.matched,"issues":dict(self.issues),
                 "edges":[{"leagues":list(k),"matches":n,"eligible":n>=MIN_EDGE} for k,n in sorted(self.edges.items())],
                 "minimum_edge":MIN_EDGE,"minimum_club_cup_matches":MIN_CLUB,"publishable":False}
+
+CANDIDATES={"ELO_POISSON":(800.,0.),"ELO_DIXON_COLES":(800.,-.08),"ELO_SHRUNK":(1200.,-.08)}
+def cup_probs(gap,mean,name):
+    scale,rho=CANDIDATES[name]
+    ratio=exp(max(-.8,min(.8,(gap+60)/scale)))
+    return distribution(mean*ratio/(1+ratio),mean/(1+ratio),rho)["1X2"]
+
+def cup_test(samples):
+    days=sorted({s["date"] for s in samples})
+    result={"status":"DATE_ONLY_EXPLORATORY","eligible_samples":len(samples),"validation":{},"holdout":{},"selected":None,
+            "decision":"INSUFFICIENT_OR_BASELINE","publishable":False}
+    if len(days)<10:return result
+    boundary=days[int(len(days)*.7)]
+    validation=Scores();holdout=Scores()
+    for s in samples:
+        x,y=s["score"];y_=0 if x>y else 1 if x==y else 2
+        bucket=validation if s["date"]<boundary else holdout
+        freq=s["frequency"];n=sum(freq.values())
+        bucket.add("FREQUENCY",[(freq.get(i,0)+1)/(n+3) for i in range(3)],y_)
+        for name in CANDIDATES:bucket.add(name,cup_probs(s["gap"],s["mean"],name),y_)
+    v,t=validation.report(),holdout.report()
+    chosen=min(v,key=lambda k:(v[k]["log_loss"],k)) if v else None
+    result.update(holdout_start=boundary,validation=v,holdout=t,selected=chosen)
+    if chosen in CANDIDATES and v[chosen]["matches"]>=100 and t.get(chosen,{}).get("matches",0)>=100 and t[chosen]["log_loss"]<t["FREQUENCY"]["log_loss"] and t[chosen]["brier"]<=t["FREQUENCY"]["brier"]:
+        result["decision"]="EXPERIMENTAL_CANDIDATE"
+    return result

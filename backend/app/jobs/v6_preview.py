@@ -121,6 +121,7 @@ def build(manifest):
     competition=selection.tournament(rows,today)
     states={}
     europe=Europe(rows,today)
+    european_test=europe.calibrated()
     # Freeze model selection before the fixture date; no future-date selection.
     for fixture in fixtures.values():
         source=sources.get(fixture["id"],{})
@@ -138,8 +139,12 @@ def build(manifest):
         keys=[t["rating_key"] for t in fixture["teams"]]
         fixture["hybrid"]=states[day].predict(*(tuple(k) if k else None for k in keys),competition,day)
         fixture["europe_elo"]=europe.compare(*keys)
-    model_receipt=write_isolated({"archive_sha256":Path(manifest).stem,"cutoff":today,"tournament":competition,"promotion":"NO_GO"},ROOT/"model-receipts")
-    summary={"europe":europe.report(),"model_receipt":model_receipt,"ledger":ledger.report(),"model_tournament":competition,"calibration":calibrated,"cross_league":bridges,"rating_scope":"LEAGUE_LOCAL","ranking":{lg:model.rank(lg) for lg in sorted({k[0] for k in model.count})},"backtest":{"exploratory":exploratory,"strict":strict},"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
+        fixture["europe_diagnostics"]=europe.diagnose(*keys)
+        if fixture["competition"].startswith("uefa.") or (all(keys) and keys[0][0]!=keys[1][0]):
+            fixture["hybrid"]={k:{"status":"CUP_MODEL_NOT_VALIDATED","probabilities":None} for k in fixture["hybrid"]}
+            fixture["hybrid"].update(europe.predict(*keys,european_test))
+    model_receipt=write_isolated({"archive_sha256":Path(manifest).stem,"cutoff":today,"tournament":competition,"european_test":european_test,"promotion":"NO_GO"},ROOT/"model-receipts")
+    summary={"european_test":european_test,"europe":europe.report(),"model_receipt":model_receipt,"ledger":ledger.report(),"model_tournament":competition,"calibration":calibrated,"cross_league":bridges,"rating_scope":"LEAGUE_LOCAL","ranking":{lg:model.rank(lg) for lg in sorted({k[0] for k in model.count})},"backtest":{"exploratory":exploratory,"strict":strict},"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
              "missing":missing,"blockers":m["blockers"],"publishable":False,"production":"NO_GO","archive_sha256":Path(manifest).stem}
     return summary,list(fixtures.values())
 

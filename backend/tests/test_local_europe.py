@@ -22,3 +22,20 @@ def test_name_bridge_and_ambiguity():
 
 def test_empty_inbox(tmp_path):
     assert settle_inbox(tmp_path,tmp_path/"ledger")=={"counts":{},"issues":[]}
+
+def test_cup_model_gate_and_diagnostics():
+    from app.analysis.local_europe import cup_test,cup_probs
+    e=Europe([],"2026-12-09")
+    d=e.diagnose(("es.1","bzzoiro",56),("it.1","bzzoiro",69))
+    assert not d["eligible"] and "CUP_HISTORY_SHORT" in d["teams"][1]["reasons"]
+    assert e.predict(("es.1","bzzoiro",56),("it.1","bzzoiro",69),cup_test([]))=={}
+    assert abs(sum(cup_probs(100,2.5,"ELO_DIXON_COLES"))-1)<1e-9
+
+def test_selection_uses_earlier_dates_only():
+    from app.analysis.local_europe import cup_test
+    samples=[{"date":f"2026-01-{i:02}","gap":100,"mean":2.5,"frequency":{0:20,1:10,2:10},"score":[2,0]} for i in range(1,26)]
+    a=cup_test(samples)
+    for s in samples[18:]:s["score"]=[0,3]
+    b=cup_test(samples)
+    assert a["selected"]==b["selected"]
+    assert a["decision"]==b["decision"]=="INSUFFICIENT_OR_BASELINE"
