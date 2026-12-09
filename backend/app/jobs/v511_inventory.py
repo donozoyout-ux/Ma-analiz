@@ -103,7 +103,7 @@ def observation(row, league, season, prefix):
     return key, values, identity
 
 
-def inventory(store, *, max_reads=1000, max_bytes=128_000_000):
+def inventory(store, *, max_reads=1000, max_bytes=128_000_000, on_observation=None):
     objects = store.list_objects("")
     sizes, formats = Counter(), Counter()
     scopes = defaultdict(dict)
@@ -154,6 +154,8 @@ def inventory(store, *, max_reads=1000, max_bytes=128_000_000):
             except (ValueError, TypeError, OverflowError) as exc:
                 row_errors.append({"key":obj.key,"row":index,"reason":str(exc)})
                 continue
+            if on_observation is not None:
+                on_observation(key, values, identity, row, obj.key, index, sha256=hashlib.sha256(data).hexdigest())
             item = scopes[(league,season)].setdefault(key,{"values":defaultdict(set),"rows":0,"identities":set(),"objects":set(),"fixture_rows":0})
             item["rows"] += 1
             item["objects"].add(obj.key)
