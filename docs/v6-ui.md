@@ -1,0 +1,2 @@
+# V6 local dashboard
+Seven local view tabs use existing read-only preview API. Overview, match list and search, existing MatchDashboard and hybrid output, league Elo, actual ledger metrics, archive coverage and missing slots, system model tests. No invented logo, probabilities or result. Existing production navigation unchanged; preview route remains development-only. Archive coverage is from validated manifest. Test locally: npm run typecheck; npm test; start preview backend without record flag and inspect tabs at 390/1440 px. Ledger and archive untouched.

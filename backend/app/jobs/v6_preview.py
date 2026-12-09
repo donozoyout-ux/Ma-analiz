@@ -144,7 +144,7 @@ def build(manifest):
             fixture["hybrid"]={k:{"status":"CUP_MODEL_NOT_VALIDATED","probabilities":None} for k in fixture["hybrid"]}
             fixture["hybrid"].update(europe.predict(*keys,european_test))
     model_receipt=write_isolated({"archive_sha256":Path(manifest).stem,"cutoff":today,"tournament":competition,"european_test":european_test,"promotion":"NO_GO"},ROOT/"model-receipts")
-    summary={"european_test":european_test,"europe":europe.report(),"model_receipt":model_receipt,"ledger":ledger.report(),"model_tournament":competition,"calibration":calibrated,"cross_league":bridges,"rating_scope":"LEAGUE_LOCAL","ranking":{lg:model.rank(lg) for lg in sorted({k[0] for k in model.count})},"backtest":{"exploratory":exploratory,"strict":strict},"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
+    summary={"archive_coverage":m["coverage"],"european_test":european_test,"europe":europe.report(),"model_receipt":model_receipt,"ledger":ledger.report(),"model_tournament":competition,"calibration":calibrated,"cross_league":bridges,"rating_scope":"LEAGUE_LOCAL","ranking":{lg:model.rank(lg) for lg in sorted({k[0] for k in model.count})},"backtest":{"exploratory":exploratory,"strict":strict},"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
              "missing":missing,"blockers":m["blockers"],"publishable":False,"production":"NO_GO","archive_sha256":Path(manifest).stem}
     return summary,list(fixtures.values())
 
