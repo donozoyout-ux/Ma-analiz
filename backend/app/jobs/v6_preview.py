@@ -11,6 +11,7 @@ from app.jobs.v511_inventory import norm, pair
 from app.jobs.v6_final import ALIASES
 from app.jobs.v519_bulletin_history import BULLETIN
 from app.analysis.local_hybrid import HybridState
+from app.analysis.local_europe import Europe
 from app.jobs import v6_prediction_ledger as ledger
 from app.analysis import local_rating as rating, local_calibration as calibration, local_model_selection as selection
 from app.jobs.dynamic_team_history import write_isolated
@@ -119,6 +120,7 @@ def build(manifest):
     bridges=calibration.bridge(rows,today)
     competition=selection.tournament(rows,today)
     states={}
+    europe=Europe(rows,today)
     # Freeze model selection before the fixture date; no future-date selection.
     for fixture in fixtures.values():
         source=sources.get(fixture["id"],{})
@@ -135,8 +137,9 @@ def build(manifest):
         if day not in states:states[day]=HybridState(rows,day)
         keys=[t["rating_key"] for t in fixture["teams"]]
         fixture["hybrid"]=states[day].predict(*(tuple(k) if k else None for k in keys),competition,day)
+        fixture["europe_elo"]=europe.compare(*keys)
     model_receipt=write_isolated({"archive_sha256":Path(manifest).stem,"cutoff":today,"tournament":competition,"promotion":"NO_GO"},ROOT/"model-receipts")
-    summary={"model_receipt":model_receipt,"ledger":ledger.report(),"model_tournament":competition,"calibration":calibrated,"cross_league":bridges,"rating_scope":"LEAGUE_LOCAL","ranking":{lg:model.rank(lg) for lg in sorted({k[0] for k in model.count})},"backtest":{"exploratory":exploratory,"strict":strict},"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
+    summary={"europe":europe.report(),"model_receipt":model_receipt,"ledger":ledger.report(),"model_tournament":competition,"calibration":calibrated,"cross_league":bridges,"rating_scope":"LEAGUE_LOCAL","ranking":{lg:model.rank(lg) for lg in sorted({k[0] for k in model.count})},"backtest":{"exploratory":exploratory,"strict":strict},"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
              "missing":missing,"blockers":m["blockers"],"publishable":False,"production":"NO_GO","archive_sha256":Path(manifest).stem}
     return summary,list(fixtures.values())
 
