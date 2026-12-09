@@ -50,68 +50,7 @@ def coverage(row):
     return result
 
 
-def inventory(store, *, max_reads=1000, max_bytes=128_000_000):
-    """Only list/get. Raw coverage is observational, not verified FINAL status."""
-    objects = store.list_objects("")
-    sizes = Counter()
-    scopes = defaultdict(dict)
-    errors = []
-    unscoped = 0
-    reads = used = 0
-    skipped = 0
-    for obj in objects:
-        sizes[obj.key.split("/")[0]] += obj.size
-        if not obj.key.endswith(".parquet"):
-            continue
-        match = PARTITION.search(obj.key)
-        if not match:
-            unscoped += 1
-            continue
-        season, league = match.groups()
-        if reads >= max_reads or obj.size > max_bytes-used:
-            skipped += 1
-            continue
-        reads += 1
-        used += obj.size
-        try:
-            import pyarrow.parquet as pq
-            data = store.get_object_bounded(obj.key, max(1, obj.size))
-            if len(data) != obj.size:
-                raise ValueError("SIZE_CHANGED")
-            pf = pq.ParquetFile(io.BytesIO(data))
-            if pf.metadata.num_rows > 50000:
-                raise ValueError("ROW_LIMIT")
-            for row in pf.read().to_pylist():
-                day = row.get("date") or row.get("source_date")
-                if not day and row.get("kickoff_utc"):
-                    dt = datetime.fromisoformat(str(row["kickoff_utc"]).replace("Z", "+00:00"))
-                    if dt.tzinfo is None:
-                        raise ValueError("KICKOFF_TIMEZONE")
-                    day = dt.astimezone(ISTANBUL).date().isoformat()
-                key = match_key(league, season, day, row.get("home_team"), row.get("away_team"))
-                item = scopes[(league, season)].setdefault(key, defaultdict(set))
-                for field, value in coverage(row).items():
-                    if value is not None:
-                        item[field].add(value)
-        except Exception as exc:
-            errors.append({"key": obj.key, "error": type(exc).__name__})
-    report = []
-    for (league, season), rows in sorted(scopes.items()):
-        counts = {field: sum(len(x[field]) == 1 for x in rows.values()) for field in ("score","corners","yellow_cards","red_cards")}
-        report.append({"league": league, "season": season, "candidate_matches": len(rows),
-                       "observed": counts, "missing_or_conflicting": {k: len(rows)-v for k,v in counts.items()},
-                       "score_conflicts": sum(len(x["score"]) > 1 for x in rows.values())})
-    total = sum(sizes.values())
-    return {"status": "PARTIAL" if skipped or errors or unscoped else "LISTED_AND_SCANNED",
-            "bucket_listed_bytes": total, "objects": len(objects), "bytes_by_prefix": dict(sizes),
-            "warning_5gb": total >= 5_000_000_000, "review_7gb": total >= 7_000_000_000,
-            "future_publish_block_8gb": total >= 8_000_000_000,
-            "headroom_to_8gb": max(0, 8_000_000_000-total),
-            "read_objects": reads, "read_bytes_budgeted": used, "skipped_parquet": skipped,
-            "unscoped_parquet": unscoped, "errors": errors, "scopes": report,
-            "candidate_matches_not_verified_unique": sum(x["candidate_matches"] for x in report),
-            "note": "Exact normalized names only; alias reconciliation and manifest verification pending. Missing partitions are not assumed empty.",
-            "promotion": "NO_GO", "r2_writes": 0, "postgresql_writes": 0}
+from app.jobs.v511_inventory import inventory
 
 
 def plan():
@@ -227,14 +166,18 @@ def main(argv=None):
     p.add_argument("--season")
     p.add_argument("--before", type=date.fromisoformat, default=date(2026,12,7))
     p.add_argument("--max-requests", type=int, default=20)
-    p.add_argument("--max-reads", type=int, default=1000)
+    p.add_argument("--max-reads", type=int, default=20000)
     p.add_argument("--output", type=Path, default=Path(".local/v511"))
     a = p.parse_args(argv)
     if a.inventory:
         if not a.allow_r2_read or not 1 <= a.max_reads <= 20000:
             p.error("explicit R2 read approval and read cap required")
         from app.storage.r2 import R2ObjectStore
-        report = inventory(R2ObjectStore(), max_reads=a.max_reads)
+        store = R2ObjectStore()
+        try:
+            report = inventory(store, max_reads=a.max_reads)
+        finally:
+            store.client.close()
     elif a.source and a.allow_provider_requests:
         if not a.approval or not a.league:
             p.error("reviewed source approval required")

@@ -4,6 +4,7 @@ on:
     paths:
       - 'backend/app/jobs/dynamic_team_history.py'
       - 'backend/app/jobs/v511_history.py'
+      - 'backend/app/jobs/v511_inventory.py'
       - 'backend/tests/test_v511_history.py'
       - 'backend/app/jobs/v510_three_league_archive.py'
       - 'backend/tests/test_v510_three_league_archive.py'
