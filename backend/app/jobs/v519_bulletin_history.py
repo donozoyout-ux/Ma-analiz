@@ -118,7 +118,7 @@ class Session:
             obj=self.request("events",args,lambda:self.provider.list_events(**{**args,"date_from":begin,"date_to":end}))
             page=obj["raw"];batch=page["results"]
             if not isinstance(batch,list) or len(batch)>200: raise ValueError("EVENT_PAGE")
-            rows.extend((x,obj["observed_at"],prev.sha(json.dumps(obj,sort_keys=True,ensure_ascii=False).encode())) for x in batch)
+            rows.extend((x,obj["observed_at"],prev.sha(json.dumps(obj,sort_keys=True,ensure_ascii=False,allow_nan=False).encode())) for x in batch)
             if not page.get("next"): return rows
             if not batch: raise ValueError("PAGINATION_STALLED")
             offset+=len(batch)
@@ -176,7 +176,7 @@ def run(manifest,bulletin,output,approval=None,limit=100):
     index={ready.archive_key(r):r for r in rows};aliases=defaultdict(list)
     for k,row in index.items():
         aliases[(k[:3],norm(row["home_team"]),norm(row["away_team"]))].append(k)
-    pending=[];events={};conflicts=[];counts=Counter();target_results=[]
+    pending=[];events={};conflicts=[];counts=Counter();target_results=[];blocked_ids=set()
     with old.Budget(Path(".local/v518/quota"),limit) as budget:
         # Reserve on EVERY low-level request, including pagination and failed attempts.
         class Metered(BzzoiroProvider):
@@ -195,7 +195,7 @@ def run(manifest,bulletin,output,approval=None,limit=100):
                 if lg not in allowed: continue
                 if target["competition"].startswith("uefa.") and cups.get(target["team"])!=lg:
                     target_results.append({"team":target["team"],"status":"CUP_REVIEW_REQUIRED"});continue
-                cutoff=date.fromisoformat(target["fixture_date"])
+                cutoff=min(date.fromisoformat(target["fixture_date"]),datetime.now(ISTANBUL).date())
                 pid=identity_for(target,session,cutoff)
                 if pid is None:
                     target_results.append({"team":target["team"],"status":"PROVIDER_ID_UNRESOLVED"});continue
@@ -223,12 +223,13 @@ def run(manifest,bulletin,output,approval=None,limit=100):
                 for rank,item in enumerate(recent,1):
                     k,mid,score,sides,stamp,digest=item
                     if mid in events and events[mid][:3]!=item[:3]:
-                        conflicts.append({"reason":"PROVIDER_EVENT_CONFLICT","id":mid});continue
+                        conflicts.append({"reason":"PROVIDER_EVENT_CONFLICT","id":mid});blocked_ids.add(mid);continue
                     events[mid]=item
                     pending.append((rank,mid))
             ranks={}
             for rank,mid in pending:ranks[mid]=min(rank,ranks.get(mid,rank))
             for mid in sorted(ranks,key=lambda x:(ranks[x],x)):
+                if mid in blocked_ids: continue
                 k,_,score,sides,stamp,digest=events[mid]
                 row=index.get(k)
                 if row is None:
