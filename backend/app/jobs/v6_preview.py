@@ -9,11 +9,12 @@ from fastapi import FastAPI, HTTPException
 from app.jobs import v514_history as txt, v515_archive as stage, v516_readiness as ready, v517_evidence as ev
 from app.jobs.v511_inventory import norm, pair
 from app.jobs.v6_final import ALIASES
+from app.analysis import local_rating as rating
 from app.jobs.dynamic_team_history import write_isolated
 
 ROOT=Path(".local/v6-final")
 MANIFEST=ROOT/"manifests/26fb6ced0378fda08540211905f0ee1183aaff12aebfba51a1bbf46474aceb0d.json"
-FIELDS=("corners_for","corners_against","yellow_cards","red_cards")
+FIELDS=("corners_for","corners_against","yellow_cards","red_cards","first_half_corners_for","first_half_corners_against")
 
 def read_archive(manifest):
     manifest=Path(manifest)
@@ -76,7 +77,10 @@ def profile(rows,lg,name,cutoff,pid=None):
 def build(manifest):
     m,rows,detail=read_archive(manifest)
     slots=detail["slots"];by_slot={(s["fixture_id"],s["team"]):s for s in detail["collection"]}
-    fixtures={};coverage=Counter();missing=[]
+    fixtures={};coverage=Counter();missing=[];models={}
+    def model_at(day):
+        if day not in models:models[day]=rating.replay(rows,day)
+        return models[day][0]
     for s in slots:
         key=(s["fixture_id"],s["team"]);item=by_slot.get(key,{})
         lg=item.get("domestic") if item.get("status") in {"HISTORY_CHECKED","HISTORY_REUSED"} else None
@@ -87,6 +91,9 @@ def build(manifest):
         else:
             p=profile([],"",s["team"],cutoff)
         flags={}
+        model=model_at(cutoff.date().isoformat())
+        p["rating"]=model.team((lg,"bzzoiro",pid)) if lg and pid else None
+        p["rating_key"]=[lg,"bzzoiro",pid] if lg and pid else None
         for n in ("5","10","20"):
             win=p["technical"]["windows"][n]
             flags[n]=win["fixtures"]==int(n) and all(v is not None and v["matches"]==int(n) for v in win["metrics"].values())
@@ -94,7 +101,16 @@ def build(manifest):
         if not flags["20"]: missing.append({"fixture_id":s["fixture_id"],"team":s["team"],"status":item.get("status","NOT_CHECKED"),"windows":flags})
         fixtures.setdefault(s["fixture_id"],{"id":s["fixture_id"],"date":s["fixture_date"],"competition":s["competition"],"teams":[]})["teams"].append(p)
     if any(len(f["teams"])!=2 for f in fixtures.values()): raise ValueError("PREVIEW_FIXTURE_SIDES")
-    summary={"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
+    for fixture in fixtures.values():
+        day=min(fixture["date"],date.today().isoformat())
+        model=model_at(day)
+        teams=fixture["teams"];keys=[t["rating_key"] for t in teams]
+        fixture["poisson"]=model.model(*[tuple(k) for k in keys]) if all(keys) and keys[0][0]==keys[1][0] else None
+        fixture["bot"]={str(n):rating.comment(teams,n) for n in (5,10,20)}
+    today=date.today().isoformat()
+    model,exploratory=rating.replay(rows,today)
+    _,strict=rating.replay(rows,today,strict=True)
+    summary={"rating_scope":"LEAGUE_LOCAL","ranking":{lg:model.rank(lg) for lg in sorted({k[0] for k in model.count})},"backtest":{"exploratory":exploratory,"strict":strict},"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
              "missing":missing,"blockers":m["blockers"],"publishable":False,"production":"NO_GO","archive_sha256":Path(manifest).stem}
     return summary,list(fixtures.values())
 

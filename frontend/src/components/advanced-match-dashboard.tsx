@@ -125,11 +125,11 @@ export function EvaluationCard({ teams, scores, label }: {
   </article>;
 }
 
-function CommentaryCard({ commentary }: { commentary?: Commentary | null }) {
+function CommentaryCard({ commentary, sourceReported }: { commentary?: Commentary | null; sourceReported?: boolean }) {
   const claims = commentary && [...new Map(Object.values(commentary.sections).flat()
     .map(claim => [claim.evidence_id, claim.text]))];
-  return <article className={`${css.dashboardCard} ${css.commentary}`} aria-label="İstatistiksel AI yorumu">
-    <h2><MessageSquareText size={21} aria-hidden="true" /> İstatistiksel AI yorumu</h2>
+  return <article className={`${css.dashboardCard} ${css.commentary}`} aria-label={sourceReported ? "MA-ANALİZ Bot" : "İstatistiksel AI yorumu"}>
+    <h2><MessageSquareText size={21} aria-hidden="true" /> {sourceReported ? "MA-ANALİZ Bot" : "İstatistiksel AI yorumu"}</h2>
     {claims?.length ? <ul>{claims.map(([id, statement]) => <li key={id}>{statement}</li>)}</ul>
       : <p className={css.empty}>Bu maç için arşivlenmiş AI yorumu bulunamadı.</p>}
   </article>;
@@ -137,6 +137,7 @@ function CommentaryCard({ commentary }: { commentary?: Commentary | null }) {
 
 const technicalCards = [
   { label: "Korner", style: "corner", fields: [["corners_for", "Kazanılan"], ["corners_against", "Rakip"]] },
+  { label: "İlk yarı korner", style: "corner", fields: [["first_half_corners_for", "Kazanılan"], ["first_half_corners_against", "Rakip"]] },
   { label: "Sarı kart", style: "yellow", fields: [["yellow_cards", "Sarı kart"]] },
   { label: "Kırmızı kart", style: "red", fields: [["red_cards", "Kırmızı kart"]] },
 ] as const;
@@ -151,7 +152,7 @@ function TechnicalCards({ teams, size, sourceReported }: { teams: Pair<TeamProfi
           <button key={key} type="button" aria-pressed={venue === key} onClick={() => setVenue(key)}>{label}</button>)}
       </div>
     </header>
-    {technicalCards.map(card => <article key={card.label} className={css.dashboardCard}>
+    {technicalCards.filter(card => sourceReported || card.label !== "İlk yarı korner").map(card => <article key={card.label} className={css.dashboardCard}>
       <h2><Shield size={20} data-stat={card.style} aria-hidden="true" /> {card.label}</h2>
       <ul>{teams.map((team, index) => {
         const metrics = team.technical?.windows?.[size]?.[venue];
@@ -201,7 +202,7 @@ export function MatchDashboard({ teams, scores, advantage, commentary, selectedS
     <GoalChart teams={teams} samples={[verifiedWindow(teams[0], size), verifiedWindow(teams[1], size)]} />
     <VenueChart teams={teams} />
     <EvaluationCard teams={teams} scores={scores} label={advantage} />
-    <CommentaryCard commentary={commentary} />
+    <CommentaryCard commentary={commentary} sourceReported={sourceReported} />
     <TechnicalCards teams={teams} size={size} sourceReported={sourceReported} />
   </div>;
 }
