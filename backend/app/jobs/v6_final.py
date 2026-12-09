@@ -22,6 +22,28 @@ TECH=old.TECH
 LEAGUES=old.LEAGUES
 OUTPUT=Path(".local/v6-final")
 
+# Explicit source-name translations; not fuzzy club matching.
+ALIASES={
+ "Atletico Madrid":("es.1",("Atlético Madrid","Club Atlético de Madrid")),
+ "FC Arsenal":("en.pl",("Arsenal","Arsenal FC")),
+ "FC Liverpool":("en.pl",("Liverpool FC","Liverpool")),
+ "Fenerbahçe SK":("tr.1",("Fenerbahçe",)),
+ "Inter Mailand":("it.1",("Inter","FC Internazionale Milano")),
+ "AC Mailand":("it.1",("AC Milan","Milan")),
+ "Ajax Amsterdam":("nl.1",("Ajax","AFC Ajax")),
+ "Atalanta Bergamo":("it.1",("Atalanta","Atalanta BC")),
+ "Benfica Lissabon":("pt.1",("Benfica","SL Benfica")),
+ "Besiktas Istanbul":("tr.1",("Beşiktaş","Beşiktaş JK")),
+ "Brighton & Hove Albion F.C.":("en.pl",("Brighton & Hove Albion","Brighton & Hove Albion FC")),
+ "Celtic Glasgow":("sco.1",("Celtic","Celtic FC")),
+ "FC Getafe":("es.1",("Getafe","Getafe CF")),
+ "FC Twente Enschede":("nl.1",("FC Twente","Twente")),
+ "Heart of Midlothian FC":("sco.1",("Heart of Midlothian","Hearts")),
+ "Juventus Turin":("it.1",("Juventus","Juventus FC")),
+ "Olympique Lyon":("fr.1",("Olympique Lyonnais",)),
+ "Stade Rennes":("fr.1",("Rennes","Stade Rennais","Stade Rennais FC 1901")),
+ "VV Sint-Truiden":("be.1",("Sint-Truidense VV","STVV")),
+}
 def identity_candidates(slots, catalogs):
     """Exact name or existing reviewed ID, no fuzzy acceptance.
     Cup candidates require operator-confirmed domestic scope.
@@ -31,12 +53,16 @@ def identity_candidates(slots, catalogs):
         name=slot["team"]; candidates=set()
         for lg,teams in catalogs.items():
             if not slot["competition"].startswith("uefa.") and lg!=slot["competition"]: continue
-            mapped=resolve_verified_team_id(lg,name)
+            aliases=ALIASES.get(name)
+            if aliases and lg!=aliases[0]: continue
+            variants=(name,*(aliases[1] if aliases else ()))
+            mapped={resolve_verified_team_id(lg,n) for n in variants}-{None}
+            if len(mapped)>1: continue
             for row in teams:
                 if not positive_id(row.get("id")) or not isinstance(row.get("name"),str): continue
                 pid=int(row["id"])
                 if row.get("league_id") is not None and str(row["league_id"])!=LEAGUES[lg]: continue
-                if norm(row["name"])==norm(name) or mapped==pid:
+                if norm(row["name"]) in {norm(n) for n in variants} or pid in mapped:
                     candidates.add((lg,pid))
         out.append({**slot,"provider_candidates":sorted(candidates)})
     return out
@@ -52,11 +78,12 @@ def approval(path):
     if type(quota) is not int or not 1<=quota<=6500: raise ValueError("CONFIRMED_QUOTA_REQUIRED")
     return obj,allowed,quota
 
-def choose(slot,cups):
+def choose(slot,cups,allow_exact=False):
     candidates=slot["provider_candidates"]
     if slot["competition"].startswith("uefa."):
         approved=cups.get(slot["team"])
-        if not isinstance(approved,dict): return None
+        if not isinstance(approved,dict):
+            return candidates[0] if allow_exact and len(candidates)==1 else None
         selected=(approved.get("league"),approved.get("provider_team_id"))
         return selected if selected in candidates else None
     return candidates[0] if len(candidates)==1 else None
@@ -91,13 +118,14 @@ def collect(rows,slots,grant,allowed,limit,output,provider_factory=None):
                 catalogs[lg]=obj["raw"]
             resolved=identity_candidates(slots,catalogs)
             for slot in sorted(resolved,key=lambda x:(x["fixture_date"],x["team"],x["competition"])):
-                selected=choose(slot,grant.get("cup_identities",{}))
+                selected=choose(slot,grant.get("cup_identities",{}),grant.get("allow_exact_cup_candidates") is True)
                 if selected is None:
                     results.append({**slot,"status":"IDENTITY_REVIEW_REQUIRED"});continue
                 lg,pid=selected
                 cutoff=min(date.fromisoformat(slot["fixture_date"]),datetime.now(ISTANBUL).date())
                 target=(lg,pid,cutoff)
-                if target in done: continue
+                if target in done:
+                    results.append({**slot,"status":"HISTORY_REUSED","provider_team_id":pid,"domestic":lg});continue
                 done.add(target);history={}
                 y=cutoff.year if cutoff.month>=7 else cutoff.year-1
                 bad=set()
@@ -117,6 +145,8 @@ def collect(rows,slots,grant,allowed,limit,output,provider_factory=None):
                         history[mid]=item
                         seen_events[mid]=item[:3]
                 recent=sorted((x for mid,x in history.items() if mid not in bad),key=lambda x:x[0][2],reverse=True)[:20]
+                if not recent:
+                    results.append({**slot,"status":"EVENT_IDENTITY_UNPROVEN"});continue
                 sample=[]
                 for k,mid,score,sides,stamp,digest in recent:
                     if k in blocked:
@@ -189,7 +219,7 @@ def finish(rows,slots,results,issues,counts,output):
     blockers=["EIGHT_PRIOR_SCORE_CONFLICTS_UNRESOLVED","INDEPENDENT_FINAL_VERIFICATION",
               "PRODUCTION_REUSE_PERMISSION_REVIEW","LIVE_READER_INTEGRATION_AND_BROWSER_QA_NOT_RUN",
               "OPERATOR_PRODUCTION_APPROVAL_REQUIRED"]
-    if len(results)<len(slots) or any(x.get("status")!="HISTORY_CHECKED" for x in results): blockers.append("BULLETIN_IDENTITY_OR_COVERAGE_INCOMPLETE")
+    if len(results)<len(slots) or any(x.get("status") not in {"HISTORY_CHECKED","HISTORY_REUSED"} for x in results) or any(x.get("status")=="HISTORY_CHECKED" and (x["windows"]["20"]["matches"]<20 or any(v<20 for v in x["windows"]["20"]["coverage"].values())) for x in results): blockers.append("BULLETIN_IDENTITY_OR_COVERAGE_INCOMPLETE")
     if counts.get("stopped"): blockers.append("COLLECTION_STOPPED")
     if not counts.get("fields_added"): blockers.append("NO_NEW_TECHNICAL_FIELDS")
     report={"status":"FINAL_LOCAL_REVIEW","promotion":"NO_GO","rows":len(rows),"coverage":dict(coverage),
@@ -205,12 +235,31 @@ def finish(rows,slots,results,issues,counts,output):
 def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--run",action="store_true")
+    p.add_argument("--discover-cached",action="store_true",help="Read verified saved team catalogues; zero provider calls")
     p.add_argument("--approvals",type=Path)
     p.add_argument("--max-requests",type=int,default=100)
     p.add_argument("--output",type=Path,default=OUTPUT)
     a=p.parse_args(argv)
     rows,b=old.load(old.MANIFEST,old.BULLETIN)
     slots,_,_=old.coverage(rows,b)
+    if a.discover_cached:
+        catalogs={}
+        for lg,pid in LEAGUES.items():
+            params={"league":pid}
+            key=prev.sha(json.dumps(["teams",params],sort_keys=True).encode())
+            ptr=a.output/"checkpoints"/(key+".json")
+            if not ptr.exists(): continue
+            receipt=json.loads(ptr.read_text(encoding="utf-8"))
+            path=Path(receipt["path"])
+            if not path.resolve().is_relative_to((a.output/"evidence").resolve()) or path.stem!=receipt["sha256"]: raise ValueError("CACHE_PATH")
+            obj=txt.checked_json(path)
+            if obj["kind"]!="teams" or obj["params"]!=params: raise ValueError("CACHE_SCOPE")
+            catalogs[lg]=obj["raw"]
+        resolved=identity_candidates(slots,catalogs)
+        candidate_counts=Counter(len(x["provider_candidates"]) for x in resolved)
+        report={"status":"CACHED_DISCOVERY","slots":resolved,"promotion":"NO_GO"}
+        print(json.dumps({"status":"CACHED_DISCOVERY","counts":dict(candidate_counts),"catalogues":len(catalogs),"report":write_isolated(report,a.output/"reports"),"provider_requests":0},ensure_ascii=False))
+        return
     if a.run:
         if not a.approvals:p.error("explicit source permission and quota approval required")
         grant,allowed,quota=approval(a.approvals)

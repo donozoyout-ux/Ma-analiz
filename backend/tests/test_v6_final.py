@@ -19,3 +19,16 @@ def test_exact_only():
     s={"team":"Unknown FC","competition":"uefa.cl"}
     out=job.identity_candidates([s],{"en.pl":[{"id":42,"name":"Unknown"}]})[0]
     assert out["provider_candidates"]==[]
+
+
+def test_explicit_translated_names():
+    slots=[{"team":"FC Arsenal","competition":"uefa.cl"},{"team":"Benfica Lissabon","competition":"uefa.el"}]
+    catalogs={"en.pl":[{"id":18,"name":"Arsenal FC"}],"pt.1":[{"id":37,"name":"SL Benfica"}]}
+    result=job.identity_candidates(slots,catalogs)
+    assert result[0]["provider_candidates"]==[("en.pl",18)]
+    assert result[1]["provider_candidates"]==[("pt.1",37)]
+    assert job.choose(result[0],{},True)==("en.pl",18)
+
+def test_exact_cup_ambiguous_stays_blocked():
+    s={"competition":"uefa.cl","team":"Other","provider_candidates":[("en.pl",1),("it.1",2)]}
+    assert job.choose(s,{},True) is None
