@@ -1,0 +1,117 @@
+"""Local-only V6 preview API; never imports production app or storage clients."""
+import argparse
+from collections import Counter
+from datetime import date
+from pathlib import Path
+import json
+
+from fastapi import FastAPI, HTTPException
+from app.jobs import v514_history as txt, v515_archive as stage, v516_readiness as ready, v517_evidence as ev
+from app.jobs.v511_inventory import norm, pair
+from app.jobs.v6_final import ALIASES
+from app.jobs.dynamic_team_history import write_isolated
+
+ROOT=Path(".local/v6-final")
+MANIFEST=ROOT/"manifests/26fb6ced0378fda08540211905f0ee1183aaff12aebfba51a1bbf46474aceb0d.json"
+FIELDS=("corners_for","corners_against","yellow_cards","red_cards")
+
+def read_archive(manifest):
+    manifest=Path(manifest)
+    m=txt.checked_json(manifest)
+    if m["status"]!="FINAL_LOCAL_REVIEW" or any(m.get(k)!=0 for k in ("r2_writes","postgresql_writes","render_operations")):
+        raise ValueError("PREVIEW_MANIFEST_SCOPE")
+    root=manifest.parent.parent
+    rows=[];keys=set();counts=Counter()
+    for p in m["partitions"]:
+        for row in stage.read_receipt(p["parquet"],root):
+            k=ready.archive_key(row)
+            if k in keys or k[:2]!=(p["league"],p["season"]): raise ValueError("PREVIEW_PARTITION")
+            keys.add(k);rows.append(row)
+            for f in ready.FIELDS: counts[f]+=int(pair([row.get("home_"+f),row.get("away_"+f)]) is not None)
+    if len(rows)!=m["rows"] or dict(counts)!=m["coverage"]: raise ValueError("PREVIEW_COUNT")
+    receipt=m["detail"];path=Path(receipt["path"])
+    if not path.resolve().is_relative_to((root/"reports").resolve()) or path.stem!=receipt["sha256"]: raise ValueError("PREVIEW_DETAIL_PATH")
+    detail=txt.checked_json(path)
+    if len(detail["slots"])!=m["bulletin_slots"]: raise ValueError("PREVIEW_SLOTS")
+    return m,rows,detail
+
+def team_rows(rows,lg,name,pid=None):
+    variants={norm(name)}
+    alias=ALIASES.get(name)
+    if alias and alias[0]==lg: variants.update(norm(x) for x in alias[1])
+    output=[]
+    for row in rows:
+        if row["league"]!=lg: continue
+        hit=[]
+        for side in ("home","away"):
+            token=json.loads(row[side+"_identity"])
+            if (pid is not None and token==["bzzoiro",pid]) or (norm(row[side+"_team"]) in variants and (pid is None or token[0]=="name" or token==["bzzoiro",pid])):
+                hit.append(side)
+        if len(hit)==1: output.append({**row,hit[0]+"_team":name})
+    return output
+
+def metrics(window):
+    result={}
+    for f in FIELDS:
+        v=window.get(f,{})
+        if v.get("sample_size",0)>0 and v.get("average") is not None:
+            result[f]={"average":v["average"],"matches":v["sample_size"],"total":v["total"]}
+        else: result[f]=None
+    return result
+
+def profile(rows,lg,name,cutoff,pid=None):
+    p=ev.safe_profile(team_rows(rows,lg,name,pid),lg,name,cutoff)
+    preview=p["preview"]
+    windows={}
+    for n in ("5","10","20"):
+        tw=preview["technical_windows"][n]
+        venue=preview.get("technical_venue_windows",{}).get(n,{})
+        windows[n]={"fixtures":tw["matches"],"metrics":metrics(tw),"home":metrics(venue.get("home",{})),"away":metrics(venue.get("away",{}))}
+    return {"team":name,"windows":preview["windows"],"home":preview["home"],"away":preview["away"],
+            "technical":{"status":"AVAILABLE" if any(v for w in windows.values() for v in w["metrics"].values()) else "NOT_AVAILABLE","windows":windows},
+            "strict_eligible":p["strict"]["coverage"]["eligible"],"raw_technical_windows":preview["technical_windows"]}
+
+def build(manifest):
+    m,rows,detail=read_archive(manifest)
+    slots=detail["slots"];by_slot={(s["fixture_id"],s["team"]):s for s in detail["collection"]}
+    fixtures={};coverage=Counter();missing=[]
+    for s in slots:
+        key=(s["fixture_id"],s["team"]);item=by_slot.get(key,{})
+        lg=item.get("domestic") if item.get("status") in {"HISTORY_CHECKED","HISTORY_REUSED"} else None
+        pid=item.get("provider_team_id")
+        cutoff=ready.cutoff_at(min(date.fromisoformat(s["fixture_date"]),date.today()))
+        if lg and pid:
+            p=profile(rows,lg,s["team"],cutoff,pid)
+        else:
+            p=profile([],"",s["team"],cutoff)
+        flags={}
+        for n in ("5","10","20"):
+            win=p["technical"]["windows"][n]
+            flags[n]=win["fixtures"]==int(n) and all(v is not None and v["matches"]==int(n) for v in win["metrics"].values())
+            coverage["full_"+n]+=int(flags[n])
+        if not flags["20"]: missing.append({"fixture_id":s["fixture_id"],"team":s["team"],"status":item.get("status","NOT_CHECKED"),"windows":flags})
+        fixtures.setdefault(s["fixture_id"],{"id":s["fixture_id"],"date":s["fixture_date"],"competition":s["competition"],"teams":[]})["teams"].append(p)
+    if any(len(f["teams"])!=2 for f in fixtures.values()): raise ValueError("PREVIEW_FIXTURE_SIDES")
+    summary={"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
+             "missing":missing,"blockers":m["blockers"],"publishable":False,"production":"NO_GO","archive_sha256":Path(manifest).stem}
+    return summary,list(fixtures.values())
+
+def create_app(summary,fixtures):
+    app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+    @app.get("/api/v1/v6-preview")
+    def preview():
+        return {"summary":summary,"fixtures":fixtures}
+    return app
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--manifest",type=Path,default=MANIFEST)
+    p.add_argument("--serve",action="store_true")
+    a=p.parse_args()
+    summary,fixtures=build(a.manifest)
+    report=write_isolated({**summary,"promotion":"NO_GO"},ROOT/"preview-reports")
+    print(json.dumps({**summary,"missing_count":len(summary["missing"]),"report":report},ensure_ascii=False),flush=True)
+    if a.serve:
+        import uvicorn
+        uvicorn.run(create_app(summary,fixtures),host="127.0.0.1",port=8000)
+if __name__=="__main__":main()

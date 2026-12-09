@@ -13,6 +13,8 @@ on:
       - 'backend/app/jobs/v518_technical.py'
       - 'backend/app/jobs/v519_bulletin_history.py'
       - 'backend/app/jobs/v6_final.py'
+      - 'backend/app/jobs/v6_preview.py'
+      - 'backend/tests/test_v6_preview.py'
       - 'backend/tests/test_v6_final.py'
       - 'backend/tests/test_v519_bulletin_history.py'
       - 'backend/tests/test_v518_technical.py'
@@ -54,4 +56,4 @@ jobs:
         env:
           AUTO_RETENTION_DELETE_ENABLED: 'false'
           OPERATIONAL_DELETE_ENABLED: 'false'
-        run: python -m pytest tests/test_dynamic_team_history.py tests/test_v59_three_league_pilot.py tests/test_bzzoiro.py tests/test_v510_three_league_archive.py tests/test_v511_history.py tests/test_v512_history.py tests/test_v513_reconcile.py tests/test_v514_history.py tests/test_v515_archive.py tests/test_v516_readiness.py tests/test_v517_evidence.py tests/test_v518_technical.py tests/test_v519_bulletin_history.py tests/test_v6_final.py -q
+        run: python -m pytest tests/test_dynamic_team_history.py tests/test_v59_three_league_pilot.py tests/test_bzzoiro.py tests/test_v510_three_league_archive.py tests/test_v511_history.py tests/test_v512_history.py tests/test_v513_reconcile.py tests/test_v514_history.py tests/test_v515_archive.py tests/test_v516_readiness.py tests/test_v517_evidence.py tests/test_v518_technical.py tests/test_v519_bulletin_history.py tests/test_v6_final.py tests/test_v6_preview.py -q

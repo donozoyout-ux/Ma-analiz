@@ -42,7 +42,7 @@ export function MatchBanner({ teams, context, kickoff }: {
   </header>;
 }
 
-function FormLine({ team, size, index }: { team: TeamProfile; size: Window; index: number }) {
+function FormLine({ team, size, index, sourceReported }: { team: TeamProfile; size: Window; index: number; sourceReported?: boolean }) {
   const sample = verifiedWindow(team, size);
   const count = team.windows?.[size]?.matches;
   const form = sample?.form?.flatMap(value => outcomes[value] ? [{ value, label: outcomes[value] }] : []);
@@ -52,7 +52,7 @@ function FormLine({ team, size, index }: { team: TeamProfile; size: Window; inde
       {form.map(({ value, label }, i) => <li key={i} data-result={value} aria-label={label[1]} title={label[1]}>{label[0]}</li>)}
     </ol> : <p className={css.empty}>
       {count === undefined ? "Örneklem bilgisi yok." : count < size
-        ? `${count} / ${size} doğrulanmış maç. Bu pencere için veri yetersiz.` : "Maç sonuçları bulunamadı."}
+        ? `${count} / ${size} ${sourceReported ? "kaynak bildirimli" : "doğrulanmış"} maç. Bu pencere için veri yetersiz.` : "Maç sonuçları bulunamadı."}
     </p>}
   </section>;
 }
@@ -141,7 +141,7 @@ const technicalCards = [
   { label: "Kırmızı kart", style: "red", fields: [["red_cards", "Kırmızı kart"]] },
 ] as const;
 
-function TechnicalCards({ teams, size }: { teams: Pair<TeamProfile>; size: Window }) {
+function TechnicalCards({ teams, size, sourceReported }: { teams: Pair<TeamProfile>; size: Window; sourceReported?: boolean }) {
   const [venue, setVenue] = useState<"metrics" | "home" | "away">("metrics");
   return <section className={css.technical} aria-label="Korner ve kart kapsamı">
     <header className={css.technicalHeader}>
@@ -166,7 +166,7 @@ function TechnicalCards({ teams, size }: { teams: Pair<TeamProfile>; size: Windo
                   maximum={maximum} unit="/ maç" away={index === 1} />
                 <span>{metric.matches} maç{hasNumber(metric.total) && <> · Toplam <b>{metricValue(metric.total)}</b></>}</span>
               </div>
-              : <p className={css.empty} key={key}>{card.fields.length > 1 ? `${label} · ` : ""}Doğrulanmış veri yok.</p>;
+              : <p className={css.empty} key={key}>{card.fields.length > 1 ? `${label} · ` : ""}{sourceReported ? "Kaynak verisi yok." : "Doğrulanmış veri yok."}</p>;
           })}
         </li>;
       })}</ul>
@@ -174,11 +174,12 @@ function TechnicalCards({ teams, size }: { teams: Pair<TeamProfile>; size: Windo
   </section>;
 }
 
-export function MatchDashboard({ teams, scores, advantage, commentary, selectedSize, onSizeChange }: {
+export function MatchDashboard({ teams, scores, advantage, commentary, selectedSize, onSizeChange, sourceReported }: {
   teams: Pair<TeamProfile>; scores?: Pair<number>; advantage?: string;
   commentary?: Commentary | null;
   selectedSize?: Window;
   onSizeChange?: (size: Window) => void;
+  sourceReported?: boolean;
 }) {
   const [localSize, setSize] = useState<Window>(5);
   const size = selectedSize ?? localSize;
@@ -192,7 +193,7 @@ export function MatchDashboard({ teams, scores, advantage, commentary, selectedS
         </div>
       </header>
       <div className={css.formTeams} aria-live="polite">
-        {teams.map((team, index) => <FormLine key={team.team} team={team} index={index} size={size} />)}
+        {teams.map((team, index) => <FormLine key={team.team} team={team} index={index} size={size} sourceReported={sourceReported} />)}
       </div>
       <div className={css.legend}>{Object.entries(outcomes).map(([key, [, label]]) =>
         <span key={key} data-tone={key}>{label}</span>)}</div>
@@ -201,6 +202,6 @@ export function MatchDashboard({ teams, scores, advantage, commentary, selectedS
     <VenueChart teams={teams} />
     <EvaluationCard teams={teams} scores={scores} label={advantage} />
     <CommentaryCard commentary={commentary} />
-    <TechnicalCards teams={teams} size={size} />
+    <TechnicalCards teams={teams} size={size} sourceReported={sourceReported} />
   </div>;
 }
