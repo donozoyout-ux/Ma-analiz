@@ -48,7 +48,7 @@ def recover(rows,index):
             mid=str(original["provider_match_id"])
             if not mid.isdigit(): continue
             for field in ready.FIELDS:
-                actual=pair([original.get("home_"+field),original.get("away_"+field)])
+                actual=pair([original.get("first_half_"+side+"_corners") for side in ("home","away")]) if field=="first_half_corners" else pair([original.get("home_"+field),original.get("away_"+field)])
                 expected=pair([row.get("home_"+field),row.get("away_"+field)])
                 if actual is None or actual!=expected: continue
                 # No fallback from technical timestamp to score timestamp.
