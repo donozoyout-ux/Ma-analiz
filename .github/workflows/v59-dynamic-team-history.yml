@@ -4,6 +4,9 @@ on:
     paths:
       - 'backend/app/jobs/dynamic_team_history.py'
       - 'backend/app/jobs/v511_history.py'
+      - 'backend/app/jobs/v512_history.py'
+      - 'backend/app/jobs/v512_catalog.json'
+      - 'backend/tests/test_v512_history.py'
       - 'backend/app/jobs/v511_inventory.py'
       - 'backend/tests/test_v511_history.py'
       - 'backend/app/jobs/v510_three_league_archive.py'
@@ -34,4 +37,4 @@ jobs:
         env:
           AUTO_RETENTION_DELETE_ENABLED: 'false'
           OPERATIONAL_DELETE_ENABLED: 'false'
-        run: python -m pytest tests/test_dynamic_team_history.py tests/test_v59_three_league_pilot.py tests/test_bzzoiro.py tests/test_v510_three_league_archive.py tests/test_v511_history.py -q
+        run: python -m pytest tests/test_dynamic_team_history.py tests/test_v59_three_league_pilot.py tests/test_bzzoiro.py tests/test_v510_three_league_archive.py tests/test_v511_history.py tests/test_v512_history.py -q
