@@ -9,7 +9,7 @@ from fastapi import FastAPI, HTTPException
 from app.jobs import v514_history as txt, v515_archive as stage, v516_readiness as ready, v517_evidence as ev
 from app.jobs.v511_inventory import norm, pair
 from app.jobs.v6_final import ALIASES
-from app.analysis import local_rating as rating, local_calibration as calibration
+from app.analysis import local_rating as rating, local_calibration as calibration, local_model_selection as selection
 from app.jobs.dynamic_team_history import write_isolated
 
 ROOT=Path(".local/v6-final")
@@ -112,7 +112,8 @@ def build(manifest):
     _,strict=rating.replay(rows,today,strict=True)
     calibrated=calibration.calibration(rows,today)
     bridges=calibration.bridge(rows,today)
-    summary={"calibration":calibrated,"cross_league":bridges,"rating_scope":"LEAGUE_LOCAL","ranking":{lg:model.rank(lg) for lg in sorted({k[0] for k in model.count})},"backtest":{"exploratory":exploratory,"strict":strict},"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
+    competition=selection.tournament(rows,today)
+    summary={"model_tournament":competition,"calibration":calibrated,"cross_league":bridges,"rating_scope":"LEAGUE_LOCAL","ranking":{lg:model.rank(lg) for lg in sorted({k[0] for k in model.count})},"backtest":{"exploratory":exploratory,"strict":strict},"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
              "missing":missing,"blockers":m["blockers"],"publishable":False,"production":"NO_GO","archive_sha256":Path(manifest).stem}
     return summary,list(fixtures.values())
 
@@ -133,7 +134,7 @@ def main():
     report=write_isolated({**summary,"promotion":"NO_GO"},ROOT/"preview-reports")
     print(json.dumps({**summary,"missing_count":len(summary["missing"]),"report":report},ensure_ascii=False),flush=True)
     if a.daily:
-        daily=write_isolated({"day":date.today().isoformat(),"archive_sha256":a.manifest.stem,"ranking":summary["ranking"],"calibration":summary["calibration"],"cross_league":summary["cross_league"],"promotion":"NO_GO"},ROOT/"rating-daily")
+        daily=write_isolated({"day":date.today().isoformat(),"archive_sha256":a.manifest.stem,"ranking":summary["ranking"],"calibration":summary["calibration"],"model_tournament":summary["model_tournament"],"cross_league":summary["cross_league"],"promotion":"NO_GO"},ROOT/"rating-daily")
         print(json.dumps({"daily_snapshot":daily,"production":"NO_GO"},ensure_ascii=False),flush=True)
     if a.serve:
         import uvicorn
