@@ -140,7 +140,15 @@ def parse_source(path,data,before):
     for row in payload["matches"]:
         if not isinstance(row,dict):
             raise ValueError("SOURCE_ROW")
-        ft=(row.get("score") or {}).get("ft")
+        score=row.get("score")
+        if score is None or score == {} or score == []:
+            ft=None
+        elif isinstance(score,dict):
+            ft=score.get("ft")
+        elif isinstance(score,list) and pair(score):
+            ft=score
+        else:
+            raise ValueError("SOURCE_SCORE_SCHEMA")
         if ft is not None and not pair(ft):
             raise ValueError("SOURCE_SCORE")
         if not row.get("date"):
@@ -158,6 +166,7 @@ def parse_source(path,data,before):
         record={"league":league,"season":season,"date":day.isoformat(),"home_team":row["team1"],
                 "away_team":row["team2"],"reported_score":ft,"source":"openfootball","source_url":ROOT+path,
                 "source_revision":REVISION,"source_licence":"CC0-1.0","final_confirmed":False,
+                "score_format":"pair" if isinstance(score,list) else "ft_object",
                 "regulation_verified":False,"kickoff_utc":None}
         if key in rows and rows[key]["reported_score"]!=ft:
             raise ValueError("SOURCE_SCORE_CONFLICT")
@@ -198,7 +207,7 @@ def collect(output, *, before=CUTOFF, max_files=104, fetch=None):
             rows=report.pop("rows")
             receipt=parquet(rows,output/"openfootball"/"partitions") if rows else None
             reports.append({**report,"status":"LOCAL_SCORE_OBSERVATIONS","matches":len(rows),"parquet":receipt})
-        except (ValueError,KeyError,TypeError,OSError,httpx.HTTPError) as exc:
+        except (ValueError,KeyError,TypeError,AttributeError,OSError,httpx.HTTPError) as exc:
             reports.append({"source_path":path,"status":"BLOCKED","reason":type(exc).__name__})
     result={"status":"PARTIAL" if any(x["status"]!="LOCAL_SCORE_OBSERVATIONS" for x in reports) else "LOCAL_COLLECTION_COMPLETE",
             "target":50000,"source_requests":requests,"score_observations":sum(x.get("matches",0) for x in reports),
