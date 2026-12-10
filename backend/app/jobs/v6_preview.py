@@ -77,7 +77,7 @@ def profile(rows,lg,name,cutoff,pid=None):
         windows[n]={"fixtures":tw["matches"],"metrics":metrics(tw),"home":metrics(venue.get("home",{})),"away":metrics(venue.get("away",{}))}
     return {"team":name,"windows":preview["windows"],"home":preview["home"],"away":preview["away"],
             "technical":{"status":"AVAILABLE" if any(v for w in windows.values() for v in w["metrics"].values()) else "NOT_AVAILABLE","windows":windows},
-            "strict_eligible":p["strict"]["coverage"]["eligible"],"raw_technical_windows":preview["technical_windows"]}
+            "venue_windows":preview["venue_windows"],"strict_eligible":p["strict"]["coverage"]["eligible"],"raw_technical_windows":preview["technical_windows"]}
 
 def build(manifest, *, cc0_manifest=None):
     m,rows,detail=read_archive(manifest)

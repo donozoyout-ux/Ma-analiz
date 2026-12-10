@@ -95,14 +95,14 @@ function StatBar({ label, value, maximum, unit, away }: {
   </div>;
 }
 
-function VenueChart({ teams }: { teams: Pair<TeamProfile> }) {
+function VenueChart({ teams, size }: { teams: Pair<TeamProfile>; size: Window }) {
   return <article className={css.dashboardCard}>
     <h2><Flag size={21} aria-hidden="true" /> Ev / Deplasman</h2>
     <p className={css.subtitle}>Maç başına puan · 0–3</p>
     {teams.map((team, index) => <section key={team.team} className={css.venueTeam}>
       <h3>{team.team}</h3>
       {(["home", "away"] as const).map((venue, side) => {
-        const sample = team[venue];
+        const sample = team.venue_windows?.[size]?.[venue] ?? team[venue];
         const label = side === 0 ? "İç saha" : "Deplasman";
         return <StatBar key={venue} label={sample.matches ? `${label} · ${sample.matches} maç` : label}
           value={sample.matches ? sample.points_per_match : undefined} maximum={3} unit="puan" away={index === 1} />;
@@ -200,7 +200,7 @@ export function MatchDashboard({ teams, scores, advantage, commentary, selectedS
         <span key={key} data-tone={key}>{label}</span>)}</div>
     </article>
     <GoalChart teams={teams} samples={[verifiedWindow(teams[0], size), verifiedWindow(teams[1], size)]} />
-    <VenueChart teams={teams} />
+    <VenueChart teams={teams} size={size} />
     <EvaluationCard teams={teams} scores={scores} label={advantage} />
     <CommentaryCard commentary={commentary} sourceReported={sourceReported} />
     <TechnicalCards teams={teams} size={size} sourceReported={sourceReported} />

@@ -34,6 +34,11 @@ def test_windows_order_venue_and_scoreless_fixtures():
     assert report["form"]["scoreless_rate"] == 0
     assert report["home"]["points_per_match"] == 3
     assert report["away"]["points_per_match"] == 1
+    assert report["venue_windows"]["5"]["home"]["matches"] == 5
+    assert report["venue_windows"]["10"]["home"]["goals_for"] == 2
+    assert report["venue_windows"]["10"]["away"]["goals_against"] == 1
+    assert report["venue_windows"]["20"]["away"]["matches"] == 11
+    assert "goals_for" not in report["venue_windows"]["20"]["away"]
     assert report["coverage"] == {"unscored": 1, "unproven": 0, "eligible": 22, "requested": 10, "used": 10}
 
 

@@ -14,6 +14,7 @@ export type Technical = { status: string; metrics?: TechnicalMetrics;
 };
 export type TeamProfile = {
   team: string; windows?: Partial<Record<number, FormSample>>; home: FormSample; away: FormSample;
+  venue_windows?: Partial<Record<number, { home: FormSample; away: FormSample }>>;
   technical?: Technical;
 };
 

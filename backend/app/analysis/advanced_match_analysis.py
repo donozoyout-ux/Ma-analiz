@@ -192,6 +192,7 @@ def profile(rows, team, cutoff, historical, last):
     scored, eligible, coverage = select_games(rows, team, cutoff, historical)
     window = eligible[:last]
     venues = {}
+    venue_windows = {str(size): {} for size in WINDOWS}
     venue_tech = {}
     venue_tech_windows = {str(size): {} for size in WINDOWS}
     for venue in ("home", "away"):
@@ -200,6 +201,7 @@ def profile(rows, team, cutoff, historical, last):
         venues[venue] = {**form(venue_rows[:5], team),
                          "status": status_for(candidates, len(venue_rows), MINIMUM, historical)}
         for size in WINDOWS:
+            venue_windows[str(size)][venue] = form_window(venue_rows, size, lambda rows: form(rows, team))
             venue_tech_windows[str(size)][venue] = technical_from_rows(venue_rows[:size], team, cutoff=cutoff, historical=historical)
         venue_tech[venue] = venue_tech_windows[str(last)][venue]
     return {
@@ -209,6 +211,7 @@ def profile(rows, team, cutoff, historical, last):
         "form": form(window, team),
         "windows": {str(size): form_window(eligible, size, lambda rows: form(rows, team))
                     for size in WINDOWS},
+        "venue_windows": venue_windows,
         "technical_windows": {str(size): technical_from_rows(eligible[:size], team, cutoff=cutoff, historical=historical)
                               for size in WINDOWS},
         "technical_venue": venue_tech,
