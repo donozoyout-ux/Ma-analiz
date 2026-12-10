@@ -1,6 +1,7 @@
 """Read-only entry points for rule-based archive analysis and retrospective lessons."""
 from contextvars import ContextVar
 from datetime import date, datetime
+import re
 
 from botocore.config import Config
 from fastapi import APIRouter, HTTPException, Query
@@ -8,10 +9,12 @@ from fastapi import APIRouter, HTTPException, Query
 from app.api.analysis_technical import attach_team_metrics
 from app.analysis.verified_read_cache import VerifiedReadCache
 from app.core.config import get_settings
+from app.archive.v6_cc0 import APPROVED_MANIFEST_SHA256
 from app.analysis.r2_match_analysis import (
     ISTANBUL, LEAGUES, available_seasons, compare, cutoff_at, deduplicate, evaluate, read_snapshot, team_key,
 )
 from app.api.bundesliga_r2_archive import BUCKET
+from app.jobs.european_league_r2 import SEASONS, source_block
 from app.storage.r2 import R2ObjectStore
 
 router = APIRouter(prefix="/analysis/r2", tags=["R2 match analysis"])
@@ -51,10 +54,21 @@ def measured_store(store):
     return store
 
 
-def load(league: str, season: str):
-    if league not in LEAGUES or season not in available_seasons(league):
+def load(league: str, season: str, *, staged_scope=False):
+    settings = get_settings()
+    legacy_scope = league in LEAGUES and season in available_seasons(league)
+    staged_scope = (staged_scope and settings.v6_cc0_reader_enabled and
+                    re.fullmatch(r"[a-z0-9.]{1,32}", league) and re.fullmatch(r"[0-9]{4}(?:-[0-9]{4})?", season))
+    if not (legacy_scope or staged_scope):
+        raise HTTPException(422, detail="UNSUPPORTED_ARCHIVE_SCOPE")
+    if not legacy_scope and league in LEAGUES and season in SEASONS and source_block(league, season):
         raise HTTPException(422, detail="UNSUPPORTED_ARCHIVE_SCOPE")
     try:
+        cc0_sha = None
+        if getattr(settings, "v6_cc0_reader_enabled", False):
+            cc0_sha = settings.v6_cc0_manifest_sha256
+            if cc0_sha != APPROVED_MANIFEST_SHA256:
+                raise ValueError("V6_CC0_MANIFEST_NOT_APPROVED")
         store = R2ObjectStore(client_config=Config(connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 1}))
         try:
             if store.bucket != BUCKET:
@@ -64,15 +78,23 @@ def load(league: str, season: str):
             def read():
                 if metrics is not None:
                     metrics["season_cache"] = "MISS"
-                return read_snapshot(measured_store(store), league, season)
+                reader = measured_store(store)
+                if cc0_sha is not None:
+                    rows = read_snapshot(reader, league, season, cc0_manifest_sha256=cc0_sha)
+                    if not legacy_scope and not rows:
+                        raise HTTPException(422, detail="UNSUPPORTED_ARCHIVE_SCOPE")
+                    return rows
+                return read_snapshot(reader, league, season)
 
-            if get_settings().app_env.strip().lower() == "production":
+            if settings.app_env.strip().lower() == "production":
                 if metrics is not None:
                     metrics["season_cache"] = "HIT"
-                return _VERIFIED_SEASONS.get((store.bucket, league, season), read)
+                return _VERIFIED_SEASONS.get((store.bucket, league, season, cc0_sha), read)
             return read()
         finally:
             store.client.close()
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(503, detail="VERIFIED_ARCHIVE_UNAVAILABLE") from exc
 

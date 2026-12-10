@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from app.archive import v6_cc0
 from app.jobs.dynamic_team_history import write_isolated
 
-PACKAGE_SHA256 = "38f54400c0444b38413001059ca965dcf1658c215af6d4d3b42d44d4a9b85c72"
+PACKAGE_SHA256 = v6_cc0.APPROVED_MANIFEST_SHA256
 DEFAULT_ROOT = Path(".local/v6-final")
 DEFAULT_MANIFEST = DEFAULT_ROOT / "r2-package-integrated/cc0/manifests" / (PACKAGE_SHA256 + ".json")
 PARQUET = "application/vnd.apache.parquet"

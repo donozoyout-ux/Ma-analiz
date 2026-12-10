@@ -1,4 +1,6 @@
 """Verified R2 rows and observation times for downstream analysis consumers."""
+from hashlib import sha256
+import json
 from pathlib import Path
 import re
 
@@ -219,6 +221,30 @@ def merge_with_bzzoiro(base_rows: list[dict], bzzoiro_rows: list[dict]) -> tuple
     return merged_rows, quarantined
 
 
+
+# Content-addressed UEFA TXT season checked during the V6 archive review.
+UEFA_2024_MANIFEST = "73a4373cf514767d8c7e17e2a29cf01d5e691557cbb00da9290d0648cb29bfa9"
+
+
+def read_verified_uefa_history(store, league, season):
+    if (league, season) != ("uefa.cl", "2024-2025"):
+        return []
+    from app.jobs.v6_r2_legacy_review import uefa_txt
+
+    prefix = f"season-bulk/openfootball/season={season}/league={league}"
+    body = store.get_object_bounded(f"{prefix}/manifests/{UEFA_2024_MANIFEST}.json", 10_000)
+    if sha256(body).hexdigest() != UEFA_2024_MANIFEST:
+        raise ValueError("UEFA_MANIFEST_HASH")
+    manifest = json.loads(body)
+    if (manifest.get("league"), manifest.get("season"), manifest.get("licence")) != (league, season, "CC0-1.0"):
+        raise ValueError("UEFA_MANIFEST_SCOPE")
+    refs = (manifest["raw"], manifest["matches"])
+    observations, _ = uefa_txt(store, manifest, {ref["key"]: ref["size"] for ref in refs}, prefix, league, season)
+    return [{**row, "archive_evidence": "CC0_SOURCE_REPORTED", "source_licence": "CC0-1.0",
+             "reported_score": values["score"], "regulation": None, "observed_at": None,
+             "technical_observed_at": None} for _, values, _, row in observations]
+
+
 def read_combined_archive(
     store,
     league: str,
@@ -239,6 +265,8 @@ def read_combined_archive(
     supported = league in LEAGUES and season in SEASONS and source_block(league, season) is None
     base_rows = (read_analysis_archive(store, league, season) if cc0_manifest_sha256 is None or supported
                  else read_legacy_history(store, league, season))
+    if cc0_manifest_sha256 is not None:
+        base_rows.extend(read_verified_uefa_history(store, league, season))
     bzz_rows: list[dict] = []
     quarantined: list[dict] = []
     if include_bzzoiro_r2 and store is not None and (cc0_manifest_sha256 is None or supported):
@@ -256,6 +284,9 @@ def read_combined_archive(
     merged, cross_quarantined = merge_with_bzzoiro(base_rows, bzz_rows)
     if cc0_manifest_sha256 is not None:
         rows = v6_cc0.read_objects(store, cc0_manifest_sha256, scope=(league, season))
-        merged = v6_cc0.add_candidates(merged, map(v6_cc0.as_observation, rows))
+        # The existing sources may have quarantined a score conflict. A staged
+        # observation cannot bring the held fixture back into the sample.
+        merged = v6_cc0.add_candidates(merged, map(v6_cc0.as_observation, rows),
+                                       seen_rows=(*base_rows, *bzz_rows))
         merged.sort(key=lambda row: (row["date"], row["id"]))
     return merged, [*quarantined, *cross_quarantined]

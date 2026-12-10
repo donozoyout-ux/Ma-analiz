@@ -1,4 +1,4 @@
-"""Local-only V6 preview API; never imports production app or storage clients."""
+"""Local V6 preview and immutable analysis receipts, with optional verified R2 reads."""
 import argparse
 from collections import Counter
 from datetime import date, datetime
@@ -79,11 +79,14 @@ def profile(rows,lg,name,cutoff,pid=None):
             "technical":{"status":"AVAILABLE" if any(v for w in windows.values() for v in w["metrics"].values()) else "NOT_AVAILABLE","windows":windows},
             "venue_windows":preview["venue_windows"],"strict_eligible":p["strict"]["coverage"]["eligible"],"raw_technical_windows":preview["technical_windows"]}
 
-def build(manifest, *, cc0_manifest=None):
+def build(manifest, *, cc0_manifest=None, staged_rows=None):
     m,rows,detail=read_archive(manifest)
     if cc0_manifest is not None:
-        candidates = v6_cc0.read_local(cc0_manifest)
-        rows = v6_cc0.add_candidates(rows, ({**r, "field_evidence_json": "{}"} for r in candidates))
+        if staged_rows is not None:
+            raise ValueError("PREVIEW_CC0_SOURCE_CONFLICT")
+        staged_rows = v6_cc0.read_local(cc0_manifest)
+    if staged_rows is not None:
+        rows = v6_cc0.add_candidates(rows, ({**r, "field_evidence_json": "{}"} for r in staged_rows))
     today_date = datetime.now(ISTANBUL).date()
     coverage_fields = {field: sum(pair([row.get("home_" + field), row.get("away_" + field)]) is not None
                                    for row in rows) for field in ready.FIELDS}
@@ -92,7 +95,7 @@ def build(manifest, *, cc0_manifest=None):
     def model_at(day):
         if day not in models:models[day]=rating.replay(rows,day)
         return models[day][0]
-    for s in slots:
+    for s in sorted(slots, key=lambda slot: not slot["competition"].startswith("uefa.")):
         key=(s["fixture_id"],s["team"]);item=by_slot.get(key,{})
         lg=item.get("domestic") if item.get("status") in {"HISTORY_CHECKED","HISTORY_REUSED"} else None
         pid=item.get("provider_team_id")
@@ -115,10 +118,7 @@ def build(manifest, *, cc0_manifest=None):
     sources={f["id"]:f for f in bulletin["matches"]}
     if any(len(f["teams"])!=2 for f in fixtures.values()): raise ValueError("PREVIEW_FIXTURE_SIDES")
     for fixture in fixtures.values():
-        day=min(fixture["date"],today_date.isoformat())
-        model=model_at(day)
-        teams=fixture["teams"];keys=[t["rating_key"] for t in teams]
-        fixture["poisson"]=model.model(*[tuple(k) for k in keys]) if all(keys) and keys[0][0]==keys[1][0] else None
+        teams=fixture["teams"]
         fixture["bot"]={str(n):rating.comment(teams,n) for n in (5,10,20)}
     today=today_date.isoformat()
     model,exploratory=rating.replay(rows,today)
@@ -144,7 +144,13 @@ def build(manifest, *, cc0_manifest=None):
             fixture["hybrid"]={};continue
         if day not in states:states[day]=HybridState(rows,day)
         keys=[t["rating_key"] for t in fixture["teams"]]
-        fixture["hybrid"]=states[day].predict(*(tuple(k) if k else None for k in keys),competition,day)
+        predictions = states[day].predict(*(tuple(k) if k else None for k in keys), competition, day)
+        fixture["hybrid"] = {
+            market: output if output["probabilities"] is None or
+                competition.get("markets", {}).get(market, {}).get("decision") == "EXPERIMENTAL_CANDIDATE"
+            else {"status": "MODEL_PUBLICATION_THRESHOLD_NOT_MET", "probabilities": None}
+            for market, output in predictions.items()
+        }
         fixture["europe_elo"]=europe.compare(*keys)
         fixture["europe_diagnostics"]=europe.diagnose(*keys)
         if fixture["competition"].startswith("uefa.") or (all(keys) and keys[0][0]!=keys[1][0]):
@@ -165,12 +171,29 @@ def create_app(summary,fixtures):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--manifest",type=Path,default=MANIFEST)
-    p.add_argument("--cc0-manifest", type=Path, help="Optional content-addressed local CC0 package")
+    source = p.add_mutually_exclusive_group()
+    source.add_argument("--cc0-manifest", type=Path, help="Optional content-addressed local CC0 package")
+    source.add_argument("--staged-r2", action="store_true", help="Read and verify the approved CC0 staging package")
     p.add_argument("--serve",action="store_true")
     p.add_argument("--record-predictions",action="store_true",help="Explicit local-only pre-match receipt creation")
     p.add_argument("--daily",action="store_true",help="Recompute immutable local daily rating snapshot from explicit manifest")
     a=p.parse_args()
-    summary,fixtures=build(a.manifest, cc0_manifest=a.cc0_manifest)
+    if a.staged_r2:
+        from app.storage.r2 import R2ObjectStore
+        from app.api.bundesliga_r2_archive import BUCKET
+
+        if a.record_predictions:
+            p.error("A staged R2 preview cannot record predictions")
+        store = R2ObjectStore()
+        try:
+            if store.bucket != BUCKET:
+                raise ValueError("ARCHIVE_BUCKET_MISMATCH")
+            rows = v6_cc0.read_objects(store, v6_cc0.APPROVED_MANIFEST_SHA256)
+        finally:
+            store.client.close()
+        summary, fixtures = build(a.manifest, staged_rows=rows)
+    else:
+        summary,fixtures=build(a.manifest, cc0_manifest=a.cc0_manifest)
     if a.record_predictions:
         counts=Counter()
         for fixture in fixtures:

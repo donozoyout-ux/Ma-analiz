@@ -55,3 +55,28 @@ def test_european_only_does_not_read_domestic(monkeypatch):
     assert result["status"] == "INSUFFICIENT_DATA"
     assert result["assessment"] is None
     assert all(t["coverage"]["used"] == 0 for t in result["teams"])
+
+
+
+def test_enabled_cup_archive_is_descriptive_and_cannot_produce_prediction(monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(archive, "get_settings", lambda: SimpleNamespace(v6_cc0_reader_enabled=True))
+    calls = []
+
+    def load(league, season, *, staged_scope=False):
+        calls.append((league, staged_scope))
+        if season != "2024-2025":
+            return []
+        return [{"id": "cup-verified-object", "date": "2025-04-01", "league": league,
+                 "home_team": "barcelona", "away_team": "manchester city", "regulation": None,
+                 "reported_score": [1, 0], "observed_at": None, "archive_evidence": "CC0_SOURCE_REPORTED"}]
+
+    monkeypatch.setattr(archive, "load", load)
+    result = archive.cup_archive_analysis(SELECTION, NOW, "european", 5)
+    assert all(league == "uefa.cl" and staged for league, staged in calls)
+    assert result["european_history_status"] == "SOURCE_REPORTED"
+    assert result["assessment"] is None
+    for team in result["teams"]:
+        assert team["european_matches"] == 0 and team["european_reported_matches"] == 1
+        assert team["cc0_european_descriptive"]["publishable_prediction"] is False

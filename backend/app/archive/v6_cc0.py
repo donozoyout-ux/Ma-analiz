@@ -9,6 +9,7 @@ import re
 
 from app.archive.team_identity import resolve_verified_team_id
 
+APPROVED_MANIFEST_SHA256 = "38f54400c0444b38413001059ca965dcf1658c215af6d4d3b42d44d4a9b85c72"
 SCHEMA = "v6-cc0-package-v1"
 PREFIX = "staging/v6-cc0/"
 HEX = re.compile(r"[0-9a-f]{64}")
@@ -104,7 +105,7 @@ def _name(value):
     return norm(value)
 
 
-def add_candidates(base, candidates):
+def add_candidates(base, candidates, *, seen_rows=()):
     """Keep the already verified row on a match, including when source names differ."""
     from app.jobs.v515_archive import hint
 
@@ -120,6 +121,7 @@ def add_candidates(base, candidates):
 
     result = list(base)
     used = {key for row in result for key in keys(row)}
+    used.update(key for row in seen_rows for key in keys(row))
     for row in candidates:
         slot = set(keys(row))
         if used.isdisjoint(slot):
@@ -132,6 +134,7 @@ def as_observation(row):
     proof = json.loads(row["receipts"][0])
     return {**row, "id": str(uuid5(NAMESPACE_URL, repr((row["league"], row["date"],
             _name(row["home_team"]), _name(row["away_team"]))))),
+            "archive_evidence": "CC0_SOURCE_REPORTED",
             "regulation": None, "reported_score": [row["home_score"], row["away_score"]],
             "observed_at": None, "technical_observed_at": None, "source_url": proof["url"],
             "source_licence": "CC0-1.0", **dict.fromkeys(TECHNICAL)}

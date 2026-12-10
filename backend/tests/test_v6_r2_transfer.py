@@ -95,3 +95,27 @@ def test_s3_adapter_sends_atomic_condition_and_recognizes_412():
     store.bucket, store.client = "test-bucket", FakeClient()
     with pytest.raises(FileExistsError):
         store.put_object_if_absent("staging/object", b"test", content_type=transfer.PARQUET)
+
+
+
+def test_production_reader_defaults_closed_and_pins_manifest(monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from app.api import r2_match_analysis as api
+    from app.core.config import Settings
+
+    assert not Settings(_env_file=None).v6_cc0_reader_enabled
+    calls = []
+    settings = SimpleNamespace(app_env="development", v6_cc0_reader_enabled=False, v6_cc0_manifest_sha256="wrong")
+    store = SimpleNamespace(bucket=api.BUCKET, client=SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(api, "get_settings", lambda: settings)
+    monkeypatch.setattr(api, "R2ObjectStore", lambda **_: store)
+    monkeypatch.setattr(api, "read_snapshot", lambda *args, **kwargs: calls.append(kwargs) or [])
+    assert api.load("de.bl1", "2024-2025") == [] and calls == [{}]
+    settings.v6_cc0_reader_enabled = True
+    with pytest.raises(HTTPException, match="VERIFIED_ARCHIVE_UNAVAILABLE"):
+        api.load("de.bl1", "2024-2025")
+    assert calls == [{}]
+    settings.v6_cc0_manifest_sha256 = transfer.PACKAGE_SHA256
+    assert api.load("de.bl1", "2024-2025") == []
+    assert calls[-1] == {"cc0_manifest_sha256": transfer.PACKAGE_SHA256}

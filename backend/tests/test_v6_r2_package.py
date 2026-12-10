@@ -47,6 +47,7 @@ def test_package_build_read_repeat_and_integrity(monkeypatch, tmp_path):
     assert preview["observed_at"] is None and preview["corners"] is None
     qualified = {**preview, "home_team": "FC Club A", "regulation": [0, 0], "corners": [7, 0]}
     assert v6_cc0.add_candidates([qualified], [candidate, candidate]) == [qualified]
+    assert v6_cc0.add_candidates([], [candidate], seen_rows=[qualified]) == []
     partition.write_bytes(b"!" + partition.read_bytes()[1:])
     with pytest.raises(ValueError, match="CC0_PARTITION_HASH"):
         v6_cc0.read_local(manifest)
@@ -100,12 +101,23 @@ def test_uefa_manifest_reconciles_txt_and_parquet(monkeypatch, tmp_path):
 
 def test_bulletin_rehearsal_creates_verified_archive_and_never_deletes():
     now = datetime(2026, 12, 9, 22, tzinfo=timezone.utc)
-    fixture = {"id": "openligadb:12", "provider_match_id": "12", "league_id": "uefa.cl",
-               "league_name": "Champions League", "source": "OpenLigaDB", "home_team": "Home",
+    fixture = {"id": "openligadb:12", "provider_match_id": "12", "league_id": "de.bl1",
+               "league_name": "Bundesliga", "source": "OpenLigaDB", "home_team": "Home",
                "away_team": "Away", "start_time": "2026-12-09T16:00:00Z", "status": "FINISHED",
                "source_observed_at": "2026-12-09T20:00:00Z", "score": [0, 0]}
-    result = run_bulletin_rehearsal({"matches": [fixture], "failures": []}, now=now)
-    assert result["fixtures_written"] == result["results_written"] == 1
+    evidence = {
+        "source_match_id": "12", "provider": "openligadb", "league": "de.bl1", "home_team": "Home",
+        "away_team": "Away", "start_time": fixture["start_time"], "observed_at": fixture["source_observed_at"],
+        "reported_score": [0, 0], "source_status": "FINISHED", "final_confirmed": True, "issues": [],
+        "licence": "ODbL-1.0", "source_url": "https://api.openligadb.de/getmatchdata/bl1/2026",
+    }
+    held = run_bulletin_rehearsal({"matches": [fixture], "failures": []}, now=now)
+    assert held["finals_held"] == 1 and held["results_written"] == 0
+    conflict = {**evidence, "reported_score": [2, 0]}
+    held = run_bulletin_rehearsal({"matches": [fixture], "final_observations": [conflict]}, now=now)
+    assert held["finals_held"] == 1 and held["results_written"] == 0
+    result = run_bulletin_rehearsal({"matches": [fixture], "failures": [], "final_observations": [evidence]}, now=now)
+    assert result["fixtures_written"] == result["results_written"] == 1 and result["finals_held"] == 0
     assert result["archive_written"] == 2 and result["archive_held"] == 0
     assert result["deleted"] == result["eligible_before"] == result["eligible_after"] == 0
     result = run_bulletin_rehearsal({"matches": [{**fixture, "score": None}]}, now=now)

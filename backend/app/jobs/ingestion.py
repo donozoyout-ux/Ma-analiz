@@ -30,7 +30,8 @@ def _safe_status(status: str) -> str:
     return status if status in allowed else "UNKNOWN"
 
 
-def upsert_matches(session: Session, matches: list[dict], *, now: datetime | None = None) -> tuple[int, int]:
+def upsert_matches(session: Session, matches: list[dict], *, now: datetime | None = None,
+                   preserve_finished: bool = False) -> tuple[int, int]:
     current = now or datetime.now(timezone.utc)
     retention = get_settings().active_state_retention_days
     written = skipped = 0
@@ -78,9 +79,13 @@ def upsert_matches(session: Session, matches: list[dict], *, now: datetime | Non
         statement = statement.on_conflict_do_update(
             index_elements=[ActiveMatch.provider, ActiveMatch.provider_match_id],
             set_=updates,
+            where=ActiveMatch.status != "FINISHED" if preserve_finished else None,
         )
-        session.execute(statement)
-        written += 1
+        result = session.execute(statement)
+        if preserve_finished and result.rowcount == 0:
+            skipped += 1
+        else:
+            written += 1
     session.flush()
     return written, skipped
 
