@@ -22,13 +22,110 @@ def settle_inbox(inbox,root=ledger.ROOT):
             counts["HELD"]+=1;issues.append({"file":path.name,"reason":str(exc)})
     return {"counts":dict(counts),"issues":issues}
 
+def rehearse_bulletin(session, store, bulletin, *, now):
+    """Run the active-match and archive lifecycle using isolated adapters."""
+    from types import SimpleNamespace
+
+    from app.jobs.ingestion import ingest_results, upsert_matches
+    from app.jobs.v511_inventory import pair
+    from app.jobs.v517_evidence import aware
+    from app.providers.normalize import normalize_matches
+    from app.storage import lifecycle
+    from app.storage.r2 import InMemoryObjectStore
+
+    bind = session.get_bind()
+    if (bind.dialect.name != "sqlite" or getattr(bind, "url", None) is None
+            or bind.url.database not in (None, "", ":memory:") or type(store) is not InMemoryObjectStore):
+        raise ValueError("ISOLATED_ADAPTERS_REQUIRED")
+    if bulletin.get("failures") or now.utcoffset() is None:
+        raise ValueError("BULLETIN_INCOMPLETE")
+    day = now.astimezone(ISTANBUL).date()
+    matches, results = [], []
+    source_ids = set()
+    for row in bulletin["matches"]:
+        kickoff = aware(row.get("start_time"))
+        if kickoff is None:
+            raise ValueError("BULLETIN_KICKOFF")
+        local_day = kickoff.astimezone(ISTANBUL).date()
+        # Use the daily window for fixtures and allow all replayed completed matches.
+        if local_day > day or (local_day != day and row.get("status") != "FINISHED"):
+            continue
+        source_id = row["provider_match_id"]
+        if row.get("source") != "OpenLigaDB" or row.get("id") != f"openligadb:{source_id}" or source_id in source_ids:
+            raise ValueError("BULLETIN_SOURCE_ID")
+        source_ids.add(source_id)
+        year = local_day.year - (local_day.month < 7)
+        matches.append({**row, "season": f"{year}-{year + 1}"})
+        score = pair(row.get("score"))
+        observed = aware(row.get("source_observed_at"))
+        if row.get("status") == "FINISHED" and score is not None and observed and kickoff < observed <= now:
+            results.append({"provider_match_id": source_id, "status": "FINAL",
+                            "home_score": score[0], "away_score": score[1],
+                            "result_source": "OpenLigaDB", "finished_at": None})
+
+    class ReplayResults:
+        provider = SimpleNamespace(name="openligadb")
+
+        def call(self, method, requested_day):
+            if method != "get_results" or requested_day != day:
+                raise ValueError("BULLETIN_REPLAY_SCOPE")
+            return results
+
+    written, skipped = upsert_matches(session, normalize_matches(matches, provider="openligadb"), now=now)
+    result = ingest_results(session, ReplayResults(), day, now=now)
+    before, _ = lifecycle.plan(session, store, now=now)
+    archive = lifecycle.archive_early(session, store, now=now)
+    after, _ = lifecycle.plan(session, store, now=now)
+    return {"fixtures_written": written, "fixtures_skipped": skipped, "results_written": result["records_written"],
+            "archive_written": archive["records_written"], "archive_held": archive["records_failed"],
+            "eligible_before": sum(dataset["eligible"] for dataset in before["datasets"].values()),
+            "eligible_after": sum(dataset["eligible"] for dataset in after["datasets"].values()), "deleted": 0}
+
+
+def run_bulletin_rehearsal(bulletin, *, now):
+    from sqlalchemy import create_engine
+    from sqlalchemy.dialects.postgresql import JSONB
+    from sqlalchemy.ext.compiler import compiles
+    from sqlalchemy.orm import Session
+
+    from app.models import ActiveMatch
+    from sqlalchemy import event
+    from app.storage.r2 import InMemoryObjectStore
+
+    @compiles(JSONB, "sqlite")
+    def jsonb_sqlite(element, compiler, **options):
+        return "JSON"
+
+    engine = create_engine("sqlite://")
+    @event.listens_for(engine, "connect")
+    def replay_clock(connection, record):
+        connection.execute("PRAGMA foreign_keys=ON")
+        stamp = now.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        connection.create_function("current_timestamp", 0, lambda: stamp)
+
+    try:
+        ActiveMatch.metadata.create_all(engine)
+        with Session(engine) as session:
+            return rehearse_bulletin(session, InMemoryObjectStore(), bulletin, now=now)
+    finally:
+        engine.dispose()
+
+
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--manifest",type=Path,default=preview.MANIFEST)
     p.add_argument("--inbox",type=Path,default=ledger.ROOT/"outcomes")
     p.add_argument("--record-predictions",action="store_true")
     p.add_argument("--settle-only",action="store_true")
+    p.add_argument("--dry-run-bulletin", type=Path, help="Replay a hash-named OpenLigaDB snapshot in memory")
+    p.add_argument("--as-of", type=datetime.fromisoformat, help="Replay clock with explicit time zone")
     a=p.parse_args()
+    if a.dry_run_bulletin:
+        if a.as_of is None or a.as_of.utcoffset() is None or a.record_predictions or a.settle_only:
+            p.error("Bulletin rehearsal requires an aware --as-of and runs by itself")
+        snapshot = checked_json(a.dry_run_bulletin)
+        print(json.dumps({"status": "DRY_RUN", **run_bulletin_rehearsal(snapshot, now=a.as_of)}))
+        return
     before=ledger.report()
     result=settle_inbox(a.inbox)
     report={"day":datetime.now(ISTANBUL).date().isoformat(),"before":before,"settlement":result,"promotion":"NO_GO"}

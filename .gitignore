@@ -13,3 +13,6 @@ dist/
 *.tsbuildinfo
 backend/.collector/
 backend/.trusted-fixture/
+
+.local/
+.cache/

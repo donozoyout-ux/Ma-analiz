@@ -3,7 +3,7 @@ run-name: Frontend checks ${{ github.event_name }} ${{ github.sha }}
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, codex/render-single-service]
     paths:
       - 'frontend/**'
       - '.github/workflows/frontend-validation.yml'

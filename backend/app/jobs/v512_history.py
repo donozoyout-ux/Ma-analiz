@@ -137,7 +137,7 @@ def parse_source(path,data,before):
     year=int(path[:4]);season=f"{year}-{year+1}"
     code=path.split("/")[1][:-5];league=LEAGUE_MAP.get(code,code)
     rows={};undated=scoreless=outside=0
-    for row in payload["matches"]:
+    for source_index, row in enumerate(payload["matches"]):
         if not isinstance(row,dict):
             raise ValueError("SOURCE_ROW")
         score=row.get("score")
@@ -165,7 +165,7 @@ def parse_source(path,data,before):
         key=(league,season,day.isoformat(),home,away)
         record={"league":league,"season":season,"date":day.isoformat(),"home_team":row["team1"],
                 "away_team":row["team2"],"reported_score":ft,"source":"openfootball","source_url":ROOT+path,
-                "source_revision":REVISION,"source_licence":"CC0-1.0","final_confirmed":False,
+                "source_match_index":source_index,"source_revision":REVISION,"source_licence":"CC0-1.0","final_confirmed":False,
                 "score_format":"pair" if isinstance(score,list) else "ft_object",
                 "regulation_verified":False,"kickoff_utc":None}
         if key in rows and rows[key]["reported_score"]!=ft:

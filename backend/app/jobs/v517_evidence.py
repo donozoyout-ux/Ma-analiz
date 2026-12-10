@@ -92,7 +92,7 @@ def safe_profile(rows,league,team_name,cutoff,window=20,*,provider_team_id=None,
             base[field]=pair([row.get("home_"+field),row.get("away_"+field)])
         selected.append(base)
         proof=json.loads(row["field_evidence_json"])
-        eligible=[x for x in proof["score"] if x["regulation_verified"] and aware(x["observed_at"])<cutoff]
+        eligible=[x for x in proof.get("score", []) if x["regulation_verified"] and aware(x["observed_at"])<cutoff]
         if not eligible: continue
         item={**base,"observed_at":min(aware(x["observed_at"]) for x in eligible)}
         for field in TECH:

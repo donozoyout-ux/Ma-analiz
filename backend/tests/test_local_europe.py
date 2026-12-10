@@ -39,3 +39,24 @@ def test_selection_uses_earlier_dates_only():
     b=cup_test(samples)
     assert a["selected"]==b["selected"]
     assert a["decision"]==b["decision"]=="INSUFFICIENT_OR_BASELINE"
+
+
+
+def test_sparse_team_fallback_requires_connected_tested_leagues():
+    from collections import Counter
+
+    model = Europe([], "2026-12-09")
+    home, away = ("en.pl", "bzzoiro", 1), ("it.1", "bzzoiro", 3)
+    model.league_matches.update({"en.pl": 40, "it.1": 40})
+    model.cup_totals = Counter({0: 20, 1: 10, 2: 10})
+    model.goal_sum = 95
+    validation = {"decision": "EXPERIMENTAL_CANDIDATE", "selected": "ELO_SHRUNK",
+                  "holdout": {"ELO_SHRUNK": {"matches": 100}}}
+    assert model.predict(home, away, {"league_fallback": validation}) == {}
+    model.edges[("en.pl", "it.1")] = 40
+    assert model.predict(home, away, {"league_fallback": {"decision": "INSUFFICIENT_OR_BASELINE"}}) == {}
+    model.league_ratings.update({"en.pl": 1700, "it.1": 1400})
+    assert 0 < model.league_gap("en.pl", "it.1") <= 300
+    prediction = model.predict(home, away, {"league_fallback": validation})["1X2"]
+    assert prediction["basis"] == "EUROPE_LEAGUE_FALLBACK"
+    assert abs(sum(prediction["probabilities"]) - 1) < 1e-9

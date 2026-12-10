@@ -22,8 +22,8 @@ def team_key(name):
     return " ".join(unicodedata.normalize("NFKC", name).casefold().split())
 
 
-def read_snapshot(store, league, season):
-    rows, _ = read_combined_archive(store, league, season)
+def read_snapshot(store, league, season, *, cc0_manifest_sha256=None):
+    rows, _ = read_combined_archive(store, league, season, cc0_manifest_sha256=cc0_manifest_sha256)
     return deduplicate(rows)
 
 
@@ -35,8 +35,8 @@ def deduplicate(rows):
         lg = row.get("league")
         hp = resolve_verified_team_id(lg, row["home_team"], row.get("home_provider_team_id"))
         ap = resolve_verified_team_id(lg, row["away_team"], row.get("away_provider_team_id"))
-        key = (day, hp, ap) if (hp is not None and ap is not None) else (
-            day, team_key(row["home_team"]), team_key(row["away_team"])
+        key = (lg, day, hp, ap) if (hp is not None and ap is not None) else (
+            lg, day, team_key(row["home_team"]), team_key(row["away_team"])
         )
         score = row["regulation"]
         if score is not None:

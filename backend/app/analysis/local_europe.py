@@ -25,9 +25,12 @@ class Europe:
         self.names={};self.name_index=defaultdict(set);self.domestic=defaultdict(set)
         self.issues=Counter();self.matched=0;self.cup_rows=0
         self.samples=[];self.cup_totals=Counter();self.goal_sum=0
+        self.league_ratings=defaultdict(lambda: 1500.)
+        self.league_matches=Counter()
+        self.sparse_samples=[]
         ordered=sorted((r for r in rows if r["date"]<cutoff and r["league"] in TOP|CUPS),key=lambda r:(r["date"],r["league"],r["home_team"],r["away_team"]))
         for _,group in groupby(ordered,key=lambda r:r["date"]):
-            batch=list(group);delta=defaultdict(float);cup_updates=[]
+            batch=list(group);delta=defaultdict(float);cup_updates=[];league_delta=defaultdict(float)
             for row in batch:
                 lg=row["league"];cup=lg in CUPS
                 if cup:self.cup_rows+=1
@@ -40,8 +43,19 @@ class Europe:
                     if h[0]==a[0]:
                         self.issues["SAME_DOMESTIC_LEAGUE"]+=1;continue
                     diagnostic=self.diagnose((h[0],"bzzoiro",h[1]),(a[0],"bzzoiro",a[1]))
-                    if diagnostic["eligible"] and sum(self.cup_totals.values())>=30:
-                        self.samples.append({"date":row["date"],"gap":self.ratings[h]-self.ratings[a],"mean":self.goal_sum/sum(self.cup_totals.values()),"frequency":dict(self.cup_totals),"score":[row["home_score"],row["away_score"]]})
+                    cup_size = sum(self.cup_totals.values())
+                    if cup_size >= 30:
+                        sample = {"date": row["date"], "mean": self.goal_sum / cup_size,
+                                  "frequency": dict(self.cup_totals), "score": [row["home_score"], row["away_score"]]}
+                        if diagnostic["eligible"]:
+                            self.samples.append({**sample, "gap": self.ratings[h] - self.ratings[a]})
+                        elif self.league_fallback_ready(h, a, diagnostic):
+                            self.sparse_samples.append({**sample, "gap": self.league_gap(h[0], a[0])})
+                    x, y = row["home_score"], row["away_score"]
+                    result = 1 if x > y else .5 if x == y else 0
+                    change = 12 * (result - expected(self.league_ratings[h[0]], self.league_ratings[a[0]]))
+                    league_delta[h[0]] += change
+                    league_delta[a[0]] -= change
                     cup_updates.append((h,a,row["home_score"],row["away_score"]))
                     self.matched+=1
                 x,y=row["home_score"],row["away_score"]
@@ -50,12 +64,15 @@ class Europe:
                 delta[h]+=d;delta[a]-=d
                 for side,k in zip(("home","away"),ids):self.names[k]=row[side+"_team"]
             for k,v in delta.items():self.ratings[k]+=v
+            for league, change in league_delta.items():
+                self.league_ratings[league] += change
             for row in batch:
                 ids=[self.resolve(row,s) for s in ("home","away")]
                 if None not in ids and ids[0]!=ids[1] and not (row["league"] in CUPS and ids[0][0]==ids[1][0]):self.count.update(ids)
             for h,a,x,y in cup_updates:
                 self.edges[tuple(sorted((h[0],a[0])))]+=1
                 self.cup_count.update((h,a))
+                self.league_matches.update((h[0], a[0]))
                 self.cup_totals[0 if x>y else 1 if x==y else 2]+=1
                 self.goal_sum+=x+y
             # Identity observations become usable only after their date.
@@ -111,17 +128,46 @@ class Europe:
         h=(h[0],h[2]);a=(a[0],a[2])
         return {"home":round(self.ratings[h],1),"away":round(self.ratings[a],1),
                 "cup_samples":[self.cup_count[h],self.cup_count[a]],"status":"EXPLORATORY_CONNECTED_ELO","probabilities":None}
+    def league_fallback_ready(self, h, a, diagnostic):
+        return not diagnostic["eligible"] and not diagnostic["reasons"] and all(
+            self.league_matches[key[0]] >= 30 for key in (h, a))
+
+    def league_gap(self, home, away):
+        def coefficient(league):
+            n = self.league_matches[league]
+            return max(-150., min(150., (self.league_ratings[league] - 1500.) * n / (n + 50)))
+        return coefficient(home) - coefficient(away)
+
     def calibrated(self):
-        return cup_test(self.samples)
+        return {**cup_test(self.samples), "league_fallback": cup_test(self.sparse_samples)}
+
     def predict(self,h,a,report):
-        if not self.diagnose(h,a)["eligible"] or report.get("decision")!="EXPERIMENTAL_CANDIDATE":return {}
-        n=sum(self.cup_totals.values())
-        if n<30:return {}
-        gap=self.ratings[(h[0],h[2])]-self.ratings[(a[0],a[2])]
-        p=cup_probs(gap,self.goal_sum/n,report["selected"])
-        return {"1X2":{"status":"EXPERIMENTAL","model":"EUROPE_"+report["selected"],"probabilities":p,
-                       "labels":["HOME","DRAW","AWAY"],"team_samples":[self.cup_count[(h[0],h[2])],self.cup_count[(a[0],a[2])]],
-                       "league_samples":n,"basis":"EUROPE_CUP_HISTORY","uncertainty":"UNVERIFIED_AS_OF","test":report["holdout"][report["selected"]]}}
+        diagnostic = self.diagnose(h, a)
+        if diagnostic["reasons"]:
+            return {}
+        home, away = (h[0], h[2]), (a[0], a[2])
+        n = sum(self.cup_totals.values())
+        if n < 30:
+            return {}
+        if diagnostic["eligible"]:
+            gap = self.ratings[home] - self.ratings[away]
+            basis = "EUROPE_CUP_HISTORY"
+        elif self.league_fallback_ready(home, away, diagnostic):
+            report = report.get("league_fallback", {})
+            gap = self.league_gap(home[0], away[0])
+            basis = "EUROPE_LEAGUE_FALLBACK"
+        else:
+            return {}
+        if report.get("decision") != "EXPERIMENTAL_CANDIDATE":
+            return {}
+        selected = report["selected"]
+        return {"1X2": {"status": "EXPERIMENTAL", "model": ("EUROPE" if basis == "EUROPE_CUP_HISTORY" else basis) + "_" + selected,
+                        "probabilities": cup_probs(gap, self.goal_sum / n, selected),
+                        "labels": ["HOME", "DRAW", "AWAY"],
+                        "team_samples": [self.cup_count[home], self.cup_count[away]],
+                        "league_samples": n, "basis": basis, "uncertainty": "UNVERIFIED_AS_OF",
+                        "test": report["holdout"][selected]}}
+
     def report(self):
         return {"cup_rows":self.cup_rows,"matched":self.matched,"issues":dict(self.issues),
                 "edges":[{"leagues":list(k),"matches":n,"eligible":n>=MIN_EDGE} for k,n in sorted(self.edges.items())],

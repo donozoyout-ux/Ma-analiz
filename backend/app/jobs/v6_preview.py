@@ -1,7 +1,7 @@
 """Local-only V6 preview API; never imports production app or storage clients."""
 import argparse
 from collections import Counter
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 import json
 
@@ -14,7 +14,8 @@ from app.analysis.local_hybrid import HybridState
 from app.analysis.local_europe import Europe
 from app.jobs import v6_prediction_ledger as ledger
 from app.analysis import local_rating as rating, local_calibration as calibration, local_model_selection as selection
-from app.jobs.dynamic_team_history import write_isolated
+from app.jobs.dynamic_team_history import ISTANBUL, write_isolated
+from app.archive import v6_cc0
 
 ROOT=Path(".local/v6-final")
 MANIFEST=ROOT/"manifests/26fb6ced0378fda08540211905f0ee1183aaff12aebfba51a1bbf46474aceb0d.json"
@@ -78,8 +79,14 @@ def profile(rows,lg,name,cutoff,pid=None):
             "technical":{"status":"AVAILABLE" if any(v for w in windows.values() for v in w["metrics"].values()) else "NOT_AVAILABLE","windows":windows},
             "strict_eligible":p["strict"]["coverage"]["eligible"],"raw_technical_windows":preview["technical_windows"]}
 
-def build(manifest):
+def build(manifest, *, cc0_manifest=None):
     m,rows,detail=read_archive(manifest)
+    if cc0_manifest is not None:
+        candidates = v6_cc0.read_local(cc0_manifest)
+        rows = v6_cc0.add_candidates(rows, ({**r, "field_evidence_json": "{}"} for r in candidates))
+    today_date = datetime.now(ISTANBUL).date()
+    coverage_fields = {field: sum(pair([row.get("home_" + field), row.get("away_" + field)]) is not None
+                                   for row in rows) for field in ready.FIELDS}
     slots=detail["slots"];by_slot={(s["fixture_id"],s["team"]):s for s in detail["collection"]}
     fixtures={};coverage=Counter();missing=[];models={}
     def model_at(day):
@@ -89,7 +96,7 @@ def build(manifest):
         key=(s["fixture_id"],s["team"]);item=by_slot.get(key,{})
         lg=item.get("domestic") if item.get("status") in {"HISTORY_CHECKED","HISTORY_REUSED"} else None
         pid=item.get("provider_team_id")
-        cutoff=ready.cutoff_at(min(date.fromisoformat(s["fixture_date"]),date.today()))
+        cutoff=ready.cutoff_at(min(date.fromisoformat(s["fixture_date"]),today_date))
         if lg and pid:
             p=profile(rows,lg,s["team"],cutoff,pid)
         else:
@@ -108,12 +115,12 @@ def build(manifest):
     sources={f["id"]:f for f in bulletin["matches"]}
     if any(len(f["teams"])!=2 for f in fixtures.values()): raise ValueError("PREVIEW_FIXTURE_SIDES")
     for fixture in fixtures.values():
-        day=min(fixture["date"],date.today().isoformat())
+        day=min(fixture["date"],today_date.isoformat())
         model=model_at(day)
         teams=fixture["teams"];keys=[t["rating_key"] for t in teams]
         fixture["poisson"]=model.model(*[tuple(k) for k in keys]) if all(keys) and keys[0][0]==keys[1][0] else None
         fixture["bot"]={str(n):rating.comment(teams,n) for n in (5,10,20)}
-    today=date.today().isoformat()
+    today=today_date.isoformat()
     model,exploratory=rating.replay(rows,today)
     _,strict=rating.replay(rows,today,strict=True)
     calibrated=calibration.calibration(rows,today)
@@ -144,7 +151,7 @@ def build(manifest):
             fixture["hybrid"]={k:{"status":"CUP_MODEL_NOT_VALIDATED","probabilities":None} for k in fixture["hybrid"]}
             fixture["hybrid"].update(europe.predict(*keys,european_test))
     model_receipt=write_isolated({"archive_sha256":Path(manifest).stem,"cutoff":today,"tournament":competition,"european_test":european_test,"promotion":"NO_GO"},ROOT/"model-receipts")
-    summary={"archive_coverage":m["coverage"],"european_test":european_test,"europe":europe.report(),"model_receipt":model_receipt,"ledger":ledger.report(),"model_tournament":competition,"calibration":calibrated,"cross_league":bridges,"rating_scope":"LEAGUE_LOCAL","ranking":{lg:model.rank(lg) for lg in sorted({k[0] for k in model.count})},"backtest":{"exploratory":exploratory,"strict":strict},"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
+    summary={"archive_coverage":coverage_fields,"european_test":european_test,"europe":europe.report(),"model_receipt":model_receipt,"ledger":ledger.report(),"model_tournament":competition,"calibration":calibrated,"cross_league":bridges,"rating_scope":"LEAGUE_LOCAL","ranking":{lg:model.rank(lg) for lg in sorted({k[0] for k in model.count})},"backtest":{"exploratory":exploratory,"strict":strict},"status":"ISOLATED_SOURCE_REPORTED_PREVIEW","rows":len(rows),"slots":len(slots),"fixtures":len(fixtures),"full_coverage":dict(coverage),
              "missing":missing,"blockers":m["blockers"],"publishable":False,"production":"NO_GO","archive_sha256":Path(manifest).stem}
     return summary,list(fixtures.values())
 
@@ -158,11 +165,12 @@ def create_app(summary,fixtures):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--manifest",type=Path,default=MANIFEST)
+    p.add_argument("--cc0-manifest", type=Path, help="Optional content-addressed local CC0 package")
     p.add_argument("--serve",action="store_true")
     p.add_argument("--record-predictions",action="store_true",help="Explicit local-only pre-match receipt creation")
     p.add_argument("--daily",action="store_true",help="Recompute immutable local daily rating snapshot from explicit manifest")
     a=p.parse_args()
-    summary,fixtures=build(a.manifest)
+    summary,fixtures=build(a.manifest, cc0_manifest=a.cc0_manifest)
     if a.record_predictions:
         counts=Counter()
         for fixture in fixtures:
@@ -172,7 +180,7 @@ def main():
     report=write_isolated({**summary,"promotion":"NO_GO"},ROOT/"preview-reports")
     print(json.dumps({**summary,"missing_count":len(summary["missing"]),"report":report},ensure_ascii=False),flush=True)
     if a.daily:
-        daily=write_isolated({"day":date.today().isoformat(),"archive_sha256":a.manifest.stem,"ranking":summary["ranking"],"calibration":summary["calibration"],"model_tournament":summary["model_tournament"],"cross_league":summary["cross_league"],"promotion":"NO_GO"},ROOT/"rating-daily")
+        daily=write_isolated({"day":today_date.isoformat(),"archive_sha256":a.manifest.stem,"ranking":summary["ranking"],"calibration":summary["calibration"],"model_tournament":summary["model_tournament"],"cross_league":summary["cross_league"],"promotion":"NO_GO"},ROOT/"rating-daily")
         print(json.dumps({"daily_snapshot":daily,"production":"NO_GO"},ensure_ascii=False),flush=True)
     if a.serve:
         import uvicorn

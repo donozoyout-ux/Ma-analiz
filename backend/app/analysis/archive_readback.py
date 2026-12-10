@@ -7,8 +7,9 @@ from botocore.exceptions import ClientError
 from app.api.european_league_r2 import observed_at, read_season
 from app.archive.bzzoiro_reader import read_local_bzzoiro_archive, read_r2_bzzoiro_archive, team_key
 from app.archive.team_identity import resolve_verified_team_id
+from app.archive import v6_cc0
 from app.jobs.archive_inventory import match_key, merge_archives, read_legacy
-from app.jobs.european_league_r2 import source_for
+from app.jobs.european_league_r2 import LEAGUES, SEASONS, source_block, source_for
 
 _AFFILIATION_TOKENS = re.compile(r"\b(?:fc|cf|sc|sv|ac|as|ssc|rcd|rc|ud|cd|sd|bk|fk|sk|if|ik|1\.)\b")
 
@@ -225,16 +226,22 @@ def read_combined_archive(
     *,
     bzzoiro_local_dir: Path | None = None,
     include_bzzoiro_r2: bool = True,
+    cc0_manifest_sha256: str | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """Read OpenFootball/lifecycle archive and enrich with Bzzoiro if available.
 
     Only missing (404/NoSuchKey) Bzzoiro partitions are treated as absent;
     integrity, checksum, license, or transport failures are raised explicitly.
     """
-    base_rows = read_analysis_archive(store, league, season)
+    if cc0_manifest_sha256 is not None and store is None:
+        raise ValueError("CC0_STORE_REQUIRED")
+    # The fixed catalog has no legacy daily source for some CC0 competitions.
+    supported = league in LEAGUES and season in SEASONS and source_block(league, season) is None
+    base_rows = (read_analysis_archive(store, league, season) if cc0_manifest_sha256 is None or supported
+                 else read_legacy_history(store, league, season))
     bzz_rows: list[dict] = []
     quarantined: list[dict] = []
-    if include_bzzoiro_r2 and store is not None:
+    if include_bzzoiro_r2 and store is not None and (cc0_manifest_sha256 is None or supported):
         try:
             res = read_r2_bzzoiro_archive(store, league, season)
             bzz_rows.extend(res.rows)
@@ -242,9 +249,13 @@ def read_combined_archive(
         except Exception as exc:
             if not _is_not_found_error(exc):
                 raise
-    if not bzz_rows and bzzoiro_local_dir is not None:
+    if not bzz_rows and bzzoiro_local_dir is not None and (cc0_manifest_sha256 is None or supported):
         res = read_local_bzzoiro_archive(bzzoiro_local_dir, league, season, respect_license_block=True)
         bzz_rows.extend(res.rows)
         quarantined.extend(res.quarantined)
     merged, cross_quarantined = merge_with_bzzoiro(base_rows, bzz_rows)
+    if cc0_manifest_sha256 is not None:
+        rows = v6_cc0.read_objects(store, cc0_manifest_sha256, scope=(league, season))
+        merged = v6_cc0.add_candidates(merged, map(v6_cc0.as_observation, rows))
+        merged.sort(key=lambda row: (row["date"], row["id"]))
     return merged, [*quarantined, *cross_quarantined]

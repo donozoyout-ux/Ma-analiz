@@ -623,7 +623,7 @@ def historical_ingest(session: Session, caller: Any, store: ObjectStore, *, seas
             "duplicates": duplicates, "invalid_rows": invalid_rows, "r2_objects": r2_objects,
             "r2_bytes": r2_bytes, "checksum_failures": checksum_failures,
             "postgres_rows_written": 0, "postgres_rows_deleted": 0}
-def ingest_results(session: Session, caller: Any, day: date) -> dict[str, Any]:
+def ingest_results(session: Session, caller: Any, day: date, *, now: datetime | None = None) -> dict[str, Any]:
     raw = caller.call("get_results", day)
     try:
         results = [normalize_result(item, provider=caller.provider.name) for item in raw]
@@ -651,7 +651,7 @@ def ingest_results(session: Session, caller: Any, day: date) -> dict[str, Any]:
         result.home_score, result.away_score = value["home_score"], value["away_score"]
         result.status, result.finished_at = "FINAL", value["finished_at"]
         match.status = "FINISHED"
-        result.result_source, result.verified_at = value["result_source"], datetime.now(timezone.utc)
+        result.result_source, result.verified_at = value["result_source"], now or datetime.now(timezone.utc)
         written += 1
     session.commit()
     return {"status": "SUCCESS" if written else "SKIPPED", "records_seen": len(raw),

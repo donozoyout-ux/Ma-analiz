@@ -176,7 +176,7 @@ def collect(rows,slots,grant,allowed,limit,output,provider_factory=None):
                     issues.append({"reason":"CATALOG_UNAVAILABLE","league":lg,"detail":str(exc)});continue
                 catalogs[lg]=obj["raw"]
             resolved=identity_candidates(slots,catalogs)
-            for slot in sorted(resolved,key=lambda x:(x["fixture_date"],x["team"],x["competition"])):
+            for slot in sorted(resolved,key=lambda x:(not x["competition"].startswith("uefa."),x["fixture_date"],x["team"],x["competition"])):
                 selected=choose(slot,grant.get("cup_identities",{}),grant.get("allow_exact_cup_candidates") is True)
                 if selected is None:
                     results.append({**slot,"status":"IDENTITY_REVIEW_REQUIRED"});continue
