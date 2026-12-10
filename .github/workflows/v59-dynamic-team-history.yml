@@ -15,6 +15,8 @@ on:
       - 'backend/app/jobs/v6_final.py'
       - 'backend/app/jobs/v6_preview.py'
       - 'backend/app/jobs/v6_r2_preflight.py'
+      - 'backend/app/jobs/v6_r2_transfer.py'
+      - 'backend/tests/test_v6_r2_transfer.py'
       - 'backend/app/jobs/v6_r2_package*.py'
       - 'backend/app/jobs/v6_r2_legacy_review.py'
       - 'backend/app/archive/v6_cc0.py'
@@ -76,4 +78,4 @@ jobs:
         env:
           AUTO_RETENTION_DELETE_ENABLED: 'false'
           OPERATIONAL_DELETE_ENABLED: 'false'
-        run: python -m pytest tests/test_dynamic_team_history.py tests/test_v59_three_league_pilot.py tests/test_bzzoiro.py tests/test_v510_three_league_archive.py tests/test_v511_history.py tests/test_v512_history.py tests/test_v513_reconcile.py tests/test_v514_history.py tests/test_v515_archive.py tests/test_v516_readiness.py tests/test_v517_evidence.py tests/test_v518_technical.py tests/test_v519_bulletin_history.py tests/test_v6_final.py tests/test_v6_preview.py tests/test_local_rating.py tests/test_local_calibration.py tests/test_local_model_selection.py tests/test_local_hybrid.py tests/test_local_europe.py tests/test_v6_r2_preflight.py tests/test_v6_r2_package.py tests/test_lifecycle.py tests/test_source_bulletin.py tests/test_advanced_match_analysis.py tests/test_r2_match_analysis.py -q
+        run: python -m pytest tests/test_dynamic_team_history.py tests/test_v59_three_league_pilot.py tests/test_bzzoiro.py tests/test_v510_three_league_archive.py tests/test_v511_history.py tests/test_v512_history.py tests/test_v513_reconcile.py tests/test_v514_history.py tests/test_v515_archive.py tests/test_v516_readiness.py tests/test_v517_evidence.py tests/test_v518_technical.py tests/test_v519_bulletin_history.py tests/test_v6_final.py tests/test_v6_preview.py tests/test_local_rating.py tests/test_local_calibration.py tests/test_local_model_selection.py tests/test_local_hybrid.py tests/test_local_europe.py tests/test_v6_r2_preflight.py tests/test_v6_r2_package.py tests/test_v6_r2_transfer.py tests/test_lifecycle.py tests/test_source_bulletin.py tests/test_advanced_match_analysis.py tests/test_r2_match_analysis.py -q
