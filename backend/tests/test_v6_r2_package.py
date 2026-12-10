@@ -110,6 +110,12 @@ def test_bulletin_rehearsal_creates_verified_archive_and_never_deletes():
     assert result["deleted"] == result["eligible_before"] == result["eligible_after"] == 0
     result = run_bulletin_rehearsal({"matches": [{**fixture, "score": None}]}, now=now)
     assert result["results_written"] == 0
+    scheduled = [{**fixture, "provider_match_id": str(i), "id": f"openligadb:{i}",
+                  "status": "SCHEDULED", "score": None, "home_team": f"Home {i}",
+                  "start_time": "2026-12-10T16:00:00Z"}
+                 for i in range(26)]
+    result = run_bulletin_rehearsal({"matches": scheduled}, now=now)
+    assert result["fixtures_written"] == result["archive_written"] == len(scheduled)
 
 
 

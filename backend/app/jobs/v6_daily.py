@@ -35,6 +35,9 @@ def collect_bulletin(day, output, *, loader=None):
     return write_isolated({**bulletin, "promotion": "NO_GO"}, output)
 
 
+BULLETIN_LIMIT = 200
+
+
 def rehearse_bulletin(session, store, bulletin, *, now):
     """Run the active-match and archive lifecycle using isolated adapters."""
     from types import SimpleNamespace
@@ -50,7 +53,7 @@ def rehearse_bulletin(session, store, bulletin, *, now):
     if (bind.dialect.name != "sqlite" or getattr(bind, "url", None) is None
             or bind.url.database not in (None, "", ":memory:") or type(store) is not InMemoryObjectStore):
         raise ValueError("ISOLATED_ADAPTERS_REQUIRED")
-    if bulletin.get("failures") or now.utcoffset() is None:
+    if bulletin.get("failures") or now.utcoffset() is None or len(bulletin["matches"]) > BULLETIN_LIMIT:
         raise ValueError("BULLETIN_INCOMPLETE")
     day = now.astimezone(ISTANBUL).date()
     matches, results = [], []
@@ -86,9 +89,11 @@ def rehearse_bulletin(session, store, bulletin, *, now):
 
     written, skipped = upsert_matches(session, normalize_matches(matches, provider="openligadb"), now=now)
     result = ingest_results(session, ReplayResults(), day, now=now)
-    before, _ = lifecycle.plan(session, store, now=now)
-    archive = lifecycle.archive_early(session, store, now=now)
-    after, _ = lifecycle.plan(session, store, now=now)
+    before, _ = lifecycle.plan(session, store, now=now, limit=BULLETIN_LIMIT)
+    archive = lifecycle.archive_early(session, store, now=now, limit=BULLETIN_LIMIT)
+    after, _ = lifecycle.plan(session, store, now=now, limit=BULLETIN_LIMIT)
+    if archive["scope"]["truncated"]:
+        raise ValueError("BULLETIN_ARCHIVE_SCOPE_TRUNCATED")
     return {"fixtures_written": written, "fixtures_skipped": skipped, "results_written": result["records_written"],
             "archive_written": archive["records_written"], "archive_held": archive["records_failed"],
             "eligible_before": sum(dataset["eligible"] for dataset in before["datasets"].values()),
