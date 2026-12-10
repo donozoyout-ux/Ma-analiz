@@ -9,7 +9,7 @@ from app.analysis.r2_match_analysis import read_snapshot
 from app.archive import v6_cc0
 from app.jobs import v512_history as source, v514_history as txt, v6_r2_package_fix as pack
 from app.jobs.dynamic_team_history import write_isolated
-from app.jobs.v6_daily import run_bulletin_rehearsal
+from app.jobs.v6_daily import collect_bulletin, run_bulletin_rehearsal
 from app.jobs.v6_r2_legacy_review import resolve_json
 from app.storage.r2 import InMemoryObjectStore
 
@@ -110,3 +110,29 @@ def test_bulletin_rehearsal_creates_verified_archive_and_never_deletes():
     assert result["deleted"] == result["eligible_before"] == result["eligible_after"] == 0
     result = run_bulletin_rehearsal({"matches": [{**fixture, "score": None}]}, now=now)
     assert result["results_written"] == 0
+
+
+
+def test_daily_source_capture_has_hash_and_partial_feed_fails_closed(tmp_path):
+    day = datetime(2026, 12, 9).date()
+    bulletin = {"day": day.isoformat(), "source": "OpenLigaDB", "available_leagues": ["uefa.cl"],
+                "failures": [], "matches": []}
+    receipt = collect_bulletin(day, tmp_path, loader=lambda _: bulletin)
+    data = txt.checked_json(receipt["path"])
+    assert data["day"] == day.isoformat() and data["promotion"] == "NO_GO"
+    assert collect_bulletin(day, tmp_path, loader=lambda _: bulletin) == receipt
+    with pytest.raises(ValueError, match="BULLETIN_INCOMPLETE"):
+        collect_bulletin(day, tmp_path, loader=lambda _: {**bulletin, "failures": [{"reason": "timeout"}]})
+
+
+def test_daily_preview_writes_snapshot(monkeypatch, tmp_path, capsys):
+    import sys
+    from app.jobs import v6_preview
+
+    summary = {"missing": [], "ranking": {}, "calibration": {}, "model_tournament": {}, "cross_league": {}}
+    monkeypatch.setattr(v6_preview, "ROOT", tmp_path)
+    monkeypatch.setattr(v6_preview, "build", lambda *args, **kwargs: (summary, []))
+    monkeypatch.setattr(sys, "argv", ["v6_preview", "--daily"])
+    v6_preview.main()
+    daily = json.loads(capsys.readouterr().out.splitlines()[-1])["daily_snapshot"]
+    assert txt.checked_json(daily["path"])["day"]

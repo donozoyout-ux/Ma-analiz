@@ -1,5 +1,5 @@
 """Explicit local daily orchestration and evidence-inbox settlement.
-No provider requests, no live writes. Pending predictions remain immutable.
+The explicit collector reads the source bulletin. Rehearsal uses local adapters.
 """
 from pathlib import Path
 from collections import Counter
@@ -21,6 +21,19 @@ def settle_inbox(inbox,root=ledger.ROOT):
         except (ValueError,KeyError,TypeError,OSError) as exc:
             counts["HELD"]+=1;issues.append({"file":path.name,"reason":str(exc)})
     return {"counts":dict(counts),"issues":issues}
+
+def collect_bulletin(day, output, *, loader=None):
+    """Capture a complete OpenLigaDB bulletin as an immutable, replayable receipt."""
+    if loader is None:
+        from app.api.source_bulletin import build_bulletin
+        loader = build_bulletin
+    bulletin = loader(day)
+    if (bulletin.get("day") != day.isoformat() or bulletin.get("source") != "OpenLigaDB"
+            or not bulletin.get("available_leagues") or bulletin.get("failures")
+            or not isinstance(bulletin.get("matches"), list)):
+        raise ValueError("BULLETIN_INCOMPLETE")
+    return write_isolated({**bulletin, "promotion": "NO_GO"}, output)
+
 
 def rehearse_bulletin(session, store, bulletin, *, now):
     """Run the active-match and archive lifecycle using isolated adapters."""
@@ -117,9 +130,19 @@ def main():
     p.add_argument("--inbox",type=Path,default=ledger.ROOT/"outcomes")
     p.add_argument("--record-predictions",action="store_true")
     p.add_argument("--settle-only",action="store_true")
-    p.add_argument("--dry-run-bulletin", type=Path, help="Replay a hash-named OpenLigaDB snapshot in memory")
+    sources = p.add_mutually_exclusive_group()
+    sources.add_argument("--dry-run-bulletin", type=Path, help="Replay a hash-named OpenLigaDB snapshot in memory")
+    sources.add_argument("--collect-dry-run", type=Path, help="Capture todays bulletin in a local directory and rehearse in memory")
     p.add_argument("--as-of", type=datetime.fromisoformat, help="Replay clock with explicit time zone")
     a=p.parse_args()
+    if a.collect_dry_run:
+        if a.as_of is not None or a.record_predictions or a.settle_only:
+            p.error("Collection rehearsal runs by itself on the current Istanbul day")
+        receipt = collect_bulletin(datetime.now(ISTANBUL).date(), a.collect_dry_run)
+        snapshot = checked_json(receipt["path"])
+        result = run_bulletin_rehearsal(snapshot, now=datetime.now(timezone.utc))
+        print(json.dumps({"status": "DRY_RUN", "bulletin": receipt, **result}))
+        return
     if a.dry_run_bulletin:
         if a.as_of is None or a.as_of.utcoffset() is None or a.record_predictions or a.settle_only:
             p.error("Bulletin rehearsal requires an aware --as-of and runs by itself")

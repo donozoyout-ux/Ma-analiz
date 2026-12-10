@@ -180,7 +180,7 @@ def main():
     report=write_isolated({**summary,"promotion":"NO_GO"},ROOT/"preview-reports")
     print(json.dumps({**summary,"missing_count":len(summary["missing"]),"report":report},ensure_ascii=False),flush=True)
     if a.daily:
-        daily=write_isolated({"day":today_date.isoformat(),"archive_sha256":a.manifest.stem,"ranking":summary["ranking"],"calibration":summary["calibration"],"model_tournament":summary["model_tournament"],"cross_league":summary["cross_league"],"promotion":"NO_GO"},ROOT/"rating-daily")
+        daily=write_isolated({"day":datetime.now(ISTANBUL).date().isoformat(),"archive_sha256":a.manifest.stem,"ranking":summary["ranking"],"calibration":summary["calibration"],"model_tournament":summary["model_tournament"],"cross_league":summary["cross_league"],"promotion":"NO_GO"},ROOT/"rating-daily")
         print(json.dumps({"daily_snapshot":daily,"production":"NO_GO"},ensure_ascii=False),flush=True)
     if a.serve:
         import uvicorn
