@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     r2_access_key_id: str | None = None
     r2_secret_access_key: str | None = None
     r2_bucket: str | None = None
+    v6_cc0_reader_enabled: bool = False
+    v6_cc0_manifest_sha256: str | None = None
     r2_region: str = "auto"
     telegram_bot_token: str | None = None
     telegram_chat_id: str | None = None

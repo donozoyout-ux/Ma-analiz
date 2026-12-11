@@ -1,0 +1,1217 @@
+[
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2020-21/cl.txt",
+    "blob": "ce0dcb7568251be080db185665908f1409e80516",
+    "season": "2020-21",
+    "league": "uefa.cl",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2021-22/cl.txt",
+    "blob": "195d2d7e9a27756bb14230159ea033aa2868f935",
+    "season": "2021-22",
+    "league": "uefa.cl",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2022-23/cl.txt",
+    "blob": "54beca480faba79aefaa5802c73f759133cf78ec",
+    "season": "2022-23",
+    "league": "uefa.cl",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2023-24/cl.txt",
+    "blob": "00457c1f46d9d9c4d7ebcd4c1a8f15fc3a1037fd",
+    "season": "2023-24",
+    "league": "uefa.cl",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2024-25/cl.txt",
+    "blob": "f5f2516114bb4cc3de1b6fd8c58467cb0cd3362f",
+    "season": "2024-25",
+    "league": "uefa.cl",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2024-25/clq.txt",
+    "blob": "fddbeecc4fb45eef383d367dfc747c66b771ac7a",
+    "season": "2024-25",
+    "league": "uefa.cl",
+    "qualifier": true
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2025-26/cl.txt",
+    "blob": "0b794b1f2f396c0fff29f910904fe27ff7b98c7a",
+    "season": "2025-26",
+    "league": "uefa.cl",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2025-26/clq.txt",
+    "blob": "ba341386240ee625704b97127e0edb36374da601",
+    "season": "2025-26",
+    "league": "uefa.cl",
+    "qualifier": true
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2020-21/el.txt",
+    "blob": "681011d9f3c069885deb3445adceba6c9ed7a9ed",
+    "season": "2020-21",
+    "league": "uefa.el",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2021-22/el.txt",
+    "blob": "4cf11eaf7eb1dac805f9ee22225286ef78db99e4",
+    "season": "2021-22",
+    "league": "uefa.el",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2022-23/el.txt",
+    "blob": "9b8bdcec84b63a93ab0abb79ef03a89e0a27f57a",
+    "season": "2022-23",
+    "league": "uefa.el",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2023-24/el.txt",
+    "blob": "4348bb603d17623fc77a6949666360f4d34f3242",
+    "season": "2023-24",
+    "league": "uefa.el",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2024-25/el.txt",
+    "blob": "e607d44d6ec936be86894c76e367c259aba4b271",
+    "season": "2024-25",
+    "league": "uefa.el",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2024-25/elq.txt",
+    "blob": "b685df3bb3abe1ae283c8b5266a0ba38a349f60f",
+    "season": "2024-25",
+    "league": "uefa.el",
+    "qualifier": true
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2025-26/elq.txt",
+    "blob": "b2c056ca599742dfa662249f452baf298664d5f9",
+    "season": "2025-26",
+    "league": "uefa.el",
+    "qualifier": true
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2021-22/conf.txt",
+    "blob": "cdff9be169e608730127f798fd8eb121d4053f16",
+    "season": "2021-22",
+    "league": "uefa.ecl",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2022-23/conf.txt",
+    "blob": "e80a1a467b9027905fd6aee967664ef99ea567ab",
+    "season": "2022-23",
+    "league": "uefa.ecl",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2023-24/conf.txt",
+    "blob": "cdf8bf64ea8c730a53a5d68101401705466c7b96",
+    "season": "2023-24",
+    "league": "uefa.ecl",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2024-25/conf.txt",
+    "blob": "91046c6d9f9b13401d40bfc756fd746a32a0a75f",
+    "season": "2024-25",
+    "league": "uefa.ecl",
+    "qualifier": false
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2024-25/confq.txt",
+    "blob": "3c33885d3692c731b8ff27cb554f32152303507a",
+    "season": "2024-25",
+    "league": "uefa.ecl",
+    "qualifier": true
+  },
+  {
+    "repo": "champions-league",
+    "revision": "abfaeddc2ee3d14f99ecc163c9ddb46cb4d67cef",
+    "path": "2025-26/confq.txt",
+    "blob": "ac9927b1fac46402401d33a537cb146257262c08",
+    "season": "2025-26",
+    "league": "uefa.ecl",
+    "qualifier": true
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "turkey/2020-21_tr1.txt",
+    "blob": "bafa71f445e4120955233d441308239c972ba6ac",
+    "season": "2020-21",
+    "league": "tr.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "turkey/2023-24_tr1.txt",
+    "blob": "d021ba166912a8ee41c1d327ddb113ba7ee27ebb",
+    "season": "2023-24",
+    "league": "tr.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "turkey/2024-25_tr1.txt",
+    "blob": "ec48704c3249ce0f030fbd63162df333bdf9461b",
+    "season": "2024-25",
+    "league": "tr.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "turkey/2025-26_tr1.txt",
+    "blob": "0d6393ab9b793bb450c729b6fa8fbb600d3762d3",
+    "season": "2025-26",
+    "league": "tr.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "turkey/2026-27_tr1.txt",
+    "blob": "8596a2f7d0b4d8830225d9a1c8f44abe26e2b5a5",
+    "season": "2026-27",
+    "league": "tr.1",
+    "qualifier": false
+  },
+  {
+    "repo": "belgium",
+    "revision": "1166d3c9c5725aec01e1bbeaa20f6467e39ddbb8",
+    "path": "2021-22/be1.txt",
+    "blob": "2e554912605069d2979b413ae696bf2aced1e4d1",
+    "season": "2021-22",
+    "league": "be.1",
+    "qualifier": false
+  },
+  {
+    "repo": "belgium",
+    "revision": "1166d3c9c5725aec01e1bbeaa20f6467e39ddbb8",
+    "path": "2023-24/be1.txt",
+    "blob": "c28e1faff98417df5ff0e72085d4fdbdb3d756eb",
+    "season": "2023-24",
+    "league": "be.1",
+    "qualifier": false
+  },
+  {
+    "repo": "belgium",
+    "revision": "1166d3c9c5725aec01e1bbeaa20f6467e39ddbb8",
+    "path": "2024-25/be1.txt",
+    "blob": "a883cd17078b92e876a11e150538c39122769b51",
+    "season": "2024-25",
+    "league": "be.1",
+    "qualifier": false
+  },
+  {
+    "repo": "belgium",
+    "revision": "1166d3c9c5725aec01e1bbeaa20f6467e39ddbb8",
+    "path": "2025-26/be1.txt",
+    "blob": "dbca2186e03f1a8372902f58eddfa174a2124a22",
+    "season": "2025-26",
+    "league": "be.1",
+    "qualifier": false
+  },
+  {
+    "repo": "belgium",
+    "revision": "1166d3c9c5725aec01e1bbeaa20f6467e39ddbb8",
+    "path": "2026-27/be1.txt",
+    "blob": "3e148169c5aa90b0d5a677222819dc2eb0d4f8ee",
+    "season": "2026-27",
+    "league": "be.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "scotland/2020-21_sco1.txt",
+    "blob": "a057f7e98f837ab1eb3ea9b81a86bb57bfb3b337",
+    "season": "2020-21",
+    "league": "sco.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "scotland/2023-24_sco1.txt",
+    "blob": "c6c242e025d638eff357ee145b1caa4db20ca227",
+    "season": "2023-24",
+    "league": "sco.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "scotland/2024-25_sco1.txt",
+    "blob": "3c65a9f923674ae72bcb3f3245a6ff5eeca57c28",
+    "season": "2024-25",
+    "league": "sco.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "scotland/2025-26_sco1.txt",
+    "blob": "c75d2896f4b91c84c47ed3e7acb79bb62bbbd905",
+    "season": "2025-26",
+    "league": "sco.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "scotland/2026-27_sco1.txt",
+    "blob": "60b4918c6ee436fae3716ebe50dbcbc6b9cb84fb",
+    "season": "2026-27",
+    "league": "sco.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "denmark/2023-24_dk1.txt",
+    "blob": "70bb4c62ff52f82157a4af5513021e32d3c0701d",
+    "season": "2023-24",
+    "league": "dk.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "denmark/2024-25_dk1.txt",
+    "blob": "f51861cec6eab823d0de41f09a1d543a1cb0cbdc",
+    "season": "2024-25",
+    "league": "dk.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "norway/2023_no1.txt",
+    "blob": "218e299112b81896097c6810e8299b54ad8adac8",
+    "season": "2023",
+    "league": "no.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "norway/2024_no1.txt",
+    "blob": "b36cddb57fad72cb20be40de6864f39da57f7a54",
+    "season": "2024",
+    "league": "no.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "norway/2025_no1.txt",
+    "blob": "ffe9c95bfa1a0fbb39c34c3f5c8ffc0a4f70eada",
+    "season": "2025",
+    "league": "no.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "sweden/2023_se1.txt",
+    "blob": "603969e62598a2921bcb3c12bbf052c9557d7458",
+    "season": "2023",
+    "league": "se.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "sweden/2024_se1.txt",
+    "blob": "a124d0053f30f42a4dc6808a58f025c40e46004b",
+    "season": "2024",
+    "league": "se.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "sweden/2025_se1.txt",
+    "blob": "9aebebce181f4f9ffb6d581eb8487a661f1b1396",
+    "season": "2025",
+    "league": "se.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "poland/2023-24_pl1.txt",
+    "blob": "9feddfa0258443dfd578d699270ca741d1193026",
+    "season": "2023-24",
+    "league": "pl.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "poland/2024-25_pl1.txt",
+    "blob": "72efce0dc34526e9e1e8ef0ee880d58a8a7f6129",
+    "season": "2024-25",
+    "league": "pl.1",
+    "qualifier": false
+  },
+  {
+    "repo": "england",
+    "revision": "c889666310d4b0197d5e74a3a2d0946b78473fbc",
+    "path": "2020-21/5-nationalleague.txt",
+    "blob": "a4668de83315cedd277b894a9e203694a52fd05d",
+    "season": "2020-21",
+    "league": "en.5",
+    "qualifier": false
+  },
+  {
+    "repo": "england",
+    "revision": "c889666310d4b0197d5e74a3a2d0946b78473fbc",
+    "path": "2021-22/3-league1.txt",
+    "blob": "1278efbc2f2d3397444f9572b67d09869bf04bd3",
+    "season": "2021-22",
+    "league": "en.3",
+    "qualifier": false
+  },
+  {
+    "repo": "england",
+    "revision": "c889666310d4b0197d5e74a3a2d0946b78473fbc",
+    "path": "2021-22/4-league2.txt",
+    "blob": "e7899c0756153fddea7d0d78853c9408c47c2329",
+    "season": "2021-22",
+    "league": "en.4",
+    "qualifier": false
+  },
+  {
+    "repo": "england",
+    "revision": "c889666310d4b0197d5e74a3a2d0946b78473fbc",
+    "path": "2021-22/5-nationalleague.txt",
+    "blob": "943c67036a86c8cba92ec48e2dd17896db3d24fa",
+    "season": "2021-22",
+    "league": "en.5",
+    "qualifier": false
+  },
+  {
+    "repo": "england",
+    "revision": "c889666310d4b0197d5e74a3a2d0946b78473fbc",
+    "path": "2022-23/3-league1.txt",
+    "blob": "7d5e915e29bffd4b193069130dbefa33161df13e",
+    "season": "2022-23",
+    "league": "en.3",
+    "qualifier": false
+  },
+  {
+    "repo": "england",
+    "revision": "c889666310d4b0197d5e74a3a2d0946b78473fbc",
+    "path": "2022-23/4-league2.txt",
+    "blob": "4a6815460e1255c7f59241b1119743b0d5692e20",
+    "season": "2022-23",
+    "league": "en.4",
+    "qualifier": false
+  },
+  {
+    "repo": "england",
+    "revision": "c889666310d4b0197d5e74a3a2d0946b78473fbc",
+    "path": "2022-23/5-nationalleague.txt",
+    "blob": "6b11201af993c4e59428e3dfa068566f7bb85373",
+    "season": "2022-23",
+    "league": "en.5",
+    "qualifier": false
+  },
+  {
+    "repo": "england",
+    "revision": "c889666310d4b0197d5e74a3a2d0946b78473fbc",
+    "path": "2023-24/3-league1.txt",
+    "blob": "8ddc11f4a8ab2d1040a2b4d7e047f9c8d45feafd",
+    "season": "2023-24",
+    "league": "en.3",
+    "qualifier": false
+  },
+  {
+    "repo": "england",
+    "revision": "c889666310d4b0197d5e74a3a2d0946b78473fbc",
+    "path": "2023-24/4-league2.txt",
+    "blob": "df508116ab41190bf392d53accc76c7855556962",
+    "season": "2023-24",
+    "league": "en.4",
+    "qualifier": false
+  },
+  {
+    "repo": "england",
+    "revision": "c889666310d4b0197d5e74a3a2d0946b78473fbc",
+    "path": "2023-24/5-nationalleague.txt",
+    "blob": "53b1d31a18e51477451aed29dc8be0904c9f892c",
+    "season": "2023-24",
+    "league": "en.5",
+    "qualifier": false
+  },
+  {
+    "repo": "england",
+    "revision": "c889666310d4b0197d5e74a3a2d0946b78473fbc",
+    "path": "2024-25/5-nationalleague.txt",
+    "blob": "b9e421d3867344f0ac5e1f686c4150fba902b93c",
+    "season": "2024-25",
+    "league": "en.5",
+    "qualifier": false
+  },
+  {
+    "repo": "england",
+    "revision": "c889666310d4b0197d5e74a3a2d0946b78473fbc",
+    "path": "2025-26/5-nationalleague.txt",
+    "blob": "713756e02b4159b497fb9234dafe9cc44d9e3fa3",
+    "season": "2025-26",
+    "league": "en.5",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "albania/2023-24_al1.txt",
+    "blob": "50aa896a32f40a87ca7bacb8e4eb3d1f7f72a7bf",
+    "season": "2023-24",
+    "league": "al.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "albania/2024-25_al1.txt",
+    "blob": "b2ec12139034050d185a4a0d87b81fa3448348ab",
+    "season": "2024-25",
+    "league": "al.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "andorra/2023-24_ad1.txt",
+    "blob": "c0a83a5beaee8babb42750b992cc531a3fd5ad6c",
+    "season": "2023-24",
+    "league": "ad.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "andorra/2024-25_ad1.txt",
+    "blob": "32a2c441498c78f3620a618ab067393500b84fa5",
+    "season": "2024-25",
+    "league": "ad.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "armenia/2023-24_am1.txt",
+    "blob": "24d55b2a6eb1cd9f69b1a52c77c1aaa222933062",
+    "season": "2023-24",
+    "league": "am.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "armenia/2024-25_am1.txt",
+    "blob": "43297a6b01554df732045d4fc8c61bb174a69de7",
+    "season": "2024-25",
+    "league": "am.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "azerbaijan/2023-24_az1.txt",
+    "blob": "a3696a69b8f91ea4181d27e20deb88d5b66b97ff",
+    "season": "2023-24",
+    "league": "az.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "azerbaijan/2024-25_az1.txt",
+    "blob": "6daaf429db84eb92fa32c58c46753bbe2ce12dc2",
+    "season": "2024-25",
+    "league": "az.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "bosnia-herzegovina/2023-24_ba1.txt",
+    "blob": "943872cc0260c0b8c931a04601b934d599437425",
+    "season": "2023-24",
+    "league": "ba.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "bosnia-herzegovina/2024-25_ba1.txt",
+    "blob": "a585ee1de4c171abe7039db9c3ea0a487a5f18ce",
+    "season": "2024-25",
+    "league": "ba.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "bulgaria/2023-24_bg1.txt",
+    "blob": "a432730af835b2ca677349d0af6126feae7ce7ff",
+    "season": "2023-24",
+    "league": "bg.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "bulgaria/2024-25_bg1.txt",
+    "blob": "dac2dbb63b1743cd9db8529a7d6b20253754490a",
+    "season": "2024-25",
+    "league": "bg.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "croatia/2023-24_hr1.txt",
+    "blob": "8c092aed036df9532f4b8a00bd1f2fffe4714e23",
+    "season": "2023-24",
+    "league": "hr.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "croatia/2024-25_hr1.txt",
+    "blob": "b49007fd66edc5cf5c120cfb20f9471f96d5f510",
+    "season": "2024-25",
+    "league": "hr.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "cyprus/2023-24_cy1.txt",
+    "blob": "e9e96e64af51d4ca03a6bccf5e9b848409962033",
+    "season": "2023-24",
+    "league": "cy.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "cyprus/2024-25_cy1.txt",
+    "blob": "e4b3be9a026602ece3278c001f89f20f6ada78dd",
+    "season": "2024-25",
+    "league": "cy.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "czech-republic/2023-24_cz1.txt",
+    "blob": "590ecb08c98a66b1e307d0c18fefd797aa2c543e",
+    "season": "2023-24",
+    "league": "cz.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "czech-republic/2024-25_cz1.txt",
+    "blob": "199262d1b944cc7b99aac6c18ccbaa8e764d6ec1",
+    "season": "2024-25",
+    "league": "cz.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "czech-republic/2024-25_cz2.txt",
+    "blob": "1391f1c19e20e7cf11380fb782bcce90a559283e",
+    "season": "2024-25",
+    "league": "cz.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "czech-republic/2026-27_cz1.txt",
+    "blob": "003dab1b459b8aa9f0468b9e1b3b36299c2f6ed3",
+    "season": "2026-27",
+    "league": "cz.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "denmark/2024-25_dk2.txt",
+    "blob": "5b3e4c865fa7ccc7d45b892f7780a64501d24711",
+    "season": "2024-25",
+    "league": "dk.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "france/2021-22_fr2.txt",
+    "blob": "7de752aabdd92f287199f2fe824c1cc4803132ee",
+    "season": "2021-22",
+    "league": "fr.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "france/2022-23_fr2.txt",
+    "blob": "db9fc70913bb4bb00024d0f22ea534a0eb50a6ce",
+    "season": "2022-23",
+    "league": "fr.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "france/2023-24_fr2.txt",
+    "blob": "ba6cce18f93e9cfc685c4ab76d00e20f745627a5",
+    "season": "2023-24",
+    "league": "fr.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "gibraltar/2023-24_gi1.txt",
+    "blob": "fd665424e7a2c286d07d27032470330fff314660",
+    "season": "2023-24",
+    "league": "gi.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "gibraltar/2024-25_gi1.txt",
+    "blob": "3bc44dd2c4cfd3349efbc88d8dd769f785d02ff9",
+    "season": "2024-25",
+    "league": "gi.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "greece/2023-24_gr1.txt",
+    "blob": "830e36673e223ecaa8540bac2461c2b09dc927c5",
+    "season": "2023-24",
+    "league": "gr.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "greece/2026-27_gr1.txt",
+    "blob": "887c592e263406efc12eae97a5c808422957c09c",
+    "season": "2026-27",
+    "league": "gr.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "hungary/2023-24_hu1.txt",
+    "blob": "96773d302773062d5411d185c228cc9f6eac10a0",
+    "season": "2023-24",
+    "league": "hu.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "hungary/2024-25_hu1.txt",
+    "blob": "ca8b6006106daa22dc73714964a1dcffbdb730c6",
+    "season": "2024-25",
+    "league": "hu.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "kosovo/2023-24_kos1.txt",
+    "blob": "e87569a225d0bae758baecf5e2e7f792854906af",
+    "season": "2023-24",
+    "league": "kos.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "kosovo/2024-25_kos1.txt",
+    "blob": "465304b888f5206f583be6e3eaa34eb0f214b06d",
+    "season": "2024-25",
+    "league": "kos.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "luxembourg/2023-24_lu1.txt",
+    "blob": "b55d0a16f072ac502037dfcfda866b41f730e2c0",
+    "season": "2023-24",
+    "league": "lu.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "luxembourg/2024-25_lu1.txt",
+    "blob": "9c0eddb047ef56b85181badcc5a0916d0b9d0250",
+    "season": "2024-25",
+    "league": "lu.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "malta/2023-24_mt1.txt",
+    "blob": "f79654531add4b6d960426445d1f89e6a3a3e002",
+    "season": "2023-24",
+    "league": "mt.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "malta/2024-25_mt1.txt",
+    "blob": "6a9bd13bf64fff7c0523df38a188606e5bf69af3",
+    "season": "2024-25",
+    "league": "mt.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "moldova/2023-24_md1.txt",
+    "blob": "86b1eb6fe082b1aa044b40b9c52c8b58d34c0fa0",
+    "season": "2023-24",
+    "league": "md.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "moldova/2024-25_md1.txt",
+    "blob": "995cc98b9bc538e3c399574fd473005f6d90eb79",
+    "season": "2024-25",
+    "league": "md.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "montenegro/2023-24_me1.txt",
+    "blob": "143cc4aab5cd07656c5593358e5cb62672083865",
+    "season": "2023-24",
+    "league": "me.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "montenegro/2024-25_me1.txt",
+    "blob": "85232d692ddfccd3f074db49f4c986046c41e861",
+    "season": "2024-25",
+    "league": "me.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "netherlands/2020-21_nl2.txt",
+    "blob": "4a9fe3cdd64846485b88d039e5b1a0d0b7a47457",
+    "season": "2020-21",
+    "league": "nl.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "netherlands/2021-22_nl2.txt",
+    "blob": "f2dbc2db9261ddfb69fa1fcc16741f4d6b7ae69f",
+    "season": "2021-22",
+    "league": "nl.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "netherlands/2022-23_nl2.txt",
+    "blob": "0f826a1ffd6daa8cf11883cbf7ae743a8ccfad5d",
+    "season": "2022-23",
+    "league": "nl.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "netherlands/2023-24_nl2.txt",
+    "blob": "627d40bb24c8b6df1df765436f3508386c3806e2",
+    "season": "2023-24",
+    "league": "nl.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "netherlands/2024-25_nl2.txt",
+    "blob": "3b9690643609bc3c66ed4ff17e6116eb232cb912",
+    "season": "2024-25",
+    "league": "nl.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "north-macedonia/2023-24_mk1.txt",
+    "blob": "58c793e6118eeca8f29b7859d2203c1eb8bdcc60",
+    "season": "2023-24",
+    "league": "mk.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "north-macedonia/2024-25_mk1.txt",
+    "blob": "142ccbc39a2b1a8f8efe396e697e676550a78aff",
+    "season": "2024-25",
+    "league": "mk.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "northern-ireland/2023-24_nir1.txt",
+    "blob": "74f83ca038d931cc2b42b51b6747e58ebf4e805b",
+    "season": "2023-24",
+    "league": "nir.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "northern-ireland/2024-25_nir1.txt",
+    "blob": "2dec13221aaee2a3f9e68b620ddc8cf2c7f056a8",
+    "season": "2024-25",
+    "league": "nir.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "poland/2024-25_pl2.txt",
+    "blob": "a9ff03c44fcf03360f524446db369e83c45b7433",
+    "season": "2024-25",
+    "league": "pl.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "portugal/2020-21_pt2.txt",
+    "blob": "efd952d2a375364935d8dd1b082e4a4a65ccead8",
+    "season": "2020-21",
+    "league": "pt.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "portugal/2021-22_pt2.txt",
+    "blob": "b840a10cbbfc0f4bcb99508983a5b25a6e1ddfaa",
+    "season": "2021-22",
+    "league": "pt.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "portugal/2022-23_pt2.txt",
+    "blob": "5fada558f6fc4e34699dce13fc046d74b7c71186",
+    "season": "2022-23",
+    "league": "pt.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "portugal/2023-24_pt2.txt",
+    "blob": "85609909d48e458b23800ff443eb912ab1463265",
+    "season": "2023-24",
+    "league": "pt.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "portugal/2024-25_pt2.txt",
+    "blob": "4ffac6e721a6d0768ab27c1e5c036a46df02ae3f",
+    "season": "2024-25",
+    "league": "pt.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "romania/2023-24_ro1.txt",
+    "blob": "3a01148a9fbb013b75c93f4be8110c5177cfde0a",
+    "season": "2023-24",
+    "league": "ro.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "romania/2024-25_ro1.txt",
+    "blob": "73063e5f4853a6967ad65d43905af0c4e5b03b59",
+    "season": "2024-25",
+    "league": "ro.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "russia/2020-21_ru1.txt",
+    "blob": "272185a808d69ce90574e9eff40ff6d53bf7f322",
+    "season": "2020-21",
+    "league": "ru.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "russia/2023-24_ru1.txt",
+    "blob": "3ea6829a971d1cbdf56552be0519cc125707bd99",
+    "season": "2023-24",
+    "league": "ru.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "russia/2024-25_ru1.txt",
+    "blob": "6d8b62e4345df9ccd00e98c3bf6a91757b7dc8bc",
+    "season": "2024-25",
+    "league": "ru.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "san-marino/2023-24_sm1.txt",
+    "blob": "adbdb42ad3cb8729e3ae5fd2502c0a4c0446333b",
+    "season": "2023-24",
+    "league": "sm.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "san-marino/2024-25_sm1.txt",
+    "blob": "400467ba42540ecdde9a1bb0ff6a69be9401cd96",
+    "season": "2024-25",
+    "league": "sm.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "serbia/2023-24_rs1.txt",
+    "blob": "85dd4ffdadf5b73c7aac792803387a2191625b25",
+    "season": "2023-24",
+    "league": "rs.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "serbia/2024-25_rs1.txt",
+    "blob": "c748b2ff7daa06830c2aedd64d34558e87f79c75",
+    "season": "2024-25",
+    "league": "rs.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "slovakia/2023-24_sk1.txt",
+    "blob": "7b0aca47dd38ba565d49fc7b0d0c9677764efa33",
+    "season": "2023-24",
+    "league": "sk.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "slovakia/2024-25_sk1.txt",
+    "blob": "42fffd154acf337e53db1d89f102e0b600f7e74e",
+    "season": "2024-25",
+    "league": "sk.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "slovenia/2023-24_si1.txt",
+    "blob": "d0afcfae556c605548123888be63a1dd356a97c3",
+    "season": "2023-24",
+    "league": "si.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "slovenia/2024-25_si1.txt",
+    "blob": "a478780828a7f3a52238a45334d7f603b61f7f9b",
+    "season": "2024-25",
+    "league": "si.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "switzerland/2023-24_ch1.txt",
+    "blob": "74083cba506b175064d12f83b3e7c49c79f3b4f7",
+    "season": "2023-24",
+    "league": "ch.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "switzerland/2023-24_ch2.txt",
+    "blob": "23879ec8f3970cb166b325b147dde5a9cfb7937a",
+    "season": "2023-24",
+    "league": "ch.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "switzerland/2024-25_ch1.txt",
+    "blob": "91b5af25584f3458420f5e57878415501c16409f",
+    "season": "2024-25",
+    "league": "ch.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "switzerland/2024-25_ch2.txt",
+    "blob": "69603f196a3059805f40aff769a67ae5593402fd",
+    "season": "2024-25",
+    "league": "ch.2",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "switzerland/2026-27_ch1.txt",
+    "blob": "d0234e0d4356fa92adcf6b2fdc728014ce081136",
+    "season": "2026-27",
+    "league": "ch.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "ukraine/2023-24_ua1.txt",
+    "blob": "414d9a34204d45b87c7a42a75ec92f8f375cbfcf",
+    "season": "2023-24",
+    "league": "ua.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "ukraine/2024-25_ua1.txt",
+    "blob": "03ed47b0da23058e5a29512004bca45e4b6664cb",
+    "season": "2024-25",
+    "league": "ua.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "wales/2023-24_wal1.txt",
+    "blob": "12db88fca087896e6c924f59768876cdad87cc7f",
+    "season": "2023-24",
+    "league": "wal.1",
+    "qualifier": false
+  },
+  {
+    "repo": "europe",
+    "revision": "63df627f3c87ce71708f016522ea236cf74332c3",
+    "path": "wales/2024-25_wal1.txt",
+    "blob": "b149069f62a1cfb54db9d616420a7b366ea0be0c",
+    "season": "2024-25",
+    "league": "wal.1",
+    "qualifier": false
+  }
+]

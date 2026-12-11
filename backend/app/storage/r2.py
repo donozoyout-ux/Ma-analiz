@@ -123,6 +123,10 @@ class R2ObjectStore(ParquetObjectStoreMixin):
             body.close()
 
     def get_object_bounded(self, key: str, limit: int) -> bytes:
+        payload, _ = self.get_object_with_info_bounded(key, limit)
+        return payload
+
+    def get_object_with_info_bounded(self, key: str, limit: int) -> tuple[bytes, ObjectInfo]:
         if limit <= 0:
             raise ValueError("ARCHIVE_BYTE_BUDGET")
         response = self.client.get_object(Bucket=self.bucket, Key=key)
@@ -132,7 +136,8 @@ class R2ObjectStore(ParquetObjectStoreMixin):
             payload = body.read(limit + 1)
         if len(payload) > limit or len(payload) != response["ContentLength"]:
             raise ValueError("ARCHIVE_BYTE_BUDGET")
-        return payload
+        return payload, ObjectInfo(key, len(payload), response.get("ETag"), response.get("Metadata"),
+                                   response.get("LastModified"))
 
     def list_objects_bounded(self, prefix: str, limit: int) -> list[ObjectInfo]:
         response = self.client.list_objects_v2(Bucket=self.bucket, Prefix=prefix, MaxKeys=limit)

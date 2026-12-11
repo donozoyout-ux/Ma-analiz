@@ -1,0 +1,86 @@
+name: V5.9 isolated dynamic team history
+on:
+  pull_request:
+    paths:
+      - 'backend/app/jobs/dynamic_team_history.py'
+      - 'backend/app/jobs/v511_history.py'
+      - 'backend/app/jobs/v512_history.py'
+      - 'backend/app/jobs/v513_reconcile.py'
+      - 'backend/app/jobs/v514_history.py'
+      - 'backend/app/jobs/v515_archive.py'
+      - 'backend/app/jobs/v516_readiness.py'
+      - 'backend/app/jobs/v517_evidence.py'
+      - 'backend/app/jobs/v518_technical.py'
+      - 'backend/app/jobs/v519_bulletin_history.py'
+      - 'backend/app/jobs/v6_final.py'
+      - 'backend/app/jobs/v6_preview.py'
+      - 'backend/app/jobs/v6_r2_preflight.py'
+      - 'backend/app/jobs/v6_r2_transfer.py'
+      - 'backend/tests/test_v6_r2_transfer.py'
+      - 'backend/app/jobs/v6_r2_package*.py'
+      - 'backend/app/jobs/v6_r2_legacy_review.py'
+      - 'backend/app/archive/v6_cc0.py'
+      - 'backend/app/api/*match_analysis.py'
+      - 'backend/app/api/cup_archive_analysis.py'
+      - 'backend/tests/test_v584_cup_archive_analysis.py'
+      - 'backend/app/analysis/advanced_match_analysis.py'
+      - 'backend/app/jobs/ingestion.py'
+      - 'backend/app/analysis/archive_readback.py'
+      - 'backend/app/analysis/r2_match_analysis.py'
+      - 'backend/tests/test_v6_r2_package.py'
+      - 'backend/tests/test_v6_r2_preflight.py'
+      - 'backend/app/analysis/local_rating.py'
+      - 'backend/app/analysis/local_calibration.py'
+      - 'backend/app/analysis/local_model_selection.py'
+      - 'backend/app/analysis/local_hybrid.py'
+      - 'backend/app/analysis/local_europe.py'
+      - 'backend/app/jobs/v6_daily.py'
+      - 'backend/tests/test_local_europe.py'
+      - 'backend/app/jobs/v6_prediction_ledger.py'
+      - 'backend/tests/test_local_hybrid.py'
+      - 'backend/tests/test_local_model_selection.py'
+      - 'backend/tests/test_local_calibration.py'
+      - 'backend/tests/test_local_rating.py'
+      - 'backend/tests/test_v6_preview.py'
+      - 'backend/tests/test_v6_final.py'
+      - 'backend/tests/test_v519_bulletin_history.py'
+      - 'backend/tests/test_v518_technical.py'
+      - 'backend/tests/test_v517_evidence.py'
+      - 'backend/tests/test_v516_readiness.py'
+      - 'backend/tests/test_v515_archive.py'
+      - 'backend/app/jobs/v514_catalog.json'
+      - 'backend/tests/test_v514_history.py'
+      - 'backend/tests/test_v513_reconcile.py'
+      - 'backend/app/jobs/v512_catalog.json'
+      - 'backend/tests/test_v512_history.py'
+      - 'backend/app/jobs/v511_inventory.py'
+      - 'backend/tests/test_v511_history.py'
+      - 'backend/app/jobs/v510_three_league_archive.py'
+      - 'backend/tests/test_v510_three_league_archive.py'
+      - 'backend/app/jobs/dynamic_team_identity.py'
+      - 'backend/app/providers/bzzoiro.py'
+      - 'backend/tests/test_bzzoiro.py'
+      - 'backend/tests/test_dynamic_team_history.py'
+      - 'backend/app/jobs/v59_three_league_pilot.py'
+      - 'backend/tests/test_v59_three_league_pilot.py'
+      - '.github/workflows/v59-dynamic-team-history.yml'
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt
+      - name: Offline regression tests
+        working-directory: backend
+        env:
+          AUTO_RETENTION_DELETE_ENABLED: 'false'
+          OPERATIONAL_DELETE_ENABLED: 'false'
+        run: python -m pytest tests/test_dynamic_team_history.py tests/test_v59_three_league_pilot.py tests/test_bzzoiro.py tests/test_v510_three_league_archive.py tests/test_v511_history.py tests/test_v512_history.py tests/test_v513_reconcile.py tests/test_v514_history.py tests/test_v515_archive.py tests/test_v516_readiness.py tests/test_v517_evidence.py tests/test_v518_technical.py tests/test_v519_bulletin_history.py tests/test_v6_final.py tests/test_v6_preview.py tests/test_local_rating.py tests/test_local_calibration.py tests/test_local_model_selection.py tests/test_local_hybrid.py tests/test_local_europe.py tests/test_v6_r2_preflight.py tests/test_v6_r2_package.py tests/test_v6_r2_transfer.py tests/test_lifecycle.py tests/test_source_bulletin.py tests/test_advanced_match_analysis.py tests/test_r2_match_analysis.py tests/test_v584_cup_archive_analysis.py -q

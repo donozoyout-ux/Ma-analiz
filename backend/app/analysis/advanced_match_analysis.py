@@ -3,6 +3,8 @@ from math import isclose, isfinite
 
 from app.analysis.r2_match_analysis import FORM_WINDOWS, cutoff_at, form_window, stats, team_games, team_key
 from app.archive.team_identity import resolve_verified_team_id
+from app.archive.bzzoiro_reader import ALLOWED_LICENCES
+from app.jobs.v511_inventory import pair
 
 WINDOWS = FORM_WINDOWS
 MINIMUM = 5
@@ -192,6 +194,7 @@ def profile(rows, team, cutoff, historical, last):
     scored, eligible, coverage = select_games(rows, team, cutoff, historical)
     window = eligible[:last]
     venues = {}
+    venue_windows = {str(size): {} for size in WINDOWS}
     venue_tech = {}
     venue_tech_windows = {str(size): {} for size in WINDOWS}
     for venue in ("home", "away"):
@@ -200,6 +203,7 @@ def profile(rows, team, cutoff, historical, last):
         venues[venue] = {**form(venue_rows[:5], team),
                          "status": status_for(candidates, len(venue_rows), MINIMUM, historical)}
         for size in WINDOWS:
+            venue_windows[str(size)][venue] = form_window(venue_rows, size, lambda rows: form(rows, team))
             venue_tech_windows[str(size)][venue] = technical_from_rows(venue_rows[:size], team, cutoff=cutoff, historical=historical)
         venue_tech[venue] = venue_tech_windows[str(last)][venue]
     return {
@@ -209,6 +213,7 @@ def profile(rows, team, cutoff, historical, last):
         "form": form(window, team),
         "windows": {str(size): form_window(eligible, size, lambda rows: form(rows, team))
                     for size in WINDOWS},
+        "venue_windows": venue_windows,
         "technical_windows": {str(size): technical_from_rows(eligible[:size], team, cutoff=cutoff, historical=historical)
                               for size in WINDOWS},
         "technical_venue": venue_tech,
@@ -216,6 +221,34 @@ def profile(rows, team, cutoff, historical, last):
         "goal_trends": trends(window, team),
         **venues,
     }
+
+
+
+def cc0_descriptive_profile(rows, team, cutoff, last):
+    matches = team_games(rows, team)
+    observed, candidates = [], 0
+    for row in matches:
+        if row["date"] >= cutoff.date().isoformat():
+            continue
+        if row.get("archive_evidence") == "CC0_SOURCE_REPORTED":
+            reported = pair(row.get("reported_score"))
+            if reported is not None:
+                observed.append({**row, "regulation": reported})
+                candidates += 1
+        elif row.get("regulation") is not None:
+            technical_source = row.get("technical_source", "")
+            if (row.get("technical_licence") in ALLOWED_LICENCES or row.get("source_licence") in ALLOWED_LICENCES
+                    or "bzzoiro" in str(technical_source).lower()):
+                # Provider-derived metrics stay separate from the CC0 view.
+                row = {**row, **dict.fromkeys(("corners", "first_half_corners", "yellow_cards",
+                                               "red_cards", "referee", "referee_id"))}
+            observed.append(row)
+    if candidates == 0:
+        return None
+    result = profile(observed, team, cutoff, False, last)
+    return {"source": "CC0_SOURCE_REPORTED", "source_reported_matches": candidates,
+            "publishable_prediction": False,
+            **{key: result[key] for key in ("windows", "venue_windows", "technical_windows", "technical_venue_windows", "goal_trends")}}
 
 
 def assessment(teams, weights):

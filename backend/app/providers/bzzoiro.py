@@ -301,18 +301,20 @@ class BzzoiroProvider:
         params: dict[str, Any] = {}
         if league_id:
             params["league_id"] = league_id
-        payload = self._get("teams/", params=params)
-        if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
-            raise ProviderInvalidResponse("PROVIDER_INVALID_RESPONSE: Bzzoiro teams list schema changed")
+        items = self._paginate("teams/", params=params)
         teams = []
-        for item in payload["results"]:
+        for item in items:
             if not isinstance(item, dict):
                 continue
+            league = item.get("league")
+            league_value = item.get("league_id")
+            if league_value is None and isinstance(league, dict):
+                league_value = league.get("id")
             teams.append(
                 {
                     "id": str(item.get("id", "")),
                     "name": item.get("name"),
-                    "league_id": item.get("league_id"),
+                    "league_id": league_value,
                     "country": item.get("country"),
                     "source": "bzzoiro",
                 }

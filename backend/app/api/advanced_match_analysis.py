@@ -34,7 +34,7 @@ class Scope:
         raise HTTPException(422, detail="UNKNOWN_ARCHIVE_TEAM")
 
     def metadata(self):
-        season_start = f"{self.season[:4]}-07-01" if self.season else ""
+        season_start = self.season[:4] + ("-01-01" if len(self.season) == 4 else "-07-01") if self.season else ""
         current_season_scored = sum(
             1 for r in self.rows
             if r.get("regulation") is not None and (not season_start or r["date"] >= season_start)
@@ -42,7 +42,9 @@ class Scope:
         return {
             "mode": self.mode,
             "cutoff": self.cutoff.isoformat(),
-            "source": "VERIFIED_R2_SOURCE_REPORTED",
+            "source": ("CC0_SOURCE_REPORTED" if self.rows and all(
+                row.get("archive_evidence") == "CC0_SOURCE_REPORTED" for row in self.rows
+            ) else "VERIFIED_R2_SOURCE_REPORTED"),
             "minimum_matches": engine.MINIMUM,
             "current_season_matches": current_season_scored,
             "current_season_status": "AVAILABLE" if current_season_scored > 0 else "STALE_NO_CURRENT_SEASON_MATCHES",
@@ -52,7 +54,7 @@ class Scope:
         resolved = self.resolve_team(team)
         prof = engine.profile(self.rows, resolved, self.cutoff, self.mode == "historical", self.last)
         if self.mode == "current" and self.season:
-            season_start = f"{self.season[:4]}-07-01"
+            season_start = self.season[:4] + ("-01-01" if len(self.season) == 4 else "-07-01")
             team_current = sum(
                 1 for r in self.rows
                 if r.get("regulation") is not None
@@ -63,6 +65,10 @@ class Scope:
             prof["current_season_status"] = "AVAILABLE" if team_current > 0 else "STALE_NO_CURRENT_SEASON_MATCHES"
             if team_current == 0:
                 prof["status"] = "INSUFFICIENT_DATA"
+        if self.mode == "current":
+            descriptive = engine.cc0_descriptive_profile(self.rows, resolved, self.cutoff, self.last)
+            if descriptive is not None:
+                prof["cc0_descriptive"] = descriptive
         return prof
 
 
@@ -83,16 +89,18 @@ def analysis_scope(league: str, season: str, last: int = 5, before: date | None 
                    mode: Literal["current", "historical"] | None = None):
     if last not in engine.WINDOWS:
         raise HTTPException(422, detail="UNSUPPORTED_FORM_WINDOW")
-    if league not in LEAGUES or season not in SEASONS:
-        raise HTTPException(422, detail="UNSUPPORTED_ARCHIVE_SCOPE")
-    if blocked := source_block(league, season):
-        raise HTTPException(422, detail=blocked)
     mode = mode or ("historical" if before is not None else "current")
+    legacy_scope = league in LEAGUES and season in SEASONS
+    if not legacy_scope and (mode != "current" or not getattr(get_settings(), "v6_cc0_reader_enabled", False)):
+        raise HTTPException(422, detail="UNSUPPORTED_ARCHIVE_SCOPE")
+    if legacy_scope and (blocked := source_block(league, season)):
+        raise HTTPException(422, detail=blocked)
     try:
         cutoff = engine.evidence_cutoff(mode, before, datetime.now(ISTANBUL))
     except ValueError as exc:
         raise HTTPException(422, detail=str(exc)) from exc
-    return Scope(_load_multi_season(league, season), mode, cutoff, last, league, season)
+    history = _load_multi_season(league, season) if legacy_scope else load(league, season, staged_scope=True)
+    return Scope(history, mode, cutoff, last, league, season)
 
 
 @router.get("/team-form")
@@ -104,7 +112,13 @@ def team_form(team: Team, scope: Annotated[Scope, Depends(analysis_scope)]):
 @router.get("/goal-trends")
 def goal_trends(team: Team, scope: Annotated[Scope, Depends(analysis_scope)]):
     profile = scope.profile(team)
-    return {**scope.metadata(), **{key: profile[key] for key in ("team", "status", "coverage", "goal_trends")}}
+    result = {**scope.metadata(), **{key: profile[key] for key in ("team", "status", "coverage", "goal_trends")}}
+    if "cc0_descriptive" in profile:
+        result["cc0_descriptive"] = {
+            key: profile["cc0_descriptive"][key]
+            for key in ("source", "source_reported_matches", "publishable_prediction", "goal_trends")
+        }
+    return result
 
 
 @router.get("/match-comparison")
@@ -121,8 +135,11 @@ def match_comparison(home_team: Team, away_team: Team, scope: Annotated[Scope, D
         result = engine.compare(scope.rows, home, away, scope.cutoff, scope.mode == "historical",
                                 scope.last, weights=weights)
         if scope.mode == "current" and scope.season:
-            season_start = f"{scope.season[:4]}-07-01"
+            season_start = scope.season[:4] + ("-01-01" if len(scope.season) == 4 else "-07-01")
             for t_prof in result.get("teams", []):
+                descriptive = engine.cc0_descriptive_profile(scope.rows, t_prof["team"], scope.cutoff, scope.last)
+                if descriptive is not None:
+                    t_prof["cc0_descriptive"] = descriptive
                 t_key = team_key(t_prof["team"])
                 team_current = sum(
                     1 for r in scope.rows
@@ -138,7 +155,7 @@ def match_comparison(home_team: Team, away_team: Team, scope: Annotated[Scope, D
                 result["reason"] = "STALE_NO_CURRENT_SEASON_MATCHES"
     except ValueError as exc:
         raise HTTPException(503, detail="ANALYSIS_CONFIGURATION_UNAVAILABLE") from exc
-    if include_technical:
+    if include_technical and scope.league in LEAGUES and scope.season in SEASONS:
         def technical_history():
             _, *earlier = technical_seasons(scope.league, scope.season)
             return [*scope.rows, *load(scope.league, earlier[0])] if earlier else scope.rows

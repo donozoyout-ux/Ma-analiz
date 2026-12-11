@@ -34,6 +34,11 @@ def test_windows_order_venue_and_scoreless_fixtures():
     assert report["form"]["scoreless_rate"] == 0
     assert report["home"]["points_per_match"] == 3
     assert report["away"]["points_per_match"] == 1
+    assert report["venue_windows"]["5"]["home"]["matches"] == 5
+    assert report["venue_windows"]["10"]["home"]["goals_for"] == 2
+    assert report["venue_windows"]["10"]["away"]["goals_against"] == 1
+    assert report["venue_windows"]["20"]["away"]["matches"] == 11
+    assert "goals_for" not in report["venue_windows"]["20"]["away"]
     assert report["coverage"] == {"unscored": 1, "unproven": 0, "eligible": 22, "requested": 10, "used": 10}
 
 
@@ -135,3 +140,25 @@ def test_incomplete_form_windows_only_return_coverage():
     assert windows["5"]["goals_for"] == 10
     assert windows["10"]["goals_for"] == 7.5
     assert windows["20"]["matches"] == 12 and "goals_for" not in windows["20"]
+
+
+
+def test_cc0_source_reported_only_changes_descriptive_windows():
+    from app.archive.bzzoiro_reader import BZZOIRO_POLICY_VERSION
+
+    existing = {**row("licensed", 1, "A", "B", [0, 0], at(2)),
+                "corners": (5, 0), "technical_source": "bzzoiro",
+                "technical_licence": BZZOIRO_POLICY_VERSION}
+    staged = [{**row(f"cc0-{d}", d, "A" if d % 2 else "B", "B" if d % 2 else "A", None),
+               "archive_evidence": "CC0_SOURCE_REPORTED", "reported_score": [1, 0],
+               "observed_at": None} for d in range(2, 23)]
+    history = [existing, *staged]
+    described = engine.cc0_descriptive_profile(history, "A", at(24), 20)
+    assert described["publishable_prediction"] is False
+    assert described["source_reported_matches"] == 21
+    assert [described["windows"][str(n)]["matches"] for n in (5, 10, 20)] == [5, 10, 20]
+    assert described["venue_windows"]["10"]["home"]["matches"] == 10
+    assert described["venue_windows"]["10"]["away"]["matches"] == 10
+    assert described["technical_windows"]["20"]["corners_for"]["average"] is None
+    assert engine.profile(history, "A", at(24), True, 20)["coverage"]["eligible"] == 1
+    assert engine.profile(history, "A", at(24), False, 20)["technical_windows"]["20"]["corners_for"]["average"] == 5

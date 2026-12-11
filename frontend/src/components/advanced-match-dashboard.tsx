@@ -42,7 +42,7 @@ export function MatchBanner({ teams, context, kickoff }: {
   </header>;
 }
 
-function FormLine({ team, size, index }: { team: TeamProfile; size: Window; index: number }) {
+function FormLine({ team, size, index, sourceReported }: { team: TeamProfile; size: Window; index: number; sourceReported?: boolean }) {
   const sample = verifiedWindow(team, size);
   const count = team.windows?.[size]?.matches;
   const form = sample?.form?.flatMap(value => outcomes[value] ? [{ value, label: outcomes[value] }] : []);
@@ -52,7 +52,7 @@ function FormLine({ team, size, index }: { team: TeamProfile; size: Window; inde
       {form.map(({ value, label }, i) => <li key={i} data-result={value} aria-label={label[1]} title={label[1]}>{label[0]}</li>)}
     </ol> : <p className={css.empty}>
       {count === undefined ? "Örneklem bilgisi yok." : count < size
-        ? `${count} / ${size} doğrulanmış maç. Bu pencere için veri yetersiz.` : "Maç sonuçları bulunamadı."}
+        ? `${count} / ${size} ${sourceReported ? "kaynak bildirimli" : "doğrulanmış"} maç. Bu pencere için veri yetersiz.` : "Maç sonuçları bulunamadı."}
     </p>}
   </section>;
 }
@@ -95,14 +95,14 @@ function StatBar({ label, value, maximum, unit, away }: {
   </div>;
 }
 
-function VenueChart({ teams }: { teams: Pair<TeamProfile> }) {
+function VenueChart({ teams, size }: { teams: Pair<TeamProfile>; size: Window }) {
   return <article className={css.dashboardCard}>
     <h2><Flag size={21} aria-hidden="true" /> Ev / Deplasman</h2>
     <p className={css.subtitle}>Maç başına puan · 0–3</p>
     {teams.map((team, index) => <section key={team.team} className={css.venueTeam}>
       <h3>{team.team}</h3>
       {(["home", "away"] as const).map((venue, side) => {
-        const sample = team[venue];
+        const sample = team.venue_windows?.[size]?.[venue] ?? team[venue];
         const label = side === 0 ? "İç saha" : "Deplasman";
         return <StatBar key={venue} label={sample.matches ? `${label} · ${sample.matches} maç` : label}
           value={sample.matches ? sample.points_per_match : undefined} maximum={3} unit="puan" away={index === 1} />;
@@ -125,11 +125,11 @@ export function EvaluationCard({ teams, scores, label }: {
   </article>;
 }
 
-function CommentaryCard({ commentary }: { commentary?: Commentary | null }) {
+function CommentaryCard({ commentary, sourceReported }: { commentary?: Commentary | null; sourceReported?: boolean }) {
   const claims = commentary && [...new Map(Object.values(commentary.sections).flat()
     .map(claim => [claim.evidence_id, claim.text]))];
-  return <article className={`${css.dashboardCard} ${css.commentary}`} aria-label="İstatistiksel AI yorumu">
-    <h2><MessageSquareText size={21} aria-hidden="true" /> İstatistiksel AI yorumu</h2>
+  return <article className={`${css.dashboardCard} ${css.commentary}`} aria-label={sourceReported ? "MA-ANALİZ Bot" : "İstatistiksel AI yorumu"}>
+    <h2><MessageSquareText size={21} aria-hidden="true" /> {sourceReported ? "MA-ANALİZ Bot" : "İstatistiksel AI yorumu"}</h2>
     {claims?.length ? <ul>{claims.map(([id, statement]) => <li key={id}>{statement}</li>)}</ul>
       : <p className={css.empty}>Bu maç için arşivlenmiş AI yorumu bulunamadı.</p>}
   </article>;
@@ -137,11 +137,12 @@ function CommentaryCard({ commentary }: { commentary?: Commentary | null }) {
 
 const technicalCards = [
   { label: "Korner", style: "corner", fields: [["corners_for", "Kazanılan"], ["corners_against", "Rakip"]] },
+  { label: "İlk yarı korner", style: "corner", fields: [["first_half_corners_for", "Kazanılan"], ["first_half_corners_against", "Rakip"]] },
   { label: "Sarı kart", style: "yellow", fields: [["yellow_cards", "Sarı kart"]] },
   { label: "Kırmızı kart", style: "red", fields: [["red_cards", "Kırmızı kart"]] },
 ] as const;
 
-function TechnicalCards({ teams, size }: { teams: Pair<TeamProfile>; size: Window }) {
+function TechnicalCards({ teams, size, sourceReported }: { teams: Pair<TeamProfile>; size: Window; sourceReported?: boolean }) {
   const [venue, setVenue] = useState<"metrics" | "home" | "away">("metrics");
   return <section className={css.technical} aria-label="Korner ve kart kapsamı">
     <header className={css.technicalHeader}>
@@ -151,7 +152,7 @@ function TechnicalCards({ teams, size }: { teams: Pair<TeamProfile>; size: Windo
           <button key={key} type="button" aria-pressed={venue === key} onClick={() => setVenue(key)}>{label}</button>)}
       </div>
     </header>
-    {technicalCards.map(card => <article key={card.label} className={css.dashboardCard}>
+    {technicalCards.filter(card => sourceReported || card.label !== "İlk yarı korner").map(card => <article key={card.label} className={css.dashboardCard}>
       <h2><Shield size={20} data-stat={card.style} aria-hidden="true" /> {card.label}</h2>
       <ul>{teams.map((team, index) => {
         const metrics = team.technical?.windows?.[size]?.[venue];
@@ -166,7 +167,7 @@ function TechnicalCards({ teams, size }: { teams: Pair<TeamProfile>; size: Windo
                   maximum={maximum} unit="/ maç" away={index === 1} />
                 <span>{metric.matches} maç{hasNumber(metric.total) && <> · Toplam <b>{metricValue(metric.total)}</b></>}</span>
               </div>
-              : <p className={css.empty} key={key}>{card.fields.length > 1 ? `${label} · ` : ""}Doğrulanmış veri yok.</p>;
+              : <p className={css.empty} key={key}>{card.fields.length > 1 ? `${label} · ` : ""}{sourceReported ? "Kaynak verisi yok." : "Doğrulanmış veri yok."}</p>;
           })}
         </li>;
       })}</ul>
@@ -174,11 +175,12 @@ function TechnicalCards({ teams, size }: { teams: Pair<TeamProfile>; size: Windo
   </section>;
 }
 
-export function MatchDashboard({ teams, scores, advantage, commentary, selectedSize, onSizeChange }: {
+export function MatchDashboard({ teams, scores, advantage, commentary, selectedSize, onSizeChange, sourceReported }: {
   teams: Pair<TeamProfile>; scores?: Pair<number>; advantage?: string;
   commentary?: Commentary | null;
   selectedSize?: Window;
   onSizeChange?: (size: Window) => void;
+  sourceReported?: boolean;
 }) {
   const [localSize, setSize] = useState<Window>(5);
   const size = selectedSize ?? localSize;
@@ -192,15 +194,15 @@ export function MatchDashboard({ teams, scores, advantage, commentary, selectedS
         </div>
       </header>
       <div className={css.formTeams} aria-live="polite">
-        {teams.map((team, index) => <FormLine key={team.team} team={team} index={index} size={size} />)}
+        {teams.map((team, index) => <FormLine key={team.team} team={team} index={index} size={size} sourceReported={sourceReported} />)}
       </div>
       <div className={css.legend}>{Object.entries(outcomes).map(([key, [, label]]) =>
         <span key={key} data-tone={key}>{label}</span>)}</div>
     </article>
     <GoalChart teams={teams} samples={[verifiedWindow(teams[0], size), verifiedWindow(teams[1], size)]} />
-    <VenueChart teams={teams} />
+    <VenueChart teams={teams} size={size} />
     <EvaluationCard teams={teams} scores={scores} label={advantage} />
-    <CommentaryCard commentary={commentary} />
-    <TechnicalCards teams={teams} size={size} />
+    <CommentaryCard commentary={commentary} sourceReported={sourceReported} />
+    <TechnicalCards teams={teams} size={size} sourceReported={sourceReported} />
   </div>;
 }
