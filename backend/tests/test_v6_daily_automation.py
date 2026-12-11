@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
+from sqlalchemy.schema import CreateSchema
 
 from app.archive import v6_daily_records as records
 from app.jobs import v6_daily_ops as ops
@@ -131,7 +132,14 @@ def isolated_backends():
     sql, s3 = urlsplit(database), urlsplit(endpoint)
     if sql.hostname not in ("127.0.0.1", "localhost") or sql.path != "/v6_daily_test" or s3.hostname not in ("127.0.0.1", "localhost"):
         pytest.fail("V6 integration test requires disposable local endpoints")
-    engine = create_engine(database)
+    schema = "v6_daily_test_" + uuid4().hex
+    admin = create_engine(database)
+    try:
+        with admin.begin() as conn:
+            conn.execute(CreateSchema(schema))
+    finally:
+        admin.dispose()
+    engine = create_engine(database, connect_args={"options": f"-c search_path={schema}"})
     ActiveMatch.metadata.create_all(engine)
     settings = SimpleNamespace(r2_configured=True, r2_endpoint=endpoint, r2_region="us-east-1",
                                r2_bucket="v6-daily-isolated-" + uuid4().hex[:12],
