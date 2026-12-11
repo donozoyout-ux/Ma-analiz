@@ -38,15 +38,15 @@ async function readV6(params: URLSearchParams, signal: AbortSignal) {
  const deadline = Date.now() + 300_000;
  while (Date.now() < deadline) {
   const response = await fetch("/api/v1/v6-preview?" + params, {cache:"no-store", signal});
-  const body = await response.json();
-  if (response.status === 202 && body.status === "V6_VERIFYING_R2") {
+  const body = await response.json().catch(() => null);
+  if (response.status === 202 && body?.status === "V6_VERIFYING_R2") {
    await new Promise<void>(resolve => setTimeout(resolve, 3000));
    signal.throwIfAborted();
    continue;
   }
-  if (!response.ok) {
-   if (body.detail === "V6_R2_UNAVAILABLE") throw Error("R2 bağlantısı veya arşiv doğrulaması başarısız");
-   if (body.detail === "V6_FIXTURE_UNAVAILABLE") throw Error("Maç güncel bültende bulunamadı");
+  if (!response.ok || !body) {
+   if (body?.detail === "V6_R2_UNAVAILABLE") throw Error("R2 bağlantısı veya arşiv doğrulaması başarısız");
+   if (body?.detail === "V6_FIXTURE_UNAVAILABLE") throw Error("Maç güncel bültende bulunamadı");
    throw Error("V6.0 veri isteği başarısız (" + response.status + ")");
   }
   return body;
