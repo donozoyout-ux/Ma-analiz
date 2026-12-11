@@ -1,0 +1,75 @@
+# Reviewed template. Activate on the default branch in a separate approved change.
+name: V6 daily operations
+on:
+  schedule:
+    - cron: '7 6,9 * * *'
+      timezone: Europe/Istanbul
+    - cron: '17,47 0-2,12-23 * * *'
+      timezone: Europe/Istanbul
+    - cron: '7 3 * * *'
+      timezone: Europe/Istanbul
+  workflow_dispatch:
+    inputs:
+      phase:
+        type: choice
+        options: [collect, tick, report]
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ma-analiz-v6-daily-production
+  cancel-in-progress: false
+
+jobs:
+  operations:
+    if: vars.V6_DAILY_AUTOMATION_ENABLED == '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: v6-daily-production
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ vars.V6_DAILY_APPROVED_SHA }}
+          persist-credentials: false
+      - name: Verify the approved working revision
+        env:
+          APPROVED_SHA: ${{ vars.V6_DAILY_APPROVED_SHA }}
+        run: |
+          [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$APPROVED_SHA"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python -m pip install -r requirements.txt
+      - name: Run the approved job
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
+          MANUAL_PHASE: ${{ inputs.phase }}
+          V6_DAILY_AUTOMATION_ENABLED: ${{ vars.V6_DAILY_AUTOMATION_ENABLED }}
+          AUTO_RETENTION_DELETE_ENABLED: 'false'
+          OPERATIONAL_DELETE_ENABLED: 'false'
+          R2_ENDPOINT: ${{ secrets.V6_ARCHIVE_READ_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.V6_ARCHIVE_READ_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.V6_ARCHIVE_READ_SECRET_ACCESS_KEY }}
+          R2_BUCKET: sdfgdsgdg
+          V6_DAILY_DATABASE_URL: ${{ secrets.V6_DAILY_DATABASE_URL }}
+          V6_DAILY_R2_ENDPOINT: ${{ secrets.V6_DAILY_R2_ENDPOINT }}
+          V6_DAILY_R2_ACCESS_KEY_ID: ${{ secrets.V6_DAILY_R2_ACCESS_KEY_ID }}
+          V6_DAILY_R2_SECRET_ACCESS_KEY: ${{ secrets.V6_DAILY_R2_SECRET_ACCESS_KEY }}
+          V6_DAILY_R2_BUCKET: sdfgdsgdg
+        run: |
+          case "$SCHEDULE" in
+            '7 6,9 * * *') phase=collect ;;
+            '17,47 0-2,12-23 * * *') phase=tick ;;
+            '7 3 * * *') phase=report ;;
+            '') phase="$MANUAL_PHASE" ;;
+            *) exit 1 ;;
+          esac
+          python -m app.jobs.v6_daily_ops "$phase" --apply --run-id "$GITHUB_RUN_ID"

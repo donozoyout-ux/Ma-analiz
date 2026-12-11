@@ -31,9 +31,11 @@ def _safe_status(status: str) -> str:
 
 
 def upsert_matches(session: Session, matches: list[dict], *, now: datetime | None = None,
-                   preserve_finished: bool = False) -> tuple[int, int]:
+                   preserve_finished: bool = False, retention_hours: int | None = None) -> tuple[int, int]:
     current = now or datetime.now(timezone.utc)
     retention = get_settings().active_state_retention_days
+    if retention_hours is not None and not 1 <= retention_hours <= 48:
+        raise ValueError("INVALID_FIXTURE_RETENTION_HOURS")
     written = skipped = 0
     if matches and session.get_bind().dialect.name == "postgresql":
         # Acquire a deterministic order across a batch to avoid reciprocal lock waits.
@@ -72,7 +74,8 @@ def upsert_matches(session: Session, matches: list[dict], *, now: datetime | Non
         columns = {column.name for column in ActiveMatch.__table__.columns}
         values = {key: value for key, value in match.items() if key in columns}
         values.update({"status": _safe_status(match["status"]),
-                       "expires_at": _expires(match["start_time"], retention)})
+                       "expires_at": (match["start_time"] + timedelta(hours=retention_hours)
+                                      if retention_hours is not None else _expires(match["start_time"], retention))})
         statement = insert(ActiveMatch).values(**values)
         updates = {key: getattr(statement.excluded, key) for key in
                    ("league_id", "league_name", "season", "home_team", "away_team", "start_time", "status", "venue", "round", "country", "sport", "expires_at")}

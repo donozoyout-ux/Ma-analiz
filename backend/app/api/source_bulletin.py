@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException
 
 from app.providers.openligadb import OpenLigaDBProvider, ATTRIBUTION, LICENCE, LICENCE_URL
+from app.providers.base import ProviderRateLimited
 
 router = APIRouter(tags=["Public fixtures"])
 ISTANBUL = ZoneInfo("Europe/Istanbul")
@@ -64,6 +65,9 @@ def build_bulletin(day: date, *, provider_factory=OpenLigaDBProvider, leagues=No
                     if len(_CACHE) >= 40 and key not in _CACHE:
                         _CACHE.pop(next(iter(_CACHE)))
                     _CACHE[key] = (time.monotonic(), observed, rows)
+                except ProviderRateLimited:
+                    failures.append({"league_id": league_id, "reason": "SOURCE_RATE_LIMITED"})
+                    continue
                 except Exception:
                     failures.append({"league_id": league_id, "reason": "SOURCE_UNAVAILABLE"})
                     continue
@@ -79,6 +83,7 @@ def build_bulletin(day: date, *, provider_factory=OpenLigaDBProvider, leagues=No
                     "start_time": row["start_time"].isoformat(),
                     "status": row["status"],
                     "score": row["score"],
+                    "half_time_score": row["half_time_score"] if "half_time_score" in row else None,
                     "source": "OpenLigaDB",
                     "source_observed_at": observed,
                 })

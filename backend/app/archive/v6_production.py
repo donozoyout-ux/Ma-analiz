@@ -11,6 +11,7 @@ from botocore.config import Config
 
 from app.api.european_league_r2 import read_season
 from app.archive import v6_cc0
+from app.archive.v6_daily_records import ROOT, read_final
 from app.archive.bzzoiro_reader import read_r2_bzzoiro_archive
 from app.archive.team_identity import resolve_verified_team_id
 from app.jobs.archive_inventory import read_legacy
@@ -69,7 +70,7 @@ def project(row, source):
     return result
 
 
-def merge(rows):
+def merge(rows, *, protected=0):
     """Use two exact identity keys, each independent of home/away orientation."""
     indexed = {}
     accepted = []
@@ -97,7 +98,9 @@ def merge(rows):
                 or previous["league"] != row["league"]
                 or (previous["home_score"], previous["away_score"]) != (row["home_score"], row["away_score"])):
             conflicts += 1
-            disputed.update(matches)
+            disputed.update(i for i in matches if i >= protected)
+        elif row["score_source"] == "V6_VERIFIED_FINAL":
+            previous["field_evidence_json"] = row["field_evidence_json"]
         # The first source owns the observation when the scores agree.
         if len(matches) == 1:
             for key in keys:
@@ -139,9 +142,32 @@ def load_archive():
             for partition, rejected in existing:
                 rows.extend(row for row in partition if row is not None)
                 quarantined += rejected
-        merged, duplicates, conflicts = merge((*rows, *staged))
-        return merged, {"cc0_rows": len(staged), "duplicates": duplicates, "score_or_identity_conflicts": conflicts,
-                        "quarantined_bzzoiro": quarantined, "sources": dict(Counter(r["score_source"] for r in merged)),
-                        "technical_licences": sorted({r["technical_licence"] for r in merged if "technical_licence" in r})}
+        # The independent final archive grows under its own prefix. Each
+        # completed manifest is reverified on the next hourly snapshot.
+        independent = []
+        for season in SEASONS:
+            for obj in store.list_objects(f"{ROOT}archive/season={season}/league=de.bl1/"):
+                if not obj.key.endswith(".json"):
+                    continue
+                verified = read_final(store, obj.key)
+                row = project({**verified, "regulation": verified["score"]}, "V6_VERIFIED_FINAL")
+                row["field_evidence_json"] = json.dumps({"score": [{
+                    "observed_at": verified["verified_at"], "regulation_verified": True,
+                    "values": verified["score"]}]})
+                independent.append(row)
+        baseline, duplicates, conflicts = merge((*rows, *staged))
+        if independent:
+            scopes = {(row["league"], row["date"]) for row in independent}
+            untouched, comparable = [], []
+            for row in baseline:
+                (comparable if (row["league"], row["date"]) in scopes else untouched).append(row)
+            with_finals, overlap, new_conflicts = merge((*comparable, *independent), protected=len(comparable))
+            baseline = untouched + with_finals
+            duplicates += overlap
+            conflicts += new_conflicts
+        return baseline, {"cc0_rows": len(staged), "duplicates": duplicates,
+                          "score_or_identity_conflicts": conflicts,
+                        "quarantined_bzzoiro": quarantined, "sources": dict(Counter(r["score_source"] for r in baseline)),
+                        "technical_licences": sorted({r["technical_licence"] for r in baseline if "technical_licence" in r})}
     finally:
         store.client.close()
