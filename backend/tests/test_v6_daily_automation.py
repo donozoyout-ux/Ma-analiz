@@ -245,3 +245,30 @@ def test_status_route_distinguishes_no_runs_from_storage_failure(monkeypatch):
 
 def iter_session(session):
     yield session
+
+
+@pytest.mark.parametrize("include_overlay", [False, True])
+def test_archive_load_reports_the_combined_rows(monkeypatch, include_overlay):
+    from types import SimpleNamespace
+
+    from app.archive import v6_production
+
+    fixture = item()
+    base = v6_production.project({**fixture, "home_score": 0, "away_score": 0}, "CC0_PACKAGE")
+    manifest = "v6-daily/archive/season=2026-2027/league=de.bl1/date=2026-12-13/a.json"
+    store = SimpleNamespace(
+        bucket=v6_production.BUCKET,
+        client=SimpleNamespace(close=lambda: None),
+        list_objects=lambda prefix: [SimpleNamespace(key=manifest)] if include_overlay and manifest.startswith(prefix) else [],
+    )
+    monkeypatch.setattr(v6_production, "ArchiveStore", lambda **_: store)
+    monkeypatch.setattr(v6_production.v6_cc0, "read_objects", lambda *args, **kw: [base])
+    monkeypatch.setattr(v6_production, "_existing", lambda *args: ([], 0))
+    monkeypatch.setattr(v6_production, "read_final", lambda *args: {
+        **fixture, "date": "2026-12-13", "score": [1, 0], "verified_at": NOW.isoformat(),
+    })
+    rows, receipt = v6_production.load_archive()
+    assert len(rows) == 1 + include_overlay
+    assert receipt["cc0_rows"] == 1
+    assert receipt["sources"]["CC0_PACKAGE"] == 1
+    assert receipt["sources"].get("V6_VERIFIED_FINAL", 0) == include_overlay

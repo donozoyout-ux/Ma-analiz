@@ -167,7 +167,7 @@ def load_archive():
             conflicts += new_conflicts
         return baseline, {"cc0_rows": len(staged), "duplicates": duplicates,
                           "score_or_identity_conflicts": conflicts,
-                        "quarantined_bzzoiro": quarantined, "sources": dict(Counter(r["score_source"] for r in merged)),
-                        "technical_licences": sorted({r["technical_licence"] for r in merged if "technical_licence" in r})}
+                        "quarantined_bzzoiro": quarantined, "sources": dict(Counter(r["score_source"] for r in baseline)),
+                        "technical_licences": sorted({r["technical_licence"] for r in baseline if "technical_licence" in r})}
     finally:
         store.client.close()
