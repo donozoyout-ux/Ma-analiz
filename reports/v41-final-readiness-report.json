@@ -1,0 +1,147 @@
+{
+  "report": {
+    "project": "MA-ANALIZ",
+    "version": "V4.1",
+    "title": "Bundesliga Final Doğrulama, Goaloo Testleri ve Retention Onarımı",
+    "github_issue": 110,
+    "repository": "donozoyout-ux/Ma-analiz",
+    "production_branch": "codex/render-single-service",
+    "default_branch": "main",
+    "working_branch": "feature/v41-final-readiness",
+    "base_commit": "42a42ac",
+    "v37_pr": 108,
+    "v38_pr": 109,
+    "v40_pr": 112,
+    "v39_pr": 113,
+    "assessment_date": "2026-12-01",
+    "mode": "read_only_synthetic_only",
+    "github_control": {
+      "git_fetch_origin": "ok",
+      "pr113_v39_clean_head": "3ca8a5c",
+      "pr113_branch": "feature/v39-goaloo-statistics-clean",
+      "pr112_v40_head": "55f14e7",
+      "pr112_branch": "feature/v40-archive-reconciliation",
+      "pr108_v37_head": "994db68",
+      "pr108_note": "V3.7 work found in v40 branch history; NOT merged to codex/render-single-service",
+      "pr111": "not merged (old divergent Goaloo branch)",
+      "draft_pr_opened": false,
+      "draft_pr_reason": "gh auth login not available; CLI cannot open PR or comment on Issue #110",
+      "github_actions_verified": false,
+      "github_actions_reason": "no gh authentication; CI results not accessible"
+    },
+    "pr113_goaloo_tests": {
+      "test_files": ["backend/app/jobs/goaloo_statistics_pilot.py", "backend/tests/test_goaloo_statistics_pilot.py"],
+      "goaloo_pilot_tests_passed": 17,
+      "goaloo_match_identity_tests_passed": 9,
+      "v41_final_readiness_tests_passed": 9,
+      "total_passed_on_branch": 26,
+      "ci_status": "NOT_VERIFIED (no gh auth)",
+      "ci_coverage": "bundesliga-pilot-tests.yml, goaloo-persistence-tests.yml, goaloo-matching-tests.yml cover backend/app/jobs/** and backend/tests/**"
+    },
+    "nine_match_scope": {
+      "source": "OpenLigaDB getmatchdata/bl1/2026 (single request, 306 rows)",
+      "total_matches": 9,
+      "openligadb_side_confirmed": 9,
+      "matches": [
+        {"date":"2026-11-27","openligadb_id":"83253","home":"SV Werder Bremen","away":"Borussia Mönchengladbach","utc_kickoff":"2026-11-27T19:30:00Z","score":"3-3","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83247","home":"VfB Stuttgart","away":"Eintracht Frankfurt","utc_kickoff":"2026-11-28T17:30:00Z","score":"2-2","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83250","home":"1. FSV Mainz 05","away":"1. FC Union Berlin","utc_kickoff":"2026-11-28T14:30:00Z","score":"2-1","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83251","home":"Hamburger SV","away":"FC Bayern München","utc_kickoff":"2026-11-28T14:30:00Z","score":"0-0","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83252","home":"1. FC Köln","away":"SV 07 Elversberg","utc_kickoff":"2026-11-28T14:30:00Z","score":"5-0","finished":true},
+        {"date":"2026-11-28","openligadb_id":"83254","home":"SC Paderborn 07","away":"FC Schalke 04","utc_kickoff":"2026-11-28T14:30:00Z","score":"8-1","finished":true},
+        {"date":"2026-11-29","openligadb_id":"83246","home":"Borussia Dortmund","away":"Bayer 04 Leverkusen","utc_kickoff":"2026-11-29T18:30:00Z","score":"1-2","finished":true},
+        {"date":"2026-11-29","openligadb_id":"83248","home":"TSG Hoffenheim","away":"FC Augsburg","utc_kickoff":"2026-11-29T16:30:00Z","score":"0-4","finished":true},
+        {"date":"2026-11-29","openligadb_id":"83249","home":"SC Freiburg","away":"RB Leipzig","utc_kickoff":"2026-11-29T14:30:00Z","score":"2-2","finished":true}
+      ],
+      "verification_by_column": {
+        "postgres_readonly_record_check": "NOT_VERIFIED",
+        "openligadb_second_source_identity": "PASS (9/9)",
+        "football_data_identity_match": "NOT_AVAILABLE",
+        "exact_utc_kickoff": "PASS (OpenLigaDB)",
+        "full_time_score": "PASS (OpenLigaDB resultTypeID=2)",
+        "source_observed_at": "NOT_VERIFIED",
+        "independent_final_proof": "NOT_VERIFIED",
+        "sql_verified_at": "NOT_VERIFIED",
+        "r2_verification_evidence_receipt": "NOT_VERIFIED",
+        "r2_result_parquet_sha256_row_count": "NOT_VERIFIED",
+        "source_retention_reuse_right": "OpenLigaDB ODbL-1.0 attribution required"
+      },
+      "fully_independently_verified_count": 0,
+      "conclusion": "NOT_VERIFIED for PG/Football-Data/verified_at/R2 components; OpenLigaDB source side PASS for all 9. Aday raporu only; none auto-archived."
+    },
+    "goaloo_corner_cards": {
+      "date": "2026-11-28",
+      "league": "Bundesliga ID 8",
+      "season": "2026-2027",
+      "matches_found": 5,
+      "openligadb_mapped": 5,
+      "mapping": [
+        {"goaloo_id":"3018879","openligadb_id":"83251","home":"Hamburger SV","away":"Bayern Munchen","score":"0-0"},
+        {"goaloo_id":"3018881","openligadb_id":"83250","home":"FSV Mainz 05","away":"Union Berlin","score":"2-1"},
+        {"goaloo_id":"3018882","openligadb_id":"83254","home":"SC Paderborn 07","away":"Schalke 04","score":"8-1"},
+        {"goaloo_id":"3018877","openligadb_id":"83252","home":"FC Koln","away":"SV Elversberg","score":"5-0"},
+        {"goaloo_id":"3018883","openligadb_id":"83247","home":"VfB Stuttgart","away":"Eintracht Frankfurt","score":"2-2"}
+      ],
+      "corners_verified": "5/5 PASS",
+      "yellow_cards_verified": "5/5 PASS",
+      "red_cards": "null when missing (never zero-filled)",
+      "normalization_consistency": "PASS",
+      "odds_status": "BLOCKED (robots.txt Disallow /ajax/)",
+      "odds_opening": "NOT_AVAILABLE",
+      "odds_closing": "NOT_AVAILABLE",
+      "real_statistics_to_production_r2": false,
+      "synthetic_sha256_manifest_idempotency": true
+    },
+    "retention_watchdog": {
+      "archive_sql_audit_stale_cause": "scheduler_health.extend(): linked audit completed_at older than archive limit 45 min",
+      "auto_sql_audit_stale_cause": "scheduler_health.extend(): linked audit completed_at older than auto limit 120 min",
+      "storage_reconcile_required_cause": "incomplete_archive_ledgers > 0 or running_jobs_truncated or running job UNKNOWN_RECONCILE_REQUIRED, or R2 verification FAILED, or capacity CRITICAL",
+      "latest_archive_failed_cause": "latest archive schedule job failure/cancelled/timeout",
+      "latest_auto_failed_cause": "latest auto schedule job failure",
+      "fail_closed_behavior": "no forced cleanup; SAFE_TO_DELETE = NO",
+      "auto_retention_delete_enabled": false,
+      "operational_delete_enabled": false,
+      "retention_hours": 48,
+      "main_vs_render_schedule": "retention-scheduler.yml push trigger only on branches [main]; schedule only on default branch main; PRs run secret-free tests only"
+    },
+    "daily_automation_chain": {
+      "stages": ["Fixture Sync", "PostgreSQL Ingest", "Independent FINAL Verification", "R2 Verified Archive", "History API", "Match Analysis"],
+      "cron_enabled": false,
+      "dry_run_default": true,
+      "production_db_r2_write": false,
+      "postgres_auto_delete": false
+    },
+    "tests": {
+      "backend_pytest_passed": 120,
+      "backend_failed": 0,
+      "goaloo_statistics_tests_passed": 17,
+      "v41_final_readiness_tests_passed": 9,
+      "frontend_typescript_nextjs_chromium": "NOT_RUN (no node environment)"
+    },
+    "decisions": {
+      "v37_merge_ready": "NOT_VERIFIED",
+      "v37_deploy_ready": "BLOCKED",
+      "v37_deploy_ready_reason": "production DATABASE_URL/R2 env missing; no deploy/cron; no live smoke",
+      "bundesliga_final_verification_ready": "NOT_VERIFIED",
+      "r2_archive_ready": "NOT_VERIFIED",
+      "goaloo_statistics_ready": "PASS (pilot tests pass; odds BLOCKED; real data not archived)",
+      "retention_safe": "PASS",
+      "daily_automation_ready": "NOT_VERIFIED"
+    },
+    "overall_status": "BLOCKED",
+    "overall_reason": "production database/R2 and Football-Data access missing; automatic FINAL to R2 chain cannot be enabled",
+    "constraints": {
+      "production_postgres_write": false,
+      "production_r2_write": false,
+      "migration": false,
+      "render_deploy": false,
+      "cron_change": false,
+      "environment_change": false,
+      "auto_retention_delete_enabled": false,
+      "operational_delete_enabled": false,
+      "goaloo_odds_blocked": true,
+      "no_secret_logging": true
+    },
+    "production_data_touched": false
+  }
+}
