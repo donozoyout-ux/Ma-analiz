@@ -29,7 +29,7 @@ def _manifest(data, expected):
     return json.loads(data)
 
 
-def _read(package, read, scope=None):
+def _read(package, read, scope=None, *, project=None):
     from pyarrow.parquet import ParquetFile
 
     if (package.get("schema"), package.get("licence"), package.get("promotion")) != (SCHEMA, "CC0-1.0", "NO_GO"):
@@ -74,7 +74,7 @@ def _read(package, read, scope=None):
                     or any(row.get(side + "_" + field) is not None for side in ("home", "away") for field in TECHNICAL)):
                 raise ValueError("CC0_PARTITION_ROW")
             seen.add(unordered)
-            rows.append(row)
+            rows.append(project(row) if project is not None else row)
     return rows
 
 
@@ -92,12 +92,30 @@ def read_local(manifest_path):
     return _read(package, read)
 
 
-def read_objects(store, expected_sha256, *, scope=None):
+def read_objects(store, expected_sha256, *, scope=None, project=None, executor=None):
     if not HEX.fullmatch(expected_sha256):
         raise ValueError("CC0_MANIFEST_HASH")
     key = f"{PREFIX}manifests/{expected_sha256}.json"
     package = _manifest(store.get_object_bounded(key, 1_000_000), expected_sha256)
-    return _read(package, lambda key, obj: store.get_object_bounded(key, obj["bytes"]), scope)
+    pending = {}
+
+    def read(key, obj):
+        if executor is None:
+            return store.get_object_bounded(key, obj["bytes"])
+        # Schedule small batches only after the content-addressed manifest was checked.
+        if not pending:
+            start = object_positions[key]
+            for item in objects[start:start + 8]:
+                checked_key = object_key(item["league"], item["season"], item["sha256"])
+                if item["proposed_key"] != checked_key or not 0 < item["bytes"] <= 8_000_000:
+                    raise ValueError("CC0_PARTITION_RECEIPT")
+                pending[checked_key] = executor.submit(store.get_object_bounded, checked_key, item["bytes"])
+        return pending.pop(key).result()
+
+    if executor is not None:
+        objects = [obj for obj in package["objects"] if scope is None or (obj["league"], obj["season"]) == scope]
+        object_positions = {obj["proposed_key"]: index for index, obj in enumerate(objects)}
+    return _read(package, read, scope, project=project)
 
 
 def _name(value):

@@ -69,7 +69,9 @@ def profile(rows,lg,name,cutoff,pid=None):
     alias=ALIASES.get(name)
     variants=alias[1] if alias and alias[0]==lg else ()
     p=ev.safe_profile(team_rows(rows,lg,name,pid),lg,name,cutoff,provider_team_id=pid,aliases=variants)
-    preview=p["preview"]
+    return format_profile(name, p["preview"], p["strict"]["coverage"]["eligible"])
+
+def format_profile(name, preview, strict_eligible):
     windows={}
     for n in ("5","10","20"):
         tw=preview["technical_windows"][n]
@@ -77,7 +79,7 @@ def profile(rows,lg,name,cutoff,pid=None):
         windows[n]={"fixtures":tw["matches"],"metrics":metrics(tw),"home":metrics(venue.get("home",{})),"away":metrics(venue.get("away",{}))}
     return {"team":name,"windows":preview["windows"],"home":preview["home"],"away":preview["away"],
             "technical":{"status":"AVAILABLE" if any(v for w in windows.values() for v in w["metrics"].values()) else "NOT_AVAILABLE","windows":windows},
-            "venue_windows":preview["venue_windows"],"strict_eligible":p["strict"]["coverage"]["eligible"],"raw_technical_windows":preview["technical_windows"]}
+            "venue_windows":preview["venue_windows"],"strict_eligible":strict_eligible,"raw_technical_windows":preview["technical_windows"]}
 
 def build(manifest, *, cc0_manifest=None, staged_rows=None):
     m,rows,detail=read_archive(manifest)

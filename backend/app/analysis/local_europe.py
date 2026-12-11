@@ -132,11 +132,12 @@ class Europe:
         return not diagnostic["eligible"] and not diagnostic["reasons"] and all(
             self.league_matches[key[0]] >= 30 for key in (h, a))
 
+    def league_coefficient(self, league):
+        n = self.league_matches[league]
+        return max(-150., min(150., (self.league_ratings[league] - 1500.) * n / (n + 50)))
+
     def league_gap(self, home, away):
-        def coefficient(league):
-            n = self.league_matches[league]
-            return max(-150., min(150., (self.league_ratings[league] - 1500.) * n / (n + 50)))
-        return coefficient(home) - coefficient(away)
+        return self.league_coefficient(home) - self.league_coefficient(away)
 
     def calibrated(self):
         return {**cup_test(self.samples), "league_fallback": cup_test(self.sparse_samples)}
@@ -171,6 +172,9 @@ class Europe:
     def report(self):
         return {"cup_rows":self.cup_rows,"matched":self.matched,"issues":dict(self.issues),
                 "edges":[{"leagues":list(k),"matches":n,"eligible":n>=MIN_EDGE} for k,n in sorted(self.edges.items())],
+                "league_strength": {league: {"matches": n, "coefficient": round(self.league_coefficient(league), 1)
+                                              if n >= 30 else None}
+                                    for league, n in sorted(self.league_matches.items())},
                 "minimum_edge":MIN_EDGE,"minimum_club_cup_matches":MIN_CLUB,"publishable":False}
 
 CANDIDATES={"ELO_POISSON":(800.,0.),"ELO_DIXON_COLES":(800.,-.08),"ELO_SHRUNK":(1200.,-.08)}

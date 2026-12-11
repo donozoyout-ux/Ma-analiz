@@ -17,21 +17,28 @@ MIN_TEST=100
 
 def distribution(a,b,rho=0.):
     a,b=max(.05,min(6.,a)),max(.05,min(6.,b))
-    # Recurrence, one traversal for all markets.
+    # The truncated Poisson grid factorizes. A prefix sum gives the win
+    # marginals, then Dixon-Coles only changes four low-score cells.
     pa=[exp(-a)];pb=[exp(-b)]
     for i in range(1,21):
         pa.append(pa[-1]*a/i);pb.append(pb[-1]*b/i)
     # Dixon-Coles correction only to four low-score cells, with safe rho.
     rho=max(-.95/max(a,b),min(.95/max(1.,a*b),rho))
-    correction={(0,0):1-a*b*rho,(0,1):1+a*rho,(1,0):1+b*rho,(1,1):1-rho}
-    probs=[0.,0.,0.];over=both=0.
-    for i,x in enumerate(pa):
-        for j,y in enumerate(pb):
-            p=x*y*correction.get((i,j),1.)
-            probs[0 if i>j else 1 if i==j else 2]+=p
-            if i+j>2:over+=p
-            if i and j:both+=p
+    home_win = away_win = home_below = away_below = draw = 0.
+    for home, away in zip(pa, pb):
+        home_win += home * away_below
+        away_win += away * home_below
+        draw += home * away
+        home_below += home
+        away_below += away
+    change_00 = -pa[0] * pb[0] * a * b * rho
+    change_01 = pa[0] * pb[1] * a * rho
+    change_10 = pa[1] * pb[0] * b * rho
+    change_11 = -pa[1] * pb[1] * rho
+    probs = [home_win + change_10, draw + change_00 + change_11, away_win + change_01]
     z=sum(probs)
+    over = home_below * away_below - sum(pa[i] * pb[j] for i in range(3) for j in range(3 - i))
+    both = (home_below - pa[0]) * (away_below - pb[0]) + change_11
     return {"1X2":[p/z for p in probs],"OVER_2_5":over/z,"BTTS":both/z}
 
 def nb_over(mean,variance,line):
