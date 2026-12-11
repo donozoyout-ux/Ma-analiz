@@ -325,8 +325,8 @@ class OpenLigaDBProvider:
                 for s in raw.get("matchResults", [])
                 if s.get("resultTypeID") == 2
             ]
-            valid_scores = [s for s in final_scores if s is not None]
-            full_time_score = valid_scores[0] if valid_scores and len(set(tuple(s) for s in valid_scores)) == 1 else None
+            full_time_score = final_scores[0] if (final_scores and None not in final_scores
+                                                 and len({tuple(s) for s in final_scores}) == 1) else None
 
             # Half time score (resultTypeID == 1)
             ht_scores = [
@@ -334,7 +334,8 @@ class OpenLigaDBProvider:
                 for s in raw.get("matchResults", [])
                 if s.get("resultTypeID") == 1
             ]
-            half_time_score = ht_scores[0] if ht_scores and ht_scores[0] is not None else None
+            half_time_score = ht_scores[0] if (ht_scores and None not in ht_scores
+                                               and len({tuple(s) for s in ht_scores}) == 1) else None
 
             status = "FINISHED" if finished else ("LIVE" if kickoff < observed_at else "SCHEDULED")
 

@@ -114,9 +114,12 @@ class Archive:
         # Run the existing inference engine, with no selection from data that
         # lacks independent regulation/observation evidence. Do not publish
         # the local tournament's exploratory winners or frequency fallback.
-        outcomes = hybrid.predict(*keys, {}, day.isoformat())
+        strict = (day == self.today and self.tournament.get("strict_as_of") is True
+                  and self.tournament.get("publishable") is True)
+        outcomes = hybrid.predict(*keys, self.tournament if strict else {}, day.isoformat())
         for market, output in outcomes.items():
-            if min(output.get("team_samples", [0])) >= 5 and output.get("league_samples", 0) >= 30:
+            approved = strict and self.tournament["markets"].get(market, {}).get("decision") == "PUBLICATION_APPROVED"
+            if not approved and min(output.get("team_samples", [0])) >= 5 and output.get("league_samples", 0) >= 30:
                 outcomes[market] = {"status": "MODEL_PUBLICATION_THRESHOLD_NOT_MET", "probabilities": None}
         return {**fixture, "teams": teams, "hybrid": outcomes, "model_cutoff": day.isoformat(),
                 "bot": {str(n): local_rating.comment(teams, n) for n in (5, 10, 20)},

@@ -20,6 +20,7 @@ from app.api.bundesliga_analysis import router as bundesliga_analysis_router
 from app.api.bundesliga_analysis import multi_router as league_performance_router
 from app.core.config import get_settings
 from app.api.v6_preview import router as v6_read_only_router
+from app.api.v6_daily_status import router as v6_daily_status_router
 
 app = FastAPI(title="Maç Analiz API", version="0.1.0")
 origins = [s.strip() for s in get_settings().cors_origins.split(",") if s.strip()]
@@ -52,6 +53,7 @@ app.include_router(european_cups_router, prefix="/api/v1")
 app.include_router(source_bulletin_router, prefix="/api/v1")
 app.include_router(r2_daily_bulletin_router, prefix="/api/v1")
 app.include_router(v6_read_only_router, prefix="/api/v1")
+app.include_router(v6_daily_status_router, prefix="/api/v1")
 app.include_router(advanced_match_analysis_router, prefix="/api/v1")
 app.include_router(daily_prediction_router, prefix="/api/v1")
 app.include_router(daily_prediction_feed_router, prefix="/api/v1")
