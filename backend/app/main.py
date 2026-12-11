@@ -14,6 +14,7 @@ from app.api.advanced_match_analysis import router as advanced_match_analysis_ro
 from app.api.daily_prediction import (
     feed_router as daily_prediction_feed_router, fixture_router, router as daily_prediction_router,
 )
+from app.api.ai_preview import router as ai_preview_router
 from app.api.r2_match_analysis import router as r2_match_analysis_router
 from app.api.team_performance_r2 import router as r2_team_performance_router
 from app.api.bundesliga_analysis import router as bundesliga_analysis_router
@@ -55,6 +56,7 @@ app.include_router(v6_read_only_router, prefix="/api/v1")
 app.include_router(advanced_match_analysis_router, prefix="/api/v1")
 app.include_router(daily_prediction_router, prefix="/api/v1")
 app.include_router(daily_prediction_feed_router, prefix="/api/v1")
+app.include_router(ai_preview_router, prefix="/api/v1")
 app.include_router(fixture_router, prefix="/api/v1")
 app.include_router(r2_match_analysis_router, prefix="/api/v1")
 app.include_router(r2_team_performance_router, prefix="/api/v1")
