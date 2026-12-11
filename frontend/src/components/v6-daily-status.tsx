@@ -55,6 +55,8 @@ export function V6DailyStatus({ screen }: { screen: "system" | "performance" }) 
     </section>;
   }
   const quota=tick?.quota??collect?.quota;
+  const today=new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"});
+  const counts=[tick,collect,report].find(candidate=>candidate?.day===today);
   return <section className={css.panel}><h2>{heading}</h2>
     {data.status==="OPERATIONS_REPORT_UNAVAILABLE"&&<p role="status">Bazı görev raporları okunamadı.</p>}
     <dl>
@@ -62,7 +64,7 @@ export function V6DailyStatus({ screen }: { screen: "system" | "performance" }) 
       <dt>Son doğrulanmış arşivleme</dt><dd>{time(data.last_archive)}</dd>
       <dt>Son görevdeki aktif maçlar</dt><dd>{tick?.active_matches??collect?.active_matches??"—"}</dd>
       <dt>Bekleyen final doğrulamaları</dt><dd>{tick?.pending_final_verification??"—"}</dd>
-      <dt>Günlük doğrulanmış tahmin</dt><dd>{report?.day===new Date().toLocaleDateString("sv-SE",{timeZone:"Europe/Istanbul"})?report.daily_predictions??"—":"—"}</dd>
+      <dt>Günlük doğrulanmış tahmin</dt><dd>{counts?.daily_predictions??"—"}</dd>
       <dt>Son görevdeki R2 istekleri</dt><dd>{quota?quota.r2_calls+" / "+quota.r2_limit:"—"}</dd>
       <dt>Kaynak kota durumu</dt><dd>{quota?quota.throttled_sources.join(", ")||"Kota engeli gözlenmedi":"—"}</dd>
     </dl>

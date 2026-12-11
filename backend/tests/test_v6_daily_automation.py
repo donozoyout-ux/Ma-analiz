@@ -168,6 +168,7 @@ def test_postgres_and_s3_retries_lock_quarantine_and_no_delete(monkeypatch):
             conn.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": ops.LOCK_ID})
         first = ops.execute(engine, store, "tick", run_id, runner=result_runner, current_clock=lambda: NOW)
         assert first["verified_archives"] == 1 and first["final_holds"] == {"EXPLICIT_FINAL_REQUIRED": 1}
+        assert first["pending_final_verification"] == 1 and first["daily_predictions"] == 0
         assert ops.execute(engine, store, "tick", run_id)["reason"] == "ALREADY_COMPLETED"
         assert ops.execute(engine, store, "tick", run_id+"-retry", runner=result_runner,
                            current_clock=lambda: NOW + timedelta(minutes=10))["verified_archives"] == 1

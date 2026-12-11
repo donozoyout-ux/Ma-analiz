@@ -223,17 +223,22 @@ def archive_matches(session, store, fixtures, now):
     return counts, holds
 
 
+def prediction_receipts(store, day):
+    for obj in store.list_objects_bounded(f"{ROOT}predictions/date={day}/", 250):
+        body, info = read_checked(store, obj.key)
+        prediction = validate_prediction(body, info)
+        if prediction["date"] != day.isoformat() or obj.key.rsplit("/", 1)[-1] != key_for(prediction["fixture_id"]) + ".json":
+            raise ValueError("PREDICTION_DAY_SCOPE")
+        yield obj.key
+
+
 def archive_summary(store, today):
     settlements, predictions, candidates = [], set(), []
     pending, daily = 0, 0
     for offset in range(90):
         day = today - timedelta(days=offset)
-        for obj in store.list_objects_bounded(f"{ROOT}predictions/date={day}/", 250):
-            body, info = read_checked(store, obj.key)
-            prediction = validate_prediction(body, info)
-            if prediction["date"] != day.isoformat():
-                raise ValueError("PREDICTION_DAY_SCOPE")
-            predictions.add((day, obj.key.rsplit("/", 1)[-1]))
+        for key in prediction_receipts(store, day):
+            predictions.add((day, key.rsplit("/", 1)[-1]))
             daily += int(offset == 0)
         for obj in store.list_objects_bounded(f"{ROOT}settlements/date={day}/", 250):
             body, _ = read_checked(store, obj.key)
@@ -289,15 +294,13 @@ def process(session, store, phase, now, *, collector=collect, archive_factory=Ar
         data = active_rows(fixtures, day)
         _, skipped = upsert_matches(session, data, now=now, preserve_finished=True, retention_hours=WINDOW_HOURS)
         report.update(bulletin_issues=issues, quota=quota, timed_fixtures=len(data),
-                      calendar_fixtures=len(bulletin), skipped_fixtures=skipped,
-                      pending_final_verification=sum(f["status"] in ("LIVE", "FINISHED") for f in fixtures))
+                      calendar_fixtures=len(bulletin), skipped_fixtures=skipped)
         if phase == "tick":
             counts, holds = archive_matches(session, store, fixtures, current_clock())
             report.update(counts)
             report["final_holds"] = dict(holds)
             if holds:
                 report["status"] = "PARTIAL"
-            report["pending_final_verification"] -= counts["verified_archives"]
             upcoming = [r for r in fixtures if r["status"] == "SCHEDULED" and current_clock() < utc(r["kickoff"]) <= now + timedelta(hours=3)]
             decisions = Counter()
             if upcoming:
@@ -311,6 +314,15 @@ def process(session, store, phase, now, *, collector=collect, archive_factory=Ar
                     decisions[capture_prediction(store, fixture, analysis, archive.tournament,
                                                  APPROVED_MANIFEST_SHA256, now=current_clock())] += 1
             report["prediction_decisions"] = dict(decisions)
+        report["daily_predictions"] = sum(1 for _ in prediction_receipts(store, day))
+        pending = session.scalar(select(func.count()).select_from(ActiveMatch).where(
+            ActiveMatch.provider == "openligadb", ActiveMatch.start_time >= now - timedelta(hours=WINDOW_HOURS + 2),
+            ActiveMatch.start_time < now, ActiveMatch.status.not_in(("CANCELLED", "POSTPONED", "ABANDONED")),
+            ~select(MatchResult.id).where(
+                MatchResult.match_id == ActiveMatch.id, MatchResult.status == "FINAL",
+                MatchResult.result_source.like("V6 independent R2 %"),
+            ).exists()))
+        report["pending_final_verification"] = pending
     report["active_matches"] = len(recent_rows(session, now))
     return report
 
