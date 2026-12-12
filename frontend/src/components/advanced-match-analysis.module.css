@@ -154,7 +154,7 @@
   border-radius: 50%;
   animation: analysis-orbit 9s linear infinite;
 }
-.loaderBalls span {
+.loaderBalls > span {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -171,8 +171,10 @@
   transform: rotate(var(--angle)) translateX(var(--orbital-radius));
   --angle: -90deg;
 }
-.loaderBalls span:nth-child(2) { --angle: 30deg; }
-.loaderBalls span:nth-child(3) { --angle: 150deg; }
+.loaderBalls > span:nth-child(2) { --angle: 30deg; }
+.loaderBalls > span:nth-child(3) { --angle: 150deg; }
+.loaderBalls > span > i { display:block; font-style:normal; animation:analysis-ball-spin 2.5s linear infinite; }
+@keyframes analysis-ball-spin { to { transform: rotate(1turn); } }
 .loaderRing {
   position: relative;
   isolation: isolate;
@@ -222,7 +224,7 @@
 @keyframes analysis-orbit { to { transform: rotate(1turn); } }
 @keyframes analysis-fade-out { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .loaderBalls { animation: none; }
+  .loaderBalls, .loaderBalls > span > i { animation: none; }
   .analysisLoader[data-phase="complete"] { animation-duration: .08s; }
 }
 .dashboardCard { background: var(--analysis-panel); border: 1px solid var(--analysis-line); border-radius: 13px; min-width: 0; padding: clamp(16px, 2vw, 23px); }

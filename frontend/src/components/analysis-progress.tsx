@@ -87,7 +87,7 @@ function AnalysisOverlay({ value, error, onCancel, onRetry, onFade }: {
   return <section ref={overlay} className={css.analysisLoader} aria-label="Maç analizi" tabIndex={-1}
     data-phase={error ? "error" : complete ? "complete" : "pending"}
     onKeyDown={event => { if (event.key === "Escape" && !complete) onCancel(); }}>
-    <div className={css.loaderBrand}><span><ChartNoAxesCombined size={24} aria-hidden="true" /></span> MA-ANALİZ</div>
+    <div className={css.loaderBrand}><span><ChartNoAxesCombined size={24} aria-hidden="true" /></span> MAÇ ANALİSTİ</div>
     {error ? <div className={css.loaderContent}>
       <div role="alert" className={css.loaderError}>
         <h2>Analiz açılamadı</h2>
@@ -100,7 +100,7 @@ function AnalysisOverlay({ value, error, onCancel, onRetry, onFade }: {
     </div> : <div className={css.loaderContent}>
       <div className={css.loaderInstrument}>
         <div className={css.loaderBalls} aria-hidden="true">
-          <span>⚽</span><span>⚽</span><span>⚽</span>
+          <span><i>⚽</i></span><span><i>⚽</i></span><span><i>⚽</i></span>
         </div>
         <div className={css.loaderRing} role="progressbar" aria-label={complete ? "Analiz tamamlandı" : "Tahmini ilerleme"}
           aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} style={{ "--progress": `${value}%` } as CSSProperties}>
