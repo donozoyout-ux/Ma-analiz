@@ -1,5 +1,6 @@
 """Read-only V6.6 worker status. Rehearsals run outside the web server."""
 from os import getenv
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -16,11 +17,15 @@ def v66_worker_status() -> dict[str, Any]:
     from app.storage.v6610 import enabled
     if enabled():
         from app.jobs.v6610_daily import web_state
+        from app.jobs.local_scheduler import monitor
+        root = getenv("MA_ANALIZ_WORKER_STATE")
+        telemetry = monitor(Path(root), get_settings().bzzoiro_daily_request_limit) if root else {"scheduler_active": False}
         try:
             state = web_state()
         except Exception:
-            raise HTTPException(503, "WORKER_STATE_UNAVAILABLE") from None
-        return dict(storage_mode="R2_ONLY", scheduler_active=False, publishable=False,
+            telemetry["error"] = telemetry.get("error") or "WORKER_STATE_UNAVAILABLE"
+            return dict(**telemetry, storage_mode="R2_ONLY", production_r2_write="DISABLED", publishable=False)
+        return dict(**telemetry, storage_mode="R2_ONLY", publishable=False,
                     production_r2_write="DISABLED", promotion="NO_GO", model_adapter="EXPERIMENTAL",
                     outcome_adapter="SOURCE_REPORTED", cold_start=state["usage"],
                     last_run=state.get("last_run"), predictions=len(state["predictions"]),
@@ -37,7 +42,6 @@ def v66_worker_persistence() -> dict[str, Any]:
     root = getenv("MA_ANALIZ_V66_STORE_ROOT")
     if get_settings().app_env == "production" or not root:
         raise HTTPException(503, "ISOLATED_STORE_NOT_CONFIGURED")
-    from pathlib import Path
     if not (Path(root) / "v66_objects").is_dir():
         raise HTTPException(503, "ISOLATED_STORE_NOT_INITIALIZED")
     report = V66DailyWorker(PersistentObjectStore(root=root)).persistence_check()

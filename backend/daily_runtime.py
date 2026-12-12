@@ -9,7 +9,7 @@ from dotenv import dotenv_values
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["web", "tick", "refresh", "backtest", "report"])
+    parser.add_argument("action", choices=["web", "tick", "refresh", "backtest", "training-preview", "report"])
     parser.add_argument("--env", type=Path)
     parser.add_argument("--state", type=Path)
     parser.add_argument("--port", type=int, default=8000)
@@ -20,6 +20,9 @@ def main():
     from app.core.config import get_settings
     if args.env:
         os.environ.update(profile(args.env))
+        pins = dotenv_values(args.env).get("MA_ANALIZ_DAILY_PINS")
+        if pins:
+            os.environ.setdefault("MA_ANALIZ_DAILY_PINS", pins)
         if args.action in ("tick", "refresh"):
             os.environ["BZZOIRO_API_KEY"] = dotenv_values(args.env)["BZZOIRO_API_KEY"]
     if args.state:
@@ -31,9 +34,15 @@ def main():
         return
     from app.jobs.v6610_daily import tick, web_state, clock
     from app.analysis.v6610_learning import chronological, evaluate
-    if args.action == "backtest":
+    if args.action in ("backtest", "training-preview"):
         from app.api.local_archive import _r2_archive
-        result = chronological(list(_r2_archive()[0].values()))
+        history = list(_r2_archive()[0].values())
+        if args.action == "training-preview":
+            from app.analysis.v6610_learning import training_rows
+            rows = training_rows(history, web_state(), clock())
+            result = dict(archive=len(history), added=len(rows)-len(history), evaluation=chronological(rows))
+        else:
+            result = chronological(history)
     elif args.action == "report":
         state = web_state()
         result = [evaluate(state, clock(), days) for days in (7, 30, 90)]

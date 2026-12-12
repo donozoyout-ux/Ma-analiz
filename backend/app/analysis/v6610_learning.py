@@ -40,14 +40,16 @@ def evaluate(state, now, days):
             raise ValueError("NOT_PREMATCH")
         row = rows.get(mid)
         if row and (row["league_id"] != p["league"] or row["home_team"] != p["home_team"]
-                    or row["away_team"] != p["away_team"] or instant(row["kickoff_time"]) != instant(p["kickoff"])):
+                    or row["away_team"] != p["away_team"]):
             raise ValueError("RESULT_IDENTITY")
+        changed = row and (instant(row["kickoff_time"]) != instant(p["kickoff"])
+                           or row["status"] in {"POSTPONED", "REPLACED", "UNCONFIRMED"})
         actual = {}
-        if row and instant(p["kickoff"]) < instant(row["source_observed_at"]) <= now:
+        if row and not changed and instant(p["kickoff"]) < instant(row["source_observed_at"]) <= now:
             actual = observed(row)
         settlement = state["settlements"].get(mid)
         verified = {}
-        if settlement:
+        if settlement and not changed:
             s = settlement["payload"]
             if s["prediction_sha256"] != saved["sha256"] or s["match_id"] != mid:
                 raise ValueError("SETTLEMENT_CONFLICT")
@@ -61,7 +63,7 @@ def evaluate(state, now, days):
         for market in MARKETS:
             probs = forecast["output"].get(market)
             pick = max(range(len(probs)), key=probs.__getitem__) if probs else None
-            if not probs or (row and row["status"] in {"CANCELLED", "REPLACED", "POSTPONED", "FINISHED"}
+            if changed or not probs or (row and row["status"] in {"CANCELLED", "REPLACED", "POSTPONED", "FINISHED"}
                              and market not in actual):
                 status = "insufficient"
             elif market not in verified:
@@ -166,3 +168,46 @@ def chronological(rows):
     return dict(counts=dict(counts), validation_start=val, test_start=test, weights_changed=False,
                 retrospective=True, publishable=False, scores={stage: {k: metrics(v) for k, v in by_market.items()}
                                                            for stage, by_market in scores.items()})
+
+
+def training_rows(history, state, now):
+    """Offline inputs only. Replay both receipts before admitting a new result."""
+    from app.storage.r2 import InMemoryObjectStore
+    from app.storage.r2_prediction_ledger import write, settle
+
+    def identity(r):
+        return (r["league"], r["date"], str(r["home_provider_team_id"]), str(r["away_provider_team_id"]))
+
+    rows = list(history)
+    known = {str(r["provider_match_id"]) for r in rows}
+    fixtures = {identity(r) for r in rows}
+    for group in state["days"].values():
+        for r in group:
+            mid = r["id"]
+            native = str(r["source_match_id"])
+            result = state["settlements"].get(mid)
+            evidence = state.get("outcomes", {}).get(mid)
+            if (not result or not evidence or r["status"] != "FINISHED" or native in known
+                    or mid in state.get("schedule_changes", {}) or instant(evidence["observed_at"]) > now):
+                continue
+            saved = state["predictions"][mid]
+            p = saved["payload"]
+            scratch = InMemoryObjectStore()
+            if (p["league"] != r["league_id"] or r["date"] != p["day"]
+                    or any(p[s+"_team"] != r[s+"_team"] for s in ("home", "away"))
+                    or instant(r["kickoff_time"]) != instant(p["kickoff"]) or evidence["score"] != r["score"]
+                    or write(scratch, "prediction", p)[1] != saved
+                    or settle(scratch, mid, evidence, now=now)[1] != result):
+                raise ValueError("TRAINING_EVIDENCE_CONFLICT")
+            fields = {field: tuple(evidence[field]) if market in result["payload"]["actual"] else None
+                      for market, (field, _) in TECH.items()}
+            row = dict(league=r["league_id"], date=r["date"], season=r["season"], provider_match_id=native,
+                       home_provider_team_id=r["home_provider_team_id"], away_provider_team_id=r["away_provider_team_id"],
+                       home_team=r["home_team"], away_team=r["away_team"], status="FINISHED",
+                       regulation=tuple(evidence["score"]), kickoff_utc=instant(p["kickoff"]),
+                       observed_at=instant(evidence["observed_at"]), **fields)
+            if identity(row) not in fixtures:
+                rows.append(row)
+                known.add(native)
+                fixtures.add(identity(row))
+    return rows

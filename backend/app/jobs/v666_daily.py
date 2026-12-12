@@ -58,6 +58,9 @@ def collect(provider, today, *, close_previous=False):
         if page["next"] or page["count"] != len(page["results"]):
             raise ValueError("INCOMPLETE_FIXTURES")
         for raw in page["results"]:
+            # No invented kickoff. The worker retains any previous fixture for review.
+            if not raw.get("event_date") and str(raw.get("status")).upper() == "POSTPONED":
+                continue
             kickoff = instant(raw["event_date"])
             day = kickoff.astimezone(IST).date()
             if day not in reports:

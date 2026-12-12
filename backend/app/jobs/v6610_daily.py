@@ -54,6 +54,23 @@ def restore(root=None):
     if root is None or not (root/"state.json").exists():
         return deepcopy(base)
     state = read_file(root/"state.json")
+    pins = base.get("package_pins", {})
+    known = {r["id"]: r for rows in state["days"].values() for r in rows}
+    for day, pin in state.get("package_pins", {}).items():
+        if pins.get(day) != pin:
+            raise ValueError("PACKAGE_PIN_CHANGED")
+    for day in pins:
+        for row in base["days"][day]:
+            mid = row["id"]
+            if mid not in known:
+                state["days"].setdefault(day, []).append(deepcopy(row))
+            elif any(row[k] != known[mid][k] for k in ("league_id", "home_provider_team_id", "away_provider_team_id")):
+                raise ValueError("PACKAGE_FIXTURE_CONFLICT")
+            if mid in base["predictions"]:
+                state["predictions"].setdefault(mid, deepcopy(base["predictions"][mid]))
+    if pins:
+        state["package_pins"] = pins
+    state["usage"] = base["usage"]
     if any(state["predictions"].get(mid) != p for mid, p in base["predictions"].items()):
         raise ValueError("FROZEN_PREDICTION_CONFLICT")
     for mid, saved in state["predictions"].items():
@@ -108,7 +125,24 @@ class Quota:
             checkpoint(self.path, saved)
 
 
-def due(now, days, completed):
+def review_days(state, today):
+    """Re-query the original provider date, including delayed secondary results."""
+    result = []
+    for day, rows in state["days"].items():
+        if not 0 <= (today-date.fromisoformat(day)).days <= 7:
+            continue
+        for row in rows:
+            mid = row["id"]
+            if (row["status"] in {"POSTPONED", "UNCONFIRMED"}
+                    or (row["status"] == "FINISHED" and mid in state["predictions"]
+                        and mid not in state["settlements"])
+                    or (day < str(today) and row["status"] not in TERMINAL)):
+                result.append(day)
+                break
+    return result
+
+
+def due(now, days, completed, rechecks=()):
     local = now.astimezone(IST)
     day = local.date()
     minute = local.hour*60 + local.minute
@@ -126,6 +160,8 @@ def due(now, days, completed):
             elif row["status"] == "FINISHED" and (not row.get("referee") or
                                                     not all(complete(row.get(k)) for k in TECH)):
                 jobs.append(f"{day}/{local.hour}/technical")
+    if rechecks and local.hour % 3 == 0 and local.minute >= 10:
+        jobs.append(f"{day}/{local.hour//3}/review")
     return sorted(set(jobs)-set(completed))
 
 
@@ -176,14 +212,33 @@ def snapshot(root, day, rows):
             raise ValueError("SNAPSHOT_CORRUPTED")
 
 
-def refresh(state, provider, second, now, history_loader, save, archive_day=None):
+def refresh(state, provider, second, now, history_loader, save, archive_day=None, rechecks=()):
     today = now.astimezone(IST).date()
     yesterday = state["days"].get(str(today-timedelta(days=1)), [])
-    previous = any(r["status"] not in TERMINAL or (r["status"] == "FINISHED" and
+    previous = str(today-timedelta(days=1)) in rechecks or any(r["status"] not in TERMINAL or (r["status"] == "FINISHED" and
                    (not all(complete(r.get(k)) for k in TECH) or
                     (r["id"] in state["predictions"] and r["id"] not in state["settlements"])))
                    for r in yesterday)
     bulletins, refs = collect(provider, today, close_previous=previous)
+    for stamp in sorted(rechecks):
+        if date.fromisoformat(stamp) < today-timedelta(days=1):
+            older, ids = collect(provider, date.fromisoformat(stamp))
+            bulletins.append(older[0])
+            refs.update(ids)
+    incoming = {}
+    known = {r["id"]: r for rows in state["days"].values() for r in rows}
+    for bulletin in bulletins:
+        for row in bulletin["matches"]:
+            mid = row["id"]
+            old = known.get(mid)
+            if mid in incoming or (old and any(old[k] != row[k] for k in
+                                  ("league_id", "home_provider_team_id", "away_provider_team_id"))):
+                raise ValueError("FIXTURE_CONFLICT")
+            if old and old["status"] == "FINISHED" and old["date"] != row["date"]:
+                raise ValueError("FINAL_CONFLICT")
+            incoming[mid] = row["date"]
+    for day, records in state["days"].items():
+        state["days"][day] = [r for r in records if incoming.get(r["id"], day) == day]
     store = InMemoryObjectStore()
     for saved in state["predictions"].values():
         write(store, "prediction", saved["payload"])
@@ -193,9 +248,12 @@ def refresh(state, provider, second, now, history_loader, save, archive_day=None
             saved = state["predictions"].get(r["id"])
             if saved:
                 p = saved["payload"]
-                if (instant(p["kickoff"]) != instant(r["kickoff_time"]) or p["league"] != r["league_id"]
+                if (p["league"] != r["league_id"]
                         or any(p[s+"_team"] != r[s+"_team"] for s in ("home", "away"))):
                     raise ValueError("PREDICTION_FIXTURE_CHANGED")
+                if instant(p["kickoff"]) != instant(r["kickoff_time"]) or r["status"] == "POSTPONED":
+                    state.setdefault("schedule_changes", {})[r["id"]] = dict(
+                        original=p["kickoff"], current=r["kickoff_time"], status=r["status"])
             if (r["id"] in state["predictions"] or r["status"] not in {"NOT_STARTED", "SCHEDULED"}
                     or instant(r["kickoff_time"]) <= clock()):
                 continue
@@ -213,8 +271,6 @@ def refresh(state, provider, second, now, history_loader, save, archive_day=None
         for match in b["matches"]:
             mid = match["id"]
             old = prior.pop(mid, None)
-            if old and any(old[k] != match[k] for k in ("league_id", "home_provider_team_id", "away_provider_team_id")):
-                raise ValueError("FIXTURE_CONFLICT")
             if old and old["status"] == "FINISHED":
                 if old["score"] != match["score"] or match["status"] != "FINISHED":
                     raise ValueError("FINAL_CONFLICT")
@@ -234,14 +290,18 @@ def refresh(state, provider, second, now, history_loader, save, archive_day=None
                         elif key in TECH and old.get(key):
                             row[key] = [a if a is not None else b for a, b in zip(row[key], old[key])]
             current.append(row)
-        if prior:
-            raise ValueError("INCOMPLETE_DAY")
+        for old in prior.values():
+            # A missing fixture may have been moved outside this query window.
+            if old["status"] not in TERMINAL:
+                old = dict(old, status="UNCONFIRMED", score=None)
+            current.append(old)
         if archive_day:
             archive_day(day, current)
         state["days"][day] = current
         save()
         waiting = [r for r in current if r["league_id"] == "de.bl1" and r["status"] == "FINISHED"
-                   and r["id"] in state["predictions"] and r["id"] not in state["settlements"]]
+                   and r["id"] in state["predictions"] and r["id"] not in state["settlements"]
+                   and instant(r["kickoff_time"]) == instant(state["predictions"][r["id"]]["payload"]["kickoff"])]
         if waiting:
             stamp = date.fromisoformat(day)
             others = second.get_competition_window("bl1", stamp, stamp)
@@ -263,7 +323,8 @@ def tick(root, *, refresh_once=False):
         if cold:
             state = restore(root)
         now = clock()
-        jobs = due(now, state["days"], state.get("completed", []))
+        reviews = review_days(state, now.astimezone(IST).date())
+        jobs = due(now, state["days"], state.get("completed", []), reviews)
         if refresh_once:
             token = now.astimezone(IST).strftime("%Y-%m-%d/%H%M/manual")
             jobs = [] if token in state.get("completed", []) else [token]
@@ -287,7 +348,8 @@ def tick(root, *, refresh_once=False):
                                            base_url="https://sports.bzzoiro.com/api/v2/")
                 second = OpenLigaDBProvider(client=client, max_retries=1)
                 refresh(state, provider, second, now, lambda: _r2_archive(usage=usage), save,
-                        lambda day, rows: snapshot(root, day, rows))
+                        lambda day, rows: snapshot(root, day, rows),
+                        reviews if any(j.endswith("/review") for j in jobs) else ())
         if any(j.endswith("/performance") for j in jobs):
             reports = [evaluate(state, clock(), n) for n in (7, 30, 90)]
             checkpoint(root/(str(now.astimezone(IST).date())+"-performance.json"), reports)

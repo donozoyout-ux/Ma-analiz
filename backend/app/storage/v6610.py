@@ -87,7 +87,8 @@ def load_batch(client):
 @lru_cache(maxsize=1)
 def _cold_start():
     with closing(open_client()) as client:
-        return load_batch(client)
+        from app.storage.daily_packages import extend
+        return extend(client, load_batch(client), json.loads(os.getenv("MA_ANALIZ_DAILY_PINS", "{}")))
 
 
 def batch():

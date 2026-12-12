@@ -5,41 +5,50 @@ import { read, useFeed } from '@/lib/data'
 import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
 import { StatCard, StatGrid, StatusPill } from '@/components/ds/status'
 import { JobStatus, ServiceStatus } from '@/components/system/service-status'
-import { StateShowcase } from '@/components/system/state-showcase'
+const formatTime = (stamp?: string | null) => stamp ? new Date(stamp).toLocaleString('tr-TR', {
+  timeZone: 'Europe/Istanbul', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+}) : '—'
 
 
 export default function SystemPage() {
   const {services:SERVICES}=useFeed()
   const [worker, set] = useState<{
-    scheduler_active: boolean; last_run: string | null; recent_jobs: string[]
-    cold_start: {get: number; list: number; put: number; bytes: number}
+    scheduler_active: boolean; last_check?: string; next_run?: string; error?: string
+    running: boolean; login_trigger: boolean; quota?: { requests: number; blocked: boolean }
+    quota_limit?: number
+    history?: {started: string; status: string; jobs: string[]; seconds: number; error?: string}[]
   }>()
   useEffect(() => {
-    read<NonNullable<typeof worker>>('v66/worker/status').then(set).catch(() => set(undefined))
+    let active = true
+    const refresh = () => read<NonNullable<typeof worker>>('v66/worker/status')
+      .then(value => { if (active) set(value) }).catch(() => { if (active) set(undefined) })
+    refresh()
+    const timer = window.setInterval(refresh, 60000)
+    return () => { active = false; window.clearInterval(timer) }
   }, [])
-  const usage = worker?.cold_start
-  const JOBS = [
-    ['00:05', 'Günlük bülten'], ['08:00', 'Fikstür güncellemesi'],
-    ['Maç', 'Maç öncesi analiz'], ['MS', 'Skor ve teknik veriler'],
-    ['Gece', 'Gece yarısını geçen maçlar'], ['23:55', 'Performans raporu'],
-  ].map(([time, name]) => ({
-    name, time, detail: 'İstanbul saati', duration: 'Otomasyon kapalı',
-    status: 'bilinmiyor' as const,
-  }))
+  const jobs: Record<string, string> = {
+    bulletin: 'Günlük bülten', fixtures: 'Fikstür', prematch: 'Maç öncesi tahmin', results: 'Maç sonuçları',
+    technical: 'Teknik veriler', review: 'Bekleyen sonuçlar', performance: 'Performans raporu',
+  }
+  const active = worker?.scheduler_active
+  const quota = worker?.quota
+  const issue = worker?.error || (quota?.blocked ? 'Kota engeli' : null)
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Sistem · Operasyon Merkezi"
         title="Servisler ve veri hatları"
         description="Platformu besleyen servislerin sağlığı, zamanlanmış işlerin çıktıları ve uyarılar. Kullanıcı arayüzü salt okunur çalışır."
-        aside={<StatusPill tone="warning">{worker ? 'Zamanlayıcı kapalı' : 'Servis kontrolü'}</StatusPill>}
+        aside={<StatusPill tone={active && !issue ? 'positive' : 'warning'}>
+          {!worker ? 'Servis kontrolü' : worker.running ? 'Görev çalışıyor' : active ? 'Zamanlayıcı etkin' : 'Zamanlayıcı kapalı'}
+        </StatusPill>}
       />
 
       <StatGrid cols={4}>
-        <StatCard label="Sağlıklı servis" value={SERVICES.filter(s=>s.status==="saglikli").length+" / "+SERVICES.length} hint="Son sağlık kontrolü" />
-        <StatCard label="R2 ilk okuma" value={usage ? String(usage.get) + ' GET' : '—'} hint={usage ? usage.list + ' LIST · ' + usage.put + ' PUT' : 'Veri bekleniyor'} />
-        <StatCard label="Günlük paket" value={usage ? usage.bytes.toLocaleString('tr-TR') : '—'} hint="Bayt"  />
-        <StatCard label="Son çalışma" value={worker?.last_run ? new Date(worker.last_run).toLocaleTimeString('tr-TR', { timeZone: 'Europe/Istanbul' }) : '—'} hint="İstanbul saati"  />
+        <StatCard label="Son kontrol" value={formatTime(worker?.last_check)} hint="İstanbul saati" />
+        <StatCard label="Sonraki kontrol" value={formatTime(worker?.next_run)} hint={active ? 'Her 5 dakikada bir' : 'Windows Görev Zamanlayıcı'} />
+        <StatCard label="API kotası" value={quota?.requests != null ? quota.requests + ' / ' + worker?.quota_limit : '—'} hint="Yerel istekler · UTC günü" />
+        <StatCard label="Hata durumu" value={!worker ? '—' : issue ? 'Hata' : 'Hata yok'} hint={issue ?? 'Son görev kontrolü'} />
       </StatGrid>
 
       <section aria-labelledby="svc-title" className="flex flex-col gap-3">
@@ -63,27 +72,24 @@ export default function SystemPage() {
         </div>
       </section>
 
-      <div className="grid gap-5 xl:grid-cols-2">
-        <Panel aria-labelledby="jobs-title">
-          <PanelHeader id="jobs-title" title="Zamanlanmış işler" description="İstanbul saatine göre planlanan işler" />
-          <ul className="flex flex-col">
-            {JOBS.map((j) => (
-              <li key={j.name} className="flex items-center gap-3 border-b px-4 py-2.5 last:border-0 md:px-5">
-                <span className="tabular w-11 shrink-0 font-mono text-xs text-muted-foreground">{j.time}</span>
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate font-mono text-xs">{j.name}</span>
-                  <span className="truncate text-[11px] text-muted-foreground">
-                    {j.detail} · {j.duration}
-                  </span>
-                </div>
-                <JobStatus status={j.status} />
-              </li>
-            ))}
-          </ul>
-        </Panel>
-
-        <StateShowcase />
-      </div>
+      <Panel aria-labelledby="jobs-title">
+        <PanelHeader id="jobs-title" title="Görev geçmişi" description="Son 12 kontrol · İstanbul saati" />
+        <ul className="flex flex-col">
+          {!worker?.history?.length && <li className="p-4 text-sm text-muted-foreground">Görev geçmişi bekleniyor.</li>}
+          {worker?.history?.map(j => (
+            <li key={j.started} className="flex items-center gap-3 border-b px-4 py-2.5 last:border-0 md:px-5">
+              <span className="tabular shrink-0 font-mono text-xs text-muted-foreground">{formatTime(j.started)}</span>
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="text-xs">{j.jobs.map(id => jobs[id.split('/').at(-1) ?? ''] ?? id).join(' · ') || 'Görev kontrolü'}</span>
+                <span className="text-[11px] text-muted-foreground">
+                  {j.seconds} sn · {j.error || (j.status === 'NOOP' ? 'Bekleyen iş yok' : 'Yerel çalışma')}
+                </span>
+              </div>
+              <JobStatus status={j.status === 'ERROR' ? 'basarisiz' : 'basarili'} />
+            </li>
+          ))}
+        </ul>
+      </Panel>
     </div>
   )
 }
