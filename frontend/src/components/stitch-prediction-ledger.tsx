@@ -37,6 +37,13 @@ export function StitchPredictionLedger({compactFilters = false}:{compactFilters?
    <button type="button" aria-expanded={filtersExpanded} onClick={()=>setFiltersExpanded(open=>!open)}>{filtersExpanded ? "Filtreleri kapat" : "Diğer filtreler"}</button>
   </div>}
   {(!compactFilters || filtersExpanded) && <div className="card filter-panel"><div className="filter-grid center-filter-grid">
+   <div className="flex flex-wrap gap-2">{[7,30,90].map(days=>
+     <button key={days} type="button" className="quiet-button" onClick={()=>{
+       const format = new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Istanbul"})
+       const now = Date.now()
+       setEnd(format.format(now))
+       setStart(format.format(now-(days-1)*86400000))
+     }}>Son {days} gün</button>)}</div>
    <label><span>Başlangıç · TSİ</span><input type="date" value={start} onChange={e=>setStart(e.target.value)}/></label>
    <label><span>Bitiş · TSİ</span><input type="date" value={end} onChange={e=>setEnd(e.target.value)}/></label>
    {[{label:"Lig",value:league,set:setLeague,values:options([...byId.values()].map(x=>x.league_name))},{label:"Pazar",value:market,set:setMarket,values:options(valid.map(x=>x.market))},{label:"Model sürümü",value:model,set:setModel,values:options(valid.map(x=>x.model_version))},{label:"Durum",value:status,set:setStatus,values:options(valid.map(x=>x.status))}].map(f=><label key={f.label}><span>{f.label}</span><select value={f.value} onChange={e=>f.set(e.target.value)}><option value="">Tümü</option>{f.values.map(v=><option key={v} value={v}>{v}</option>)}</select></label>)}

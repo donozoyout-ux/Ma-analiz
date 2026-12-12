@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { MatchPicker } from "./analyst/legacy-picker";
 import Link from "next/link";
 import { CalendarDays, Clock3, Grid2X2, List, RefreshCw, Search, ShieldCheck, Trophy } from "lucide-react";
 import { formatMatchTime, istanbulDay, statusLabel } from "@/lib/matches";
@@ -66,7 +67,7 @@ export function bulletinAnalysisHref(match: Pick<Fixture,"league_id"|"date"|"sta
 
 
 export type SourceBulletinMode = "live" | "scheduled" | "finished";
-export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"home";statusMode?:SourceBulletinMode}) {
+export function SourceBulletin({variant="full",statusMode,picker=false}:{picker?:boolean;variant?:"full"|"home";statusMode?:SourceBulletinMode}) {
  const [data,setData]=useState<Bulletin|null>(null);
  const [r2,setR2]=useState<R2Bulletin|null>(null);
  const [r2Error,setR2Error]=useState("");
@@ -196,14 +197,36 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
   });
   return rows.slice(0,LIMIT);
  },[allMatches,day,activeLeague,query,status,today,now]);
+ const [localArchive,setLocalArchive] = useState(false);
+ useEffect(()=>{
+   if (!["localhost","127.0.0.1"].includes(location.hostname)) return;
+   const controller = new AbortController();
+   fetch("/api/v1/local-archive/status",{signal:controller.signal})
+     .then(response=>response.ok ? response.json() : null)
+     .then(value=>{if (!controller.signal.aborted && value?.manifest) setLocalArchive(true);})
+     .catch(()=>{});
+   return ()=>controller.abort();
+ },[]);
+ const analysisLink = (match:Fixture) => {
+   if (localArchive && !match.scheduleConflict && /^fixture:[a-f0-9-]{36}$/i.test(match.analysisId??"")) {
+     return "/mac-analisti?archive="+encodeURIComponent(match.analysisId!.slice(8))+"&day="+matchDate(match);
+   }
+   return bulletinAnalysisHref(match);
+ };
  const failedLeagues=[...(data?.failures??[]),...(r2?.failures??[])].map(row=>LEAGUES.find(item=>item.id===row.league_id)?.short??row.league_id).join(", ");
  const sourceFailures=(data?.failures.length??0)+(r2?.failures.length??0)>0;
  const clear=()=>{setLeague("all");setStatusFilter("upcoming");setDay("");setQuery("");};
  return <>
   {variant!=="home" && (!statusMode || statusMode==="scheduled") && <R2DailyBulletin />}
+  {picker && <MatchPicker options={shown.flatMap(match => {
+    const href = analysisLink(match);
+    if (!href || match.scheduleConflict) return [];
+    const label = `${matchDate(match)} · ${match.home_team} – ${match.away_team}`;
+    return [{href: href.replace(/^\/analysis\?/, "/mac-analisti?"), label}];
+  })}/>}
   <section className="card match-list-panel fixture-bulletin" aria-label="Günlük ve yaklaşan futbol maçları">
   <header className="fixture-bulletin-header">
-   <div className="fixture-bulletin-title"><span className="fixture-bulletin-eyebrow"><Trophy size={14} aria-hidden="true"/> MA-ANALİZ / MAÇ BÜLTENİ</span>
+   <div className="fixture-bulletin-title"><span className="fixture-bulletin-eyebrow"><Trophy size={14} aria-hidden="true"/> MAÇ ANALİSTİ / MAÇ BÜLTENİ</span>
     <h2>{variant==="home"?"Bugün ve yaklaşan maçlar":statusMode==="live"?"Canlı karşılaşmalar":statusMode==="finished"?"Tamamlanan karşılaşmalar":statusMode==="scheduled"?"Yaklaşan karşılaşmalar":"Canlı ve yaklaşan maçlar"}</h2>
     <p>OpenLigaDB saatli bülten + R2 doğrulanmış tarihli lig fikstürü · Türkiye saati</p>
    </div>
@@ -261,7 +284,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
        const finished=isFinished(match.status);
        const live=isLive(match.status);
        const kickoff=match.start_time&&Number.isFinite(Date.parse(match.start_time))?formatMatchTime(match.start_time):match.date+" · Kesin saat yok";
-       const href=bulletinAnalysisHref(match);
+       const href=analysisLink(match);
        return <article className={"fixture-match-card fixture-tone-"+tone+" relative"} key={match.id}>
         {href&&<Link href={href} className="absolute inset-0 z-10 rounded-xl focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400" aria-label={match.home_team+" – "+match.away_team+" maç analizini aç"} title="Maç analizini aç"/>}
         <div className="fixture-card-top">
@@ -281,7 +304,7 @@ export function SourceBulletin({variant="full",statusMode}:{variant?:"full"|"hom
       <table className="records-table source-fixtures-table"><thead><tr><th>Tarih · TSİ</th><th>Turnuva</th><th>Karşılaşma</th><th>Durum</th><th>Skor</th></tr></thead>
        <tbody>{shown.map(match=><tr key={match.id}>
         <td data-label="Tarih · TSİ">{match.start_time?formatMatchTime(match.start_time):match.date+" · Saat yok"}</td><td data-label="Turnuva">{match.league_name}</td>
-        <td data-label="Karşılaşma">{bulletinAnalysisHref(match)?<Link href={bulletinAnalysisHref(match)!} className="font-semibold underline underline-offset-2">{match.home_team} – {match.away_team} · Analiz Et</Link>:<>{match.home_team} – {match.away_team}</>}</td>
+        <td data-label="Karşılaşma">{analysisLink(match)?<Link href={analysisLink(match)!} className="font-semibold underline underline-offset-2">{match.home_team} – {match.away_team} · Analiz Et</Link>:<>{match.home_team} – {match.away_team}</>}</td>
         <td data-label="Durum">{match.status==="FIXTURE_ONLY"?"Tarihli fikstür":statusLabel(match.status)}</td><td data-label="Skor">{scoreText(match.score)}</td>
        </tr>)}</tbody>
       </table>

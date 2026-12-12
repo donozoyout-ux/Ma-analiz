@@ -6,12 +6,12 @@ import { Archive, ArrowUpRight, BarChart3, ChartNoAxesCombined, ShieldCheck } fr
 export function AppFooter() {
  const pathname=usePathname();
  if(pathname.startsWith("/stitch-preview")) return null;
- return <footer className="navy-site-footer" aria-label="MA-ANALİZ hakkında ve sayfa bağlantıları">
+ return <footer className="navy-site-footer" aria-label="MAÇ ANALİSTİ hakkında ve sayfa bağlantıları">
   <div className="navy-footer-inner">
    <section className="navy-footer-about" id="hakkinda" aria-labelledby="navy-footer-about-title">
     <span className="navy-footer-logo"><ChartNoAxesCombined size={20} aria-hidden="true"/> MA-<strong>ANALİZ</strong></span>
     <h2 id="navy-footer-about-title">Hakkında</h2>
-    <p>MA-ANALİZ, futbol maçlarını, geçmiş kayıtları ve istatistiksel analizleri tek bir yerde incelemek için geliştirilen veri odaklı bir platformdur.</p>
+    <p>MAÇ ANALİSTİ, futbol maçlarını, geçmiş kayıtları ve istatistiksel analizleri tek bir yerde incelemek için geliştirilen veri odaklı bir platformdur.</p>
     <p className="navy-footer-description">Amacımız, kaynak ve doğrulama durumlarını açıkça göstererek maç verisini daha anlaşılır hâle getirmek.</p>
    </section>
    <nav className="navy-footer-links" aria-label="Alt menü">
@@ -28,7 +28,7 @@ export function AppFooter() {
    </section>
   </div>
   <div className="navy-footer-bottom">
-   <span>© {new Date().getFullYear()} MA-ANALİZ · Futbol veri ve analiz platformu</span>
+   <span>© {new Date().getFullYear()} MAÇ ANALİSTİ · Futbol veri ve analiz platformu</span>
    <span>Bilgilendirme amaçlıdır; kesin sonuç ya da kazanç vaadi değildir.</span>
   </div>
  </footer>;

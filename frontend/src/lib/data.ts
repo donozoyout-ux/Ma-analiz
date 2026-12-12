@@ -1,0 +1,409 @@
+'use client'
+
+import { publishedMatch, usePublications } from './v0-predictions'
+import { useEffect, useState } from 'react'
+
+export type FormResult = 'G' | 'B' | 'M'
+export type DayBucket = 'bugun' | 'yarin' | 'hafta' | 'arsiv'
+export type Eligibility = 'uygun' | 'sinirli' | 'yetersiz'
+type Fixture = {
+  id: string
+  date: string
+  league_id: string
+  league_name: string
+  status: string
+  kickoff_time?: string
+  kickoff_utc?: string
+  score?: [number, number]
+  regulation?: [number, number]
+  home_team: string
+  away_team: string
+  source_observed_at?: string
+  schedule_conflict?: boolean
+}
+type Sample = {
+  form: { matches: number; form?: string[]; wins?: number }
+  metrics: Record<string, { average: number | null; sample_size: number }>
+}
+export type Report = { id: string; teams: { name: string; samples: Record<string, Sample> }[] }
+type Partition = {
+  league: string
+  season: string
+  blocked?: boolean
+  updated: string
+  counts: Record<string, number>
+}
+type Archive = { items: (Fixture & { league: string })[]; partitions: Partition[]; manifest: string }
+type Health = {
+  status?: string
+  database?: string
+  r2?: string
+  worker?: string
+  services?: Record<string, string>
+}
+const zone = 'Europe/Istanbul'
+const clock = (v?: string) =>
+  v ? new Date(v).toLocaleTimeString('tr-TR', { timeZone: zone, hour: '2-digit', minute: '2-digit' }) : '—'
+export const dayKey = (offset = 0) =>
+  new Date(Date.now() + offset * 86400000).toLocaleDateString('sv-SE', { timeZone: zone })
+const leagues = [
+  ['de.bl1', 'Bundesliga', 'Almanya'],
+  ['en.pl', 'Premier League', 'İngiltere'],
+  ['es.1', 'La Liga', 'İspanya'],
+  ['it.1', 'Serie A', 'İtalya'],
+  ['fr.1', 'Ligue 1', 'Fransa'],
+  ['be.1', 'Pro League', 'Belçika'],
+  ['tr.1', 'Süper Lig', 'Türkiye'],
+]
+const team = (name: string) => ({
+  name,
+  short: name
+    .replace(/^(?:\d+\.\s*|FC |AFC |CF |SC |VfB |SV |TSG )+/i, '')
+    .replace(/[^\p{L}]/gu, '')
+    .slice(0, 3)
+    .toUpperCase(),
+  form: [] as FormResult[],
+})
+function adapt(row: Fixture, day: DayBucket) {
+  const league = leagues.find((l) => l[0] === row.league_id)
+  return {
+    id: row.id,
+    model: '—',
+    markets: {} as Record<string, number | null>,
+    day,
+    iso: row.date,
+    date: new Date(row.date + 'T12:00:00Z').toLocaleDateString('tr-TR', {
+      day: 'numeric',
+      month: 'short',
+      timeZone: zone,
+    }),
+    time: clock(row.kickoff_time ?? row.kickoff_utc),
+    league: league?.[1] ?? row.league_name,
+    country: league?.[2] ?? '—',
+    home: team(row.home_team),
+    away: team(row.away_team),
+    score: row.score ?? row.regulation,
+    status: /^(LIVE|IN_PLAY|HT|IN_PROGRESS)$/.test(row.status)
+      ? 'canli'
+      : /^(FINISHED|FINAL|FT|SOURCE_SCORE_REPORTED)$/.test(row.status)
+        ? 'tamamlandi'
+        : 'yaklasan',
+    eligibility: 'sinirli' as Eligibility,
+    probs: null as null | { h: number; d: number; a: number },
+    over25: null as number | null,
+    btts: null as number | null,
+    corners: [null, null] as (number | null)[],
+    note: 'Maç öncesi model çıktısı bekleniyor.',
+  }
+}
+export type Match = ReturnType<typeof adapt>
+const requests = new Map<string, { time: number; promise: Promise<unknown> }>()
+export function read<T>(path: string): Promise<T> {
+  for (const [key, entry] of requests) if (Date.now() - entry.time >= 60000) requests.delete(key)
+  const old = requests.get(path)
+  if (old && Date.now() - old.time < 60000) return old.promise as Promise<T>
+  const promise = fetch('/api/v1/' + path, { cache: 'no-store', signal: AbortSignal.timeout(12000) })
+    .then((r) => {
+      if (!r.ok) throw Error(String(r.status))
+      return r.json()
+    })
+    .catch((e) => {
+      requests.delete(path)
+      throw e
+    })
+  requests.set(path, { time: Date.now(), promise })
+  return promise
+}
+export function reportFor(match: Match) {
+  const suffix = match.day === 'arsiv' ? '' : '?day=' + match.iso
+  return read<Report>('local-archive/' + encodeURIComponent(match.id) + suffix).then((data) => {
+    if (
+      data.id !== match.id ||
+      data.teams.length !== 2 ||
+      data.teams[0].name !== match.home.name ||
+      data.teams[1].name !== match.away.name
+    )
+      throw Error('Kimlik doğrulanamadı')
+    return data
+  })
+}
+export function withReport(match: Match, data: Report): Match {
+  const samples = data.teams.map((t) => t.samples['all-5'])
+  const form = (index: number) =>
+    (samples[index].form.form ?? []).map((v) => ({ W: 'G', D: 'B', L: 'M' })[v] as FormResult).filter(Boolean)
+  return {
+    ...match,
+    home: { ...match.home, form: form(0) },
+    away: { ...match.away, form: form(1) },
+    eligibility: samples.every((s) => s.form.matches >= 5) ? 'uygun' : 'yetersiz',
+    corners: samples.map((s) => s.metrics.Korner?.average ?? null),
+    note: 'Bzzoiro · Maç gününden önceki sonuçlar. İstatistikler güncel arşivden hesaplandı.',
+  }
+}
+export function useFeed(detail = false, week = false) {
+  const publications = usePublications()
+  const [days, setDays] = useState<Record<string, Fixture[]>>({})
+  const [archive, setArchive] = useState<Archive>()
+  const [health, setHealth] = useState<Health>()
+  const [reports, setReports] = useState<Record<string, Report>>({})
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let active = true
+    const local = ['localhost', '127.0.0.1'].includes(location.hostname)
+    const full = detail && local && location.pathname !== '/mac-analisti'
+    for (const offset of week ? [0, 1, 2, 3, 4, 5, 6] : detail ? [0, 1] : [0]) {
+      const day = dayKey(offset)
+      read<{ matches: Fixture[] }>('fixtures/daily?day=' + day)
+        .then(async (body) => {
+          const rows = body.matches
+            .filter((m) => m.date === day && !m.schedule_conflict)
+            .sort((a, b) => (a.kickoff_time ?? 'Z').localeCompare(b.kickoff_time ?? 'Z'))
+          if (!active) return
+          setDays((prev) => ({ ...prev, [offset]: rows }))
+          if (!full || offset !== 0) return
+          for (const row of rows) {
+            if (!active) return
+            try {
+              const data = await reportFor(adapt(row, 'bugun'))
+              if (active) setReports((prev) => ({ ...prev, [row.id]: data }))
+            } catch {
+              /* Individual fixtures can have unresolved provider identities. */
+            }
+          }
+        })
+        .catch(() => {
+          if (active && !offset) setFailed(true)
+        })
+    }
+    if (local && (detail || location.pathname === '/arsiv' || location.pathname === '/mac-analisti'))
+      read<Archive>('local-archive')
+        .then((a) => {
+          if (active) setArchive(a)
+        })
+        .catch(() => {})
+    read<Health>('health')
+      .then((h) => {
+        if (active) setHealth(h)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [detail, week])
+  const today = (days[0] ?? []).map((row) => {
+    const m = publishedMatch(adapt(row, 'bugun'), publications)
+    return reports[m.id] ? withReport(m, reports[m.id]) : m
+  })
+  const later = [2, 3, 4, 5, 6].flatMap((i) => (days[i] ?? []).map((r) => adapt(r, 'hafta')))
+  const tomorrow = (days[1] ?? []).map((r) => adapt(r, 'yarin'))
+  const past = (archive?.items ?? []).map((r) => adapt({ ...r, league_id: r.league, status: 'FINISHED' }, 'arsiv'))
+  const parts = archive?.partitions.filter((p) => !p.blocked) ?? []
+  const updated = clock(
+    days[0]
+      ?.map((r) => r.source_observed_at)
+      .filter(Boolean)
+      .sort()
+      .at(-1),
+  )
+  const services = [
+    ['FastAPI', health?.status],
+    ['PostgreSQL', health?.database],
+    ['Cloudflare R2', health?.r2],
+    ['Maç sağlayıcı', health?.services?.provider],
+    ['Oran sağlayıcı', health?.services?.odds],
+    ['Groq', health?.services?.groq],
+  ].map(([name, value]) => ({
+    name,
+    status: serviceState(value),
+    checked: '—',
+    uptime: '—',
+    note: value ?? 'Veri bekleniyor',
+  }))
+  return {
+    today,
+    tomorrow,
+    loaded: !!days[0],
+    failed,
+    updated,
+    services,
+    parts,
+    archive,
+    weekTotal: Object.keys(days).length === 7 ? today.length + tomorrow.length + later.length : null,
+    matches: [...today, ...tomorrow, ...later, ...past],
+    date: days[0] ? new Date().toLocaleDateString('tr-TR', { timeZone: zone, dateStyle: 'long' }) : '—',
+    leagues: leagues.map(([key, name, country]) => {
+      const rows = today.filter((m) => m.league === name)
+      return {
+        name,
+        country,
+        code: key.slice(0, 2).toUpperCase(),
+        today: rows.length || '—',
+        eligible: rows.filter((r) => r.eligibility === 'uygun').length || '—',
+        status: rows.length ? 'Aktif' : 'Bekleniyor',
+        avgGoals: null,
+        avgCorners: null,
+      }
+    }),
+  }
+}
+function serviceState(value?: string): 'saglikli' | 'uyari' | 'hata' | 'bilinmiyor' {
+  if (['READY', 'OK', 'CONNECTED', 'HEALTHY'].includes(value?.toUpperCase() ?? '')) return 'saglikli'
+  if (value === 'ERROR') return 'hata'
+  if (value?.toUpperCase() === 'DEGRADED') return 'uyari'
+  return 'bilinmiyor'
+}
+export function oddsRows(matches: Match[], length: number, short = false) {
+  return Array.from({ length }, (_, i) => {
+    const m = matches[i]
+    return {
+      match: m
+        ? short
+          ? m.home.short + ' – ' + m.away.short
+          : m.home.name + ' – ' + m.away.name
+        : 'Veri bekleniyor',
+      market: ['1X2 · Ev', 'Over 2.5', 'KG Var'][i % 3],
+      market_p: null as number | null,
+      model_p: null as number | null,
+    }
+  })
+}
+
+export type PredictionRecord = {
+  id: string
+  date: string
+  match: string
+  league: string
+  market: string
+  pick: string
+  prob: number
+  result: string
+  status: 'kazandi' | 'kaybetti' | 'bekliyor' | 'degerlendirildi'
+  model: string
+  publishedAt: string
+  hash: string
+}
+
+export const ANALYSIS_MARKETS = [
+  ['1x2', '1X2 değerlendirmesi', 'Ev sahibi'],
+  ['o25', 'Over 2.5 gol', 'Üst'],
+  ['btts', 'Karşılıklı gol (BTTS)', 'Var'],
+  ['c95', 'Korner 9.5 üst', 'Üst'],
+  ['y35', 'Sarı kart 3.5 üst', 'Üst'],
+  ['r05', 'Kırmızı kart 0.5 üst', 'Üst'],
+].map(([key, title, valueLabel]) => ({
+  key,
+  title,
+  valueLabel,
+  value: null as number | null,
+  confidence: '—',
+  data: 'Bekleniyor',
+  model: '—',
+  desc: 'Doğrulanmış model çıktısı bekleniyor.',
+}))
+
+export const PERF_MARKETS = ANALYSIS_MARKETS.map((m) => ({
+  market: m.title,
+  model: '—',
+  records: '—',
+  accuracy: null as number | null,
+  brier: null as number | null,
+  logloss: null as number | null,
+  status: 'Bekleniyor',
+}))
+export const MODEL_SELECTION = PERF_MARKETS.map((m) => ({
+  market: m.market,
+  primary: '—',
+  fallback: '—',
+  reason: 'Veri bekleniyor',
+}))
+export const MODELS = [
+  {
+    name: 'Dixon-Coles',
+    use: 'Skor dağılımı ve maç sonucu',
+    markets: ['1X2', 'BTTS'],
+    desc: 'Düşük skorlu sonuçlar için bağımlılık düzeltmesi yapan çift Poisson modeli. Zaman ağırlıklı.',
+    status: 'Bekleniyor',
+    brier: [] as number[],
+  },
+  {
+    name: 'Elo Poisson',
+    use: 'Toplam gol beklentisi',
+    markets: ['Over 2.5'],
+    desc: 'Takım Elo puanlarından türetilen hücum/savunma gücü ile Poisson gol dağılımı.',
+    status: 'Bekleniyor',
+    brier: [] as number[],
+  },
+  {
+    name: 'Frequency',
+    use: 'Olay sıklığı temel oranı',
+    markets: ['Korner', 'Kırmızı kart'],
+    desc: 'Takım ve lig bazlı ampirik frekanslar. Karşılaştırma tabanı olarak da kullanılır.',
+    status: 'Bekleniyor',
+    brier: [] as number[],
+  },
+  {
+    name: 'Negative Binomial',
+    use: 'Aşırı yayılımlı sayımlar',
+    markets: ['Korner', 'Sarı kart'],
+    desc: 'Varyansın ortalamadan büyük olduğu korner ve kart sayımları için Poisson alternatifi.',
+    status: 'Bekleniyor',
+    brier: [] as number[],
+  },
+  {
+    name: 'Recency destekli',
+    use: 'Güncel form ağırlıklandırması',
+    markets: ['Sarı kart', 'Tüm marketler'],
+    desc: 'Üstel yarı ömür ile son maçlara daha fazla ağırlık verir; teknik direktör değişimlerine duyarlı.',
+    status: 'Bekleniyor',
+    brier: [] as number[],
+  },
+]
+
+export const JOBS = [
+  'fixtures.sync',
+  'archive.validate',
+  'stats.ingest.bzzoiro',
+  'bulletin.publish',
+  'predictions.freeze',
+  'model.calibrate.negbin',
+].map((name) => ({ name, time: '—', detail: 'İş kaydı bekleniyor', duration: '—', status: 'bilinmiyor' as const }))
+
+export function useArchiveTable() {
+  const { parts, archive } = useFeed()
+  const total = parts.reduce((sum, p) => sum + p.counts.regulation, 0)
+  const filled = parts.reduce((sum, p) => sum + Object.values(p.counts).reduce((a, b) => a + b, 0), 0)
+  const ARCHIVE_ROWS = parts.map((p) => {
+    const pct = (key: string) => Math.round((100 * p.counts[key]) / p.counts.regulation)
+    return {
+      league: leagues.find((l) => l[0] === p.league)?.[1] ?? p.league,
+      season: p.season,
+      matches: p.counts.regulation,
+      score: pct('regulation'),
+      corners: pct('corners'),
+      yellow: pct('yellow_cards'),
+      red: pct('red_cards'),
+      htCorners: pct('first_half_corners'),
+      source: 'Bzzoiro',
+      license: 'Yerel arşiv',
+    }
+  })
+  const SOURCES = ['OpenFootball', 'OpenLigaDB', 'Bzzoiro', 'Diğer okuma kaynakları'].map((name) => {
+    const active = name === 'Bzzoiro' && !!archive?.manifest
+    return {
+      name,
+      scope: active ? 'Skor, korner, kart ve ilk yarı korner verileri' : 'Arşiv kapsamı doğrulanmadı',
+      license: active ? 'Bzzoiro' : '—',
+      usage: active ? 'SHA-256 doğrulandı' : 'Bekleniyor',
+      lastSync: active
+        ? clock(
+            parts
+              .map((p) => p.updated)
+              .sort()
+              .at(-1),
+          )
+        : '—',
+      tone: active ? ('positive' as const) : ('neutral' as const),
+    }
+  })
+  return { ARCHIVE_ROWS, SOURCES, total, coverage: total ? '%' + ((100 * filled) / (5 * total)).toFixed(1) : '—' }
+}

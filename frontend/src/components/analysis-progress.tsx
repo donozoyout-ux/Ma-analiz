@@ -9,7 +9,9 @@ const stages = [
   "Maç verileri hazırlanıyor",
   "Geçmiş maçlar okunuyor",
   "Takım formu hesaplanıyor",
-  "Korner ve kart kapsamı kontrol ediliyor",
+  "Korner verileri değerlendiriliyor",
+  "Kart verileri değerlendiriliyor",
+  "Analiz modeli çalışıyor",
   "Analiz raporu hazırlanıyor",
 ];
 
@@ -22,6 +24,7 @@ export function AnalysisProgress({ pending, complete, error, onCancel, onRetry, 
 
   useEffect(() => {
     if (!pending) return;
+    setEstimate(0);
     const started = performance.now();
     const tick = window.setInterval(() => {
       const elapsed = performance.now() - started;
@@ -83,11 +86,11 @@ function AnalysisOverlay({ value, error, onCancel, onRetry, onFade }: {
     return () => { mounted = false; };
   }, [complete, onFade]);
 
-  const phase = stages[Math.min(stages.length - 1, Math.floor(value / 20))];
+  const phase = stages[Math.min(stages.length - 1, Math.floor(value * stages.length / 100))];
   return <section ref={overlay} className={css.analysisLoader} aria-label="Maç analizi" tabIndex={-1}
     data-phase={error ? "error" : complete ? "complete" : "pending"}
     onKeyDown={event => { if (event.key === "Escape" && !complete) onCancel(); }}>
-    <div className={css.loaderBrand}><span><ChartNoAxesCombined size={24} aria-hidden="true" /></span> MA-ANALİZ</div>
+    <div className={css.loaderBrand}><span><ChartNoAxesCombined size={24} aria-hidden="true" /></span> MAÇ ANALİSTİ</div>
     {error ? <div className={css.loaderContent}>
       <div role="alert" className={css.loaderError}>
         <h2>Analiz açılamadı</h2>

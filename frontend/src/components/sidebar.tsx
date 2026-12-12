@@ -36,7 +36,7 @@ export function Sidebar() {
   return () => document.removeEventListener("keydown", close);
  }, [open]);
  return <aside className={`sidebar streamlined-sidebar${open ? " menu-open" : ""}`}>
- <div className="sidebar-header"><Link className="brand" href="/" aria-label="Ma-analiz ana sayfa" onClick={() => setOpen(false)}><span className="brand-mark"><ChartNoAxesCombined size={19} /></span><span className="brand-copy"><strong>MA-ANALİZ</strong><small>FUTBOL VERİ PLATFORMU</small></span></Link>
+ <div className="sidebar-header"><Link className="brand" href="/" aria-label="Ma-analiz ana sayfa" onClick={() => setOpen(false)}><span className="brand-mark"><ChartNoAxesCombined size={19} /></span><span className="brand-copy"><strong>MAÇ ANALİSTİ</strong><small>FUTBOL VERİ PLATFORMU</small></span></Link>
  <button ref={toggle} className="mobile-menu-toggle" aria-expanded={open} aria-controls="workspace-navigation" aria-label={open ? "Menüyü kapat" : "Menüyü aç"} onClick={() => setOpen(!open)}>{open ? <X size={22} /> : <Menu size={22} />}</button></div>
  <div ref={workspace} id="workspace-navigation" className="workspace-navigation"><span aria-hidden="true" className="nav-motion-indicator" style={{transform:`translateY(${rail.y}px)`,height:rail.height,opacity:rail.visible?1:0}}/><div className="nav-label">ÇALIŞMA ALANI</div><nav className="nav-links" aria-label="Ana menü">
  {links.map(({title, href, Icon}) => <Link key={href} href={href} className={`nav-link${active === href ? " active" : ""}`} aria-current={active === href ? "page" : undefined} onClick={() => setOpen(false)}><Icon size={18} strokeWidth={1.8} /><span>{title}</span></Link>)}

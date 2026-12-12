@@ -185,7 +185,7 @@ export function FootballHome() {
 
   <section aria-labelledby="home-leagues-title" className="mb-7">
    <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-    <div><span className="navy-eyebrow">MA-ANALİZ / LİG ARŞİVLERİ</span><h2 id="home-leagues-title" className="mt-2 text-xl font-bold tracking-tight text-slate-900">Eklenen 7 lig</h2><p className="mt-1 text-sm text-slate-500">2024–25 sezonundan itibaren R2 kaynak fikstürleri. Canlı bülten kapsamından ayrıdır.</p></div>
+    <div><span className="navy-eyebrow">MAÇ ANALİSTİ / LİG ARŞİVLERİ</span><h2 id="home-leagues-title" className="mt-2 text-xl font-bold tracking-tight text-slate-900">Eklenen 7 lig</h2><p className="mt-1 text-sm text-slate-500">2024–25 sezonundan itibaren R2 kaynak fikstürleri. Canlı bülten kapsamından ayrıdır.</p></div>
     <Link href="/archive" className="text-sm font-semibold text-red-700 hover:underline">Veri arşivine git <ArrowUpRight size={15} className="inline" aria-hidden="true"/></Link>
    </div>
    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-7">
@@ -203,7 +203,7 @@ export function FootballHome() {
    <div><span>En Başarılı Lig</span><strong>—</strong></div>
    <div><span>Ortalama Önerilen Oran</span><strong>—</strong></div>
   </section>
-  <footer className="stitch-home-footer"><span>Yaklaşan bülten OpenLigaDB kaynak verilerini kullanır. Tahminler doğrulanmış R2 analizi ve yayın makbuzlarından okunur.</span><span>MA-ANALİZ · Beta</span></footer>
+  <footer className="stitch-home-footer"><span>Yaklaşan bülten OpenLigaDB kaynak verilerini kullanır. Tahminler doğrulanmış R2 analizi ve yayın makbuzlarından okunur.</span><span>MAÇ ANALİSTİ · Beta</span></footer>
 
 
  </div>;

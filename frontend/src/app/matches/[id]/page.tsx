@@ -10,5 +10,5 @@ export default async function MatchDetail({params,searchParams}:{params:Promise<
   <SectionTabs section="matches" active="detail" detailHref={dailyAnalysisHref(daily)} />
   <AdvancedMatchAnalysis daily={daily} initial={daily} />
  </>;
- return <><SectionTabs section="matches" active="detail" detailHref={`/matches/${id}`} /><header className="topbar"><div><div className="eyebrow">MA-ANALİZ / MAÇ DETAYI</div><h1 className="title">Maç Analiz Detayı</h1><p className="page-intro">Kaynağı belli veriler, aynı maç kimliğiyle.</p></div></header><MatchCenterDetail id={id} source={query.source==="history"?"history":"all"}/></>;
+ return <><SectionTabs section="matches" active="detail" detailHref={`/matches/${id}`} /><header className="topbar"><div><div className="eyebrow">MAÇ ANALİSTİ / MAÇ DETAYI</div><h1 className="title">Maç Analiz Detayı</h1><p className="page-intro">Kaynağı belli veriler, aynı maç kimliğiyle.</p></div></header><MatchCenterDetail id={id} source={query.source==="history"?"history":"all"}/></>;
 }

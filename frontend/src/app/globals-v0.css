@@ -1,0 +1,349 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import './shadcn.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-geist), 'Geist Fallback', system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), 'Geist Mono Fallback', ui-monospace, monospace;
+
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-warning: var(--warning);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+}
+
+:root {
+  color-scheme: light;
+  /* Pitch-side paper base */
+  --background: oklch(0.972 0.006 250);
+  --surface: oklch(0.952 0.008 250);
+  --card: oklch(0.995 0.002 250);
+  --card-foreground: oklch(0.23 0.035 258);
+  --popover: oklch(0.995 0.002 250);
+  --popover-foreground: oklch(0.23 0.035 258);
+  --foreground: oklch(0.23 0.035 258);
+  --muted: oklch(0.935 0.01 252);
+  --muted-foreground: oklch(0.47 0.025 256);
+  --secondary: oklch(0.93 0.012 252);
+  --secondary-foreground: oklch(0.28 0.035 258);
+  /* Emerald accent, deepened for contrast on light surfaces */
+  --primary: oklch(0.55 0.13 162);
+  --primary-foreground: oklch(0.99 0.005 160);
+  --accent: oklch(0.93 0.045 165);
+  --accent-foreground: oklch(0.4 0.1 162);
+  /* Status */
+  --warning: oklch(0.58 0.13 65);
+  --destructive: oklch(0.55 0.19 25);
+  --border: oklch(0.88 0.013 255);
+  --input: oklch(0.86 0.014 255);
+  --ring: oklch(0.55 0.13 162 / 0.5);
+
+  --chart-1: oklch(0.55 0.13 162);
+  --chart-2: oklch(0.6 0.025 255);
+  --chart-3: oklch(0.65 0.13 70);
+  --chart-4: oklch(0.72 0.09 162);
+  --chart-5: oklch(0.55 0.19 25);
+
+  --pitch-line: oklch(0.3 0.04 258 / 0.07);
+  --scrollbar: oklch(0.8 0.015 255);
+  --panel-shadow: 0 1px 0 0 oklch(1 0 0 / 0.8) inset, 0 1px 2px 0 oklch(0.3 0.03 258 / 0.06), 0 8px 24px -16px oklch(0.3 0.03 258 / 0.18);
+
+  --radius: 0.75rem;
+}
+
+.dark {
+  color-scheme: dark;
+  /* Navy base */
+  --background: oklch(0.17 0.03 258);
+  --surface: oklch(0.2 0.033 258);
+  --card: oklch(0.215 0.034 258);
+  --card-foreground: oklch(0.95 0.01 250);
+  --popover: oklch(0.22 0.035 258);
+  --popover-foreground: oklch(0.95 0.01 250);
+  --foreground: oklch(0.95 0.01 250);
+  --muted: oklch(0.26 0.03 258);
+  --muted-foreground: oklch(0.7 0.025 255);
+  --secondary: oklch(0.27 0.03 258);
+  --secondary-foreground: oklch(0.92 0.01 250);
+  /* Emerald accent */
+  --primary: oklch(0.76 0.15 162);
+  --primary-foreground: oklch(0.18 0.04 200);
+  --accent: oklch(0.3 0.06 170);
+  --accent-foreground: oklch(0.88 0.12 162);
+  /* Status */
+  --warning: oklch(0.8 0.13 80);
+  --destructive: oklch(0.68 0.17 25);
+  --border: oklch(0.32 0.03 258 / 0.7);
+  --input: oklch(0.32 0.03 258);
+  --ring: oklch(0.76 0.15 162 / 0.6);
+
+  --chart-1: oklch(0.76 0.15 162);
+  --chart-2: oklch(0.7 0.025 255);
+  --chart-3: oklch(0.8 0.13 80);
+  --chart-4: oklch(0.55 0.1 162);
+  --chart-5: oklch(0.68 0.17 25);
+
+  --pitch-line: oklch(1 0 0 / 0.045);
+  --scrollbar: oklch(0.35 0.03 258);
+  --panel-shadow: 0 1px 0 0 oklch(1 0 0 / 0.03) inset, 0 8px 24px -12px oklch(0 0 0 / 0.5);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-sans;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Thin, quiet scrollbars for data-dense panels */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar) transparent;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Subtle pitch-line texture used in page hero panels */
+.pitch-lines {
+  background-image:
+    radial-gradient(circle at 100% 50%, transparent 79px, var(--pitch-line) 80px, var(--pitch-line) 81px, transparent 82px),
+    linear-gradient(to right, transparent calc(100% - 1px), var(--pitch-line) calc(100% - 1px));
+  background-size: 100% 100%;
+}
+
+/* Landing split: each half draws half of the center circle on the seam */
+.seam-left {
+  background-image: radial-gradient(
+    circle at 100% 50%,
+    transparent 179px,
+    var(--pitch-line) 180px,
+    var(--pitch-line) 181px,
+    transparent 182px
+  );
+}
+.seam-right {
+  background-image: radial-gradient(
+    circle at 0% 50%,
+    transparent 179px,
+    var(--pitch-line) 180px,
+    var(--pitch-line) 181px,
+    transparent 182px
+  );
+}
+@media (max-width: 767px) {
+  .seam-left {
+    background-image: radial-gradient(
+      circle at 50% 100%,
+      transparent 109px,
+      var(--pitch-line) 110px,
+      var(--pitch-line) 111px,
+      transparent 112px
+    );
+  }
+  .seam-right {
+    background-image: radial-gradient(
+      circle at 50% 0%,
+      transparent 109px,
+      var(--pitch-line) 110px,
+      var(--pitch-line) 111px,
+      transparent 112px
+    );
+  }
+}
+
+@keyframes split-left {
+  from {
+    opacity: 0;
+    transform: translateX(-4%);
+  }
+}
+@keyframes split-right {
+  from {
+    opacity: 0;
+    transform: translateX(4%);
+  }
+}
+.split-in-left {
+  animation: split-left 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.split-in-right {
+  animation: split-right 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.08s backwards;
+}
+.landing-rise {
+  animation: rise-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: var(--d, 0ms);
+}
+.landing-bar {
+  transform-origin: left;
+  animation: bar-grow 1s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: var(--d, 400ms);
+}
+
+@keyframes ticker-up {
+  to {
+    transform: translateY(-50%);
+  }
+}
+.ticker {
+  animation: ticker-up 22s linear infinite;
+}
+.ticker-mask {
+  mask-image: linear-gradient(to bottom, transparent, black 18%, black 82%, transparent);
+}
+
+@keyframes soft-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.soft-pulse {
+  animation: soft-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes ball-orbit {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(180deg);
+  }
+}
+.ball-orbit {
+  animation: ball-orbit 1.1s ease-in-out infinite;
+}
+
+@keyframes ball-shadow {
+  0%,
+  100% {
+    transform: scaleX(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scaleX(0.6);
+    opacity: 0.2;
+  }
+}
+.ball-shadow {
+  animation: ball-shadow 1.1s ease-in-out infinite;
+}
+
+/* Page entrance: each top-level section rises in sequence */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.page-stagger > * > * {
+  animation: rise-in 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.page-stagger > * > :nth-child(2) { animation-delay: 60ms; }
+.page-stagger > * > :nth-child(3) { animation-delay: 120ms; }
+.page-stagger > * > :nth-child(4) { animation-delay: 180ms; }
+.page-stagger > * > :nth-child(5) { animation-delay: 240ms; }
+.page-stagger > * > :nth-child(n + 6) { animation-delay: 300ms; }
+
+/* Cards inside grids fan in after their section */
+.page-stagger .grid > * {
+  animation: rise-in 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(var(--stagger, 0) * 40ms + 120ms);
+}
+.page-stagger .grid > :nth-child(1) { --stagger: 0; }
+.page-stagger .grid > :nth-child(2) { --stagger: 1; }
+.page-stagger .grid > :nth-child(3) { --stagger: 2; }
+.page-stagger .grid > :nth-child(4) { --stagger: 3; }
+.page-stagger .grid > :nth-child(5) { --stagger: 4; }
+.page-stagger .grid > :nth-child(6) { --stagger: 5; }
+.page-stagger .grid > :nth-child(n + 7) { --stagger: 6; }
+
+/* Probability / progress bars grow from the left */
+@keyframes bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+.page-stagger [data-bar] {
+  transform-origin: left;
+  animation: bar-grow 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.25s both;
+}
+
+/* Cards lift slightly on hover */
+.page-stagger :is(a, article).rounded-xl,
+.page-stagger .rounded-xl.border:has(> a) {
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease;
+}
+.page-stagger a.rounded-xl:hover,
+.page-stagger article.rounded-xl:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in oklch, var(--primary) 35%, var(--border));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .split-in-left,
+  .split-in-right,
+  .landing-rise,
+  .landing-bar,
+  .ticker,
+  .soft-pulse,
+  .ball-orbit,
+  .ball-shadow,
+  .page-stagger > * > *,
+  .page-stagger .grid > *,
+  .page-stagger [data-bar] {
+    animation: none;
+  }
+  .page-stagger a.rounded-xl:hover,
+  .page-stagger article.rounded-xl:hover {
+    transform: none;
+  }
+}

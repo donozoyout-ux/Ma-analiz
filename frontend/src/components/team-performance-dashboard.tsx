@@ -154,7 +154,7 @@ export function TeamPerformanceDashboard() {
     <section className="team-performance-dashboard" aria-label="Takım performansı paneli">
       <header className="topbar">
         <div className="topbar-main">
-          <span className="eyebrow"><BarChart3 size={16} aria-hidden="true"/> MA-ANALİZ / TAKIM PERFORMANSI</span>
+          <span className="eyebrow"><BarChart3 size={16} aria-hidden="true"/> MAÇ ANALİSTİ / TAKIM PERFORMANSI</span>
           <h1 className="title">Takım performansı <span>veriyle.</span></h1>
           <p className="page-intro">Lig, sezon ve tam takım adıyla doğrulanmış R2 arşivinden takım istatistiklerini analiz et. Yalnız kaynakta maç sonu skoru bulunan maçlar hesaplanmaya dahil edilir.</p>
           <span className="hero-note"><ShieldCheck size={16} aria-hidden="true"/> R2 salt okunur · SQL kullanılmaz · oran tahmini üretilmez</span>

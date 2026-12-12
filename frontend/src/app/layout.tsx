@@ -1,27 +1,21 @@
-import type { Metadata } from "next";
-import localFont from "next/font/local";
-import "./globals.css";
-import "../styles/design-tokens.css";
-import "./motion.css";
-import "./premium-dashboard.css";
-import "./stitch-live.css";
-import "./stitch-home.css";
-import "./stitch-bulletin.css";
-import "./navy-premium.css";
-import "./navy-match-center.css";
-import "./navy-phase3.css";
-import "./stitch-production.css";
-import { TopNavigation } from "@/components/top-navigation";
-import { ApplicationSurface } from "@/components/application-surface";
-import { AppFooter } from "@/components/app-footer";
-const inter = localFont({src:"./fonts/inter.ttf",variable:"--font-inter",weight:"100 900",display:"swap"});
-const space = localFont({src:"./fonts/spacegrotesk.ttf",variable:"--font-space",weight:"300 700",display:"swap"});
-const bebas = localFont({src:"./fonts/bebasneue.ttf",variable:"--font-bebas",weight:"400",display:"swap",preload:false});
-const outfit = localFont({src:"./fonts/outfit.ttf",variable:"--font-outfit",weight:"100 900",display:"swap"});
-const geist = localFont({src:"./fonts/geist.ttf",variable:"--font-geist",weight:"100 900",display:"swap"});
-const geistMono = localFont({src:"./fonts/geistmono.ttf",variable:"--font-geist-mono",weight:"100 900",display:"swap"});
+import { Geist, Geist_Mono } from 'next/font/google'
+const GeistSans = Geist({ subsets: ['latin', 'latin-ext'], variable: '--font-geist' })
+const GeistMono = Geist_Mono({ subsets: ['latin', 'latin-ext'], variable: '--font-geist-mono' })
+import { Surface } from '@/components/shell/surface'
+import './globals-v0.css'
 
-export const metadata: Metadata = { title: "Maçanaliz | Futbol Veri ve Analiz", description: "Gerçek maç verileri, oran hareketleri ve kanıta dayalı analiz paneli." };
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="tr" className={`${inter.variable} ${space.variable} ${bebas.variable} ${outfit.variable} ${geist.variable} ${geistMono.variable}`}><body><a className="skip-link" href="#main-content">İçeriğe geç</a><ApplicationSurface><TopNavigation/><main id="main-content" className="main">{children}</main><AppFooter/></ApplicationSurface></body></html>;
+export const metadata = { title: 'MAÇ ANALİSTİ — Futbol veri ve analiz platformu' }
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html
+      lang="tr"
+      className={`${GeistSans.variable} ${GeistMono.variable} bg-background`}
+      suppressHydrationWarning
+    >
+      <body className="antialiased">
+        <Surface>{children}</Surface>
+      </body>
+    </html>
+  )
 }

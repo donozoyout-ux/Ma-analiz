@@ -12,7 +12,7 @@ export default function Performance({
     return <div className="stitch-view-data-analysis">
       <header className="topbar navy-p3-hero navy-p3-hero-analysis">
         <div className="navy-p3-hero-main">
-          <span className="navy-p3-eyebrow"><BarChart3 size={16} aria-hidden="true"/> MA-ANALİZ / VERİSEL ANALİZ</span>
+          <span className="navy-p3-eyebrow"><BarChart3 size={16} aria-hidden="true"/> MAÇ ANALİSTİ / VERİSEL ANALİZ</span>
           <h1 className="title">Takım performansı <span>veriyle.</span></h1>
           <p className="page-intro">Lig, sezon ve tam takım adıyla doğrulanmış SQL sonuçlarını analiz et. Form, gol dengesi ve ev/deplasman karşılaştırmaları gerçek maç örneklemine dayanır.</p>
           <span className="navy-p3-hero-note"><ShieldCheck size={16} aria-hidden="true"/> Üç lig · üç sezon · R2 geçmiş arşivi bu hesaplamaya dahil değil</span>
@@ -42,7 +42,7 @@ export default function Performance({
   return <>
     <header className="topbar">
       <div>
-        <div className="eyebrow">MA-ANALİZ / SONUÇ TAKİBİ</div>
+        <div className="eyebrow">MAÇ ANALİSTİ / SONUÇ TAKİBİ</div>
         <h1 className="title">Tahmin performansı</h1>
         <p className="page-intro">Tahminlerle gerçekleşen sonuçları ayrı değerlendirin. Günlük sonuçları dönem bazında inceleyin.</p>
       </div>

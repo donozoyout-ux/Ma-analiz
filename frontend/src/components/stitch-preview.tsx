@@ -36,7 +36,7 @@ export function StitchPreview() {
 
   return <div className="stitch-stage" data-testid="stitch-preview">
     <aside className="stitch-preview-sidebar" aria-label="Tasarım önizleme menüsü">
-      <div className="stitch-preview-brand"><span className="stitch-preview-mark"><ChartNoAxesCombined size={22} /></span><span><strong>MA-ANALİZ</strong><small>FUTBOL VERİ PLATFORMU</small></span></div>
+      <div className="stitch-preview-brand"><span className="stitch-preview-mark"><ChartNoAxesCombined size={22} /></span><span><strong>MAÇ ANALİSTİ</strong><small>FUTBOL VERİ PLATFORMU</small></span></div>
       <p className="stitch-preview-eyebrow">ÇALIŞMA ALANI</p>
       <nav aria-label="Stitch ekranları" className="stitch-preview-nav">
         {views.map(({ id, label, Icon }) => <button type="button" key={id} onClick={() => select(id)} className={"stitch-nav-item" + (view === id ? " is-active" : "")} aria-current={view === id ? "page" : undefined}><Icon size={19}/>{label}</button>)}
@@ -47,7 +47,7 @@ export function StitchPreview() {
 
     <div className="stitch-preview-main">
       <div className="stitch-preview-topbar">
-        <div className="stitch-preview-top-heading"><span className="stitch-preview-mobile-logo"><ChartNoAxesCombined size={20}/> MA-ANALİZ</span><span className="stitch-preview-eyebrow">STITCH TASARIM ÖNİZLEMESİ / {current.label.toLocaleUpperCase("tr-TR")}</span></div>
+        <div className="stitch-preview-top-heading"><span className="stitch-preview-mobile-logo"><ChartNoAxesCombined size={20}/> MAÇ ANALİSTİ</span><span className="stitch-preview-eyebrow">STITCH TASARIM ÖNİZLEMESİ / {current.label.toLocaleUpperCase("tr-TR")}</span></div>
         <span className="stitch-preview-label">TASLAK · GERÇEK API VERİSİ</span>
       </div>
       <p className="stitch-preview-data-note"><CircleHelp size={17} aria-hidden="true"/> Rakamlar, skorlar, tahminler ve arşiv bilgileri yalnızca mevcut API yanıtlarından gösterilir. Stitch örnek oranları ve örnek isabet yüzdeleri kullanılmaz.</p>
@@ -64,11 +64,11 @@ export function StitchPreview() {
         select("detail");
       }}>
         {view === "overview" && <FootballHome />}
-        {view === "matches" && <><header className="topbar"><div><div className="eyebrow">MA-ANALİZ / MAÇ MERKEZİ</div><h1 className="title">Maç Merkezi</h1><p className="page-intro">Lig, tarih ve takım filtreleriyle güncel kaynak bültenine erişin.</p></div></header><MatchCenter /></>}
-        {view === "predictions" && <div className="stitch-view-predictions"><header className="topbar"><div><div className="eyebrow">MA-ANALİZ / AI TAHMİNLERİ</div><h1 className="title">AI Tahminleri</h1><p className="page-intro">Kayıtlı model seçimleri, kanıt durumu ve analiz zamanı.</p></div></header><StitchPredictionLedger compactFilters /></div>}
+        {view === "matches" && <><header className="topbar"><div><div className="eyebrow">MAÇ ANALİSTİ / MAÇ MERKEZİ</div><h1 className="title">Maç Merkezi</h1><p className="page-intro">Lig, tarih ve takım filtreleriyle güncel kaynak bültenine erişin.</p></div></header><MatchCenter /></>}
+        {view === "predictions" && <div className="stitch-view-predictions"><header className="topbar"><div><div className="eyebrow">MAÇ ANALİSTİ / AI TAHMİNLERİ</div><h1 className="title">AI Tahminleri</h1><p className="page-intro">Kayıtlı model seçimleri, kanıt durumu ve analiz zamanı.</p></div></header><StitchPredictionLedger compactFilters /></div>}
         {view === "analysis" && <Performance strictResponse stitchTitle />}
-        {view === "archive" && <><header className="topbar"><div><div className="eyebrow">MA-ANALİZ / VERİ ARŞİVİ</div><h1 className="title">Veri Arşivi</h1><p className="page-intro">PostgreSQL ve doğrulanmış arşiv kayıtları. Maç sayıları API kapsamına bağlıdır.</p></div></header><MatchCenter initialSource="history" lockHistory /></>}
-        {view === "detail" && (detail ? <><header className="topbar"><h1 className="title">Maç Analiz Detayı</h1></header><MatchCenterDetail id={detail.id} source={detail.source}/></> : <section className="card stitch-preview-detail"><div className="eyebrow">MA-ANALİZ / MAÇ ANALİZ DETAYI</div><h1 className="title">Maç Analiz Detayı</h1><p className="page-intro">Bir maç seçerek gerçek kaydın detayına ulaşın. Maç seçilmeden skor veya tahmin gösterilmez.</p><p>Doğrulanmış oran verisi bulunmuyor.</p><button type="button" className="primary-button" onClick={() => select("archive")}>Arşivden maç seç</button></section>)}
+        {view === "archive" && <><header className="topbar"><div><div className="eyebrow">MAÇ ANALİSTİ / VERİ ARŞİVİ</div><h1 className="title">Veri Arşivi</h1><p className="page-intro">PostgreSQL ve doğrulanmış arşiv kayıtları. Maç sayıları API kapsamına bağlıdır.</p></div></header><MatchCenter initialSource="history" lockHistory /></>}
+        {view === "detail" && (detail ? <><header className="topbar"><h1 className="title">Maç Analiz Detayı</h1></header><MatchCenterDetail id={detail.id} source={detail.source}/></> : <section className="card stitch-preview-detail"><div className="eyebrow">MAÇ ANALİSTİ / MAÇ ANALİZ DETAYI</div><h1 className="title">Maç Analiz Detayı</h1><p className="page-intro">Bir maç seçerek gerçek kaydın detayına ulaşın. Maç seçilmeden skor veya tahmin gösterilmez.</p><p>Doğrulanmış oran verisi bulunmuyor.</p><button type="button" className="primary-button" onClick={() => select("archive")}>Arşivden maç seç</button></section>)}
       </div>
       <footer className="stitch-preview-footer">Bu ekran tasarım incelemesi içindir; gerçek oran, AI tahmini veya arşiv doğrulaması üretmez. Üretim temasını değiştirmez.</footer>
     </div>

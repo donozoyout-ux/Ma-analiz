@@ -21,7 +21,7 @@ export function TopNavigation() {
  const active=activeSection(pathname);
  return <header className="navy-top-bar">
    <div className="navy-top-inner">
-    <Link href="/" className="navy-top-brand" aria-label="MA-ANALİZ Genel Bakış">
+    <Link href="/" className="navy-top-brand" aria-label="MAÇ ANALİSTİ Genel Bakış">
      <span className="navy-logo"><ChartNoAxesCombined size={23} aria-hidden="true"/></span>
      <span>MA-<strong>ANALİZ</strong><small>Futbol Veri Platformu</small></span>
     </Link>
