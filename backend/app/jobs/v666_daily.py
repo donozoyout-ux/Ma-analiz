@@ -222,6 +222,10 @@ def previous_rows(root, day):
 
 
 def run(provider, remote, archive_root, root):
+    # The approved export and its frozen copy must never become a mutable daily workspace.
+    from app.jobs.v667_transfer import CSV, PLAN
+    if (root / PLAN).exists() and sha256((root / PLAN).read_bytes()).hexdigest() == CSV:
+        raise ValueError("APPROVED_BATCH_USE_SEPARATE_DAILY_ROOT")
     if root.resolve().is_relative_to(archive_root.resolve()) or archive_root.resolve().is_relative_to(root.resolve()):
         raise ValueError("SEPARATE_STORE_REQUIRED")
     history, local = verified_local(archive_root)
