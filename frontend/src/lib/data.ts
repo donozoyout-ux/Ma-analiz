@@ -175,7 +175,7 @@ export function useFeed(detail = false, week = false) {
           if (active && !offset) setFailed(true)
         })
     }
-    if (local && (detail || location.pathname === '/arsiv' || location.pathname === '/mac-analisti'))
+    if (detail || location.pathname === '/arsiv' || location.pathname === '/mac-analisti')
       read<Archive>('local-archive')
         .then((a) => {
           if (active) setArchive(a)
