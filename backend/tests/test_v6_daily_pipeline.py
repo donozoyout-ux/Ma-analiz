@@ -1,5 +1,7 @@
 from collections import Counter
 from datetime import date, datetime, timedelta, timezone
+from hashlib import sha256
+import json
 import os
 from types import SimpleNamespace
 from uuid import uuid4
@@ -11,10 +13,11 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import sessionmaker
 
 from app.archive import v6_daily as archive, v6_production
-from app.db.v6_daily import matches, predictions, runs
+from app.db.v6_daily import fixture_batches, matches, predictions, runs
 from app.jobs import v6_daily_worker as worker
-from app.jobs.v6_store import performance, record_prediction, settle, upsert_observations
+from app.jobs.v6_store import performance, record_prediction, settle, upsert_observations, verify_openfootball
 from app.providers.v6_daily import BZZ, ISTANBUL, Sources, observation
+from app.providers.v6_openfootball import Pin, parse
 from app.storage.r2 import R2ObjectStore
 from migrations.controlled.v6_daily import install
 
@@ -83,7 +86,7 @@ def test_postgres_dedup_reschedule_verify_quarantine(engine):
         assert first["id"] == second["id"]
         assert second["first_seen"] == now
         assert second["last_seen"] == now + timedelta(minutes=1)
-        upsert_observations(db, [fixture("bzzoiro", kickoff + timedelta(minutes=5))], now=now)
+        upsert_observations(db, [fixture("bzzoiro", kickoff + timedelta(minutes=5))], now=now + timedelta(minutes=2))
         assert query_match(db)["kickoff"] == kickoff + timedelta(minutes=5)
         after = now + timedelta(hours=3)
         upsert_observations(db, [fixture("bzzoiro", kickoff, full=[0, 0])], now=after)
@@ -293,3 +296,61 @@ def test_sql_lock_and_read_only_api(engine, monkeypatch):
     assert client.get("/api/v1/v6/daily/predictions").json()["predictions"] == []
     assert client.get("/api/v1/v6/daily/performance", params={"days": 30}).json()["models"] == []
     assert client.get("/api/v1/v6/daily/performance", params={"days": 10}).status_code == 422
+
+
+def test_fixture_batch_and_final_job_are_independent(engine, monkeypatch):
+    from app.api.v6_daily import public_match
+
+    now = datetime.now(timezone.utc)
+    kickoff = now - timedelta(hours=3)
+    records = [fixture(source, kickoff, full=[1, 0]) for source in ("bzzoiro", "openligadb")]
+    source = SimpleNamespace(collect=lambda first, last: records, report=[{"status": "AVAILABLE"}], quota=lambda: {})
+    with engine.connect() as db:
+        report = worker.collect(db, source, "fixtures", now)
+        assert report["collected"] == 2 and report["batch_id"] is not None
+        with db.begin():
+            assert db.scalar(select(matches.c.id)) is None
+            assert db.scalar(select(fixture_batches.c.applied_at)) is None
+        assert worker.apply_fixture_batches(db, now)["batches_applied"] == 1
+        assert worker.apply_fixture_batches(db, now)["batches_applied"] == 0
+        with db.begin():
+            row = query_match(db)
+            assert row["final"] is None
+            assert public_match(row)["fixture_publication"] == "AVAILABLE"
+            assert public_match(row)["final_status"] == "PENDING_VERIFICATION"
+            assert upsert_observations(
+                db, [fixture("bzzoiro", kickoff, full=[5, 1], source_id=15, league="it.1")],
+                now=now, allow_create=False,
+            ) == {"FIXTURE_NOT_REGISTERED": 1}
+            upsert_observations(db, records, now=now, allow_create=False)
+            row = query_match(db)
+            assert row["final"]["score"] == [1, 0]
+            assert public_match(row)["score"] is None
+            assert public_match(row)["final_status"] == "PUBLICATION_DISABLED"
+            monkeypatch.setenv("V6_DAILY_FINAL_READ_ENABLED", "1")
+            assert public_match(row)["score"] == [1, 0]
+            assert public_match(row)["fixture_status"] == "PLAYED"
+
+
+def test_pinned_cc0_full_time_needs_bzzoiro_and_never_interprets_placeholder(engine):
+    kickoff = datetime(2026, 9, 20, 14, tzinfo=timezone.utc)
+    now = kickoff + timedelta(hours=3)
+    rows = [
+        {"date": "2026-09-20", "team1": "Liverpool FC", "team2": "Brentford", "score": {"ft": [2, 0]}},
+        {"date": "2026-09-20", "team1": "Another", "team2": "Fixture", "score": [0, 0]},
+    ]
+    raw = json.dumps({"matches": rows}).encode()
+    pin = Pin("fixture", sha256(raw).hexdigest(), date(2026, 9, 20), date(2026, 9, 20))
+    parsed = parse(pin, "it.1", raw, pin.first_final, pin.last_final)
+    assert len(parsed) == 1 and "kickoff" not in parsed[0]
+    with pytest.raises(ValueError, match="OPENFOOTBALL_HASH_MISMATCH"):
+        parse(pin, "it.1", raw + b" ", pin.first_final, pin.last_final)
+    with engine.begin() as db:
+        assert verify_openfootball(db, parsed, now=now)["ALTERNATIVE_IDENTITY_UNMATCHED"] == 1
+        upsert_observations(db, [fixture("bzzoiro", kickoff, full=[2, 0], league="it.1")], now=now)
+        assert verify_openfootball(db, [*parsed, *parsed], now=now)["AMBIGUOUS_ALTERNATIVE_FINAL"] == 1
+        assert verify_openfootball(db, parsed, now=now)["VERIFIED_FINAL"] == 1
+        assert query_match(db)["final"]["evidence"][1]["precision"] == "CALENDAR_DATE"
+        assert verify_openfootball(db, parsed, now=now)["EXISTS"] == 1
+        assert verify_openfootball(db, [{**parsed[0], "score": [0, 0]}], now=now)["SCORE_CONFLICT"] == 1
+        assert query_match(db)["final"]["score"] == [2, 0]

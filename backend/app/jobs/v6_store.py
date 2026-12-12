@@ -1,7 +1,8 @@
 """Reconcile stable match identities and evaluate immutable prediction records."""
 from collections import Counter
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from hashlib import sha256
+from zoneinfo import ZoneInfo
 import json
 
 from sqlalchemy import and_, or_, select, update
@@ -13,7 +14,7 @@ from app.archive.team_identity import resolve_verified_team_id
 from app.db.v6_daily import aliases, grades, matches, predictions
 from app.jobs.v511_inventory import norm, pair
 from app.jobs.v6_prediction_ledger import validate_probs
-from app.providers.v6_daily import STATS, local_day, utc
+from app.providers.v6_daily import ISTANBUL, STATS, local_day, utc
 from app.providers.v6_team_aliases import ALIASES
 
 TECHNICAL_MARKETS = {f"{field.upper()}_OVER_{line}.5": (field, line) for field, line in MARKETS.items()}
@@ -65,16 +66,16 @@ def find_match(db, item, home, away, kickoff):
     return candidate, None
 
 
-def upsert_observations(db, observations, *, now: datetime):
+def upsert_observations(db, observations, *, now: datetime, verify=True, allow_create=True):
     """Call under the V6 job advisory lock. One transaction covers aliases and matches."""
     counts = Counter()
     for item in observations:
-        result = upsert_observation(db, item, now)
+        result = upsert_observation(db, item, now, verify=verify, allow_create=allow_create)
         counts[result] += 1
     return dict(counts)
 
 
-def upsert_observation(db, item, now):
+def upsert_observation(db, item, now, *, verify, allow_create):
     kickoff = utc(item["kickoff"])
     league, source = item["league"], item["source"]
     home, away = (identity(league, item[side]) for side in ("home", "away"))
@@ -90,16 +91,24 @@ def upsert_observation(db, item, now):
                 quarantine={"reason": problem, "observation": item}, last_seen=now))
         return problem
 
+    if row is None and not allow_create:
+        return "FIXTURE_NOT_REGISTERED"
+
     source_state = {**row["sources"]} if row else {}
     previous = source_state.get(source)
+    previous_seen = utc(previous.get("seen_at")) if previous else None
+    if previous_seen and previous_seen > now:
+        return "IGNORED_STALE_OBSERVATION"
     if previous and previous["status"] == "REPORTED_FINAL":
         if item["status"] != "REPORTED_FINAL" or item["score"] is None:
             return "IGNORED_FINAL_REGRESSION"
         if previous["score"] is not None and previous["score"] != item["score"]:
+            if not verify:
+                return "IGNORED_FINAL_CANDIDATE"
             db.execute(update(matches).where(matches.c.id == row["id"]).values(
                 quarantine={"reason": "SOURCE_CHANGED_FINAL_SCORE", "observation": item}, last_seen=now))
             return "SCORE_CONFLICT"
-    source_state[source] = item
+    source_state[source] = {**item, "seen_at": now.isoformat()}
     primary = source_state.get("bzzoiro") or item
     final_observations = [v for v in source_state.values()
                           if v["status"] == "REPORTED_FINAL" and utc(v["kickoff"]) < now]
@@ -112,11 +121,11 @@ def upsert_observation(db, item, now):
     quarantine = row["quarantine"] if row else None
     scores = {tuple(v["score"]) for v in finals}
     half = {tuple(v["half_time"]) for v in finals if v["half_time"] is not None}
-    if len(scores) > 1:
+    if verify and len(scores) > 1:
         quarantine = {"reason": "CROSS_SOURCE_SCORE_CONFLICT", "observations": finals}
-    elif len(half) > 1:
+    elif verify and len(half) > 1:
         quarantine = {"reason": "CROSS_SOURCE_HALF_TIME_CONFLICT", "observations": finals}
-    elif len(finals) >= 2 and not quarantine and not final:
+    elif verify and len(finals) == 2 and not quarantine and not final:
         a, b = finals
         if (same_source_identity(a, b) and local_day(a) == local_day(b)
                 and abs(utc(a["kickoff"]) - utc(b["kickoff"])) <= timedelta(minutes=15)):
@@ -126,7 +135,7 @@ def upsert_observation(db, item, now):
         else:
             quarantine = {"reason": "FINAL_IDENTITY_OR_KICKOFF_CONFLICT", "observations": finals}
 
-    values = dict(last_seen=now, sources=source_state, verified_at=verified_at, final=final,
+    values = dict(last_seen=max(now, row["last_seen"]) if row else now, sources=source_state, verified_at=verified_at, final=final,
                   quarantine=quarantine, status="VERIFIED_FINAL" if final else state)
     if row:
         match_id = row["id"]
@@ -143,6 +152,60 @@ def upsert_observation(db, item, now):
     if not previous:
         db.execute(insert(aliases).values(source=source, source_id=item["source_id"], match_id=match_id))
     return "QUARANTINED" if quarantine else "VERIFIED_FINAL" if final else "UPSERTED"
+
+
+SOURCE_ZONES = {
+    "es.1": "Europe/Madrid", "it.1": "Europe/Rome", "fr.1": "Europe/Paris",
+    "be.1": "Europe/Brussels", "pt.1": "Europe/Lisbon", "sco.1": "Europe/London",
+}
+
+
+def verify_openfootball(db, evidence, *, now):
+    """Corroborate existing Bzzoiro finals using unambiguous ordered calendar-day identities."""
+    counts = Counter()
+    grouped = {}
+    for item in evidence:
+        day = date.fromisoformat(item["source_date"])
+        league = item["league"]
+        key = day, league, item["season"], identity(league, item["home"]), identity(league, item["away"])
+        grouped.setdefault(key, []).append(item)
+
+    for (day, league, season, home, away), items in grouped.items():
+        if len(items) != 1 or home == away:
+            counts["AMBIGUOUS_ALTERNATIVE_FINAL"] += 1
+            continue
+        start = datetime.combine(day, time.min, ISTANBUL)
+        candidates = db.execute(select(matches).where(
+            matches.c.league == league, matches.c.season == season,
+            matches.c.home_identity == home, matches.c.away_identity == away,
+            matches.c.kickoff >= start, matches.c.kickoff < start + timedelta(days=1),
+            matches.c.kickoff < now,
+        ).with_for_update()).mappings().all()
+        if len(candidates) != 1:
+            counts["ALTERNATIVE_IDENTITY_UNMATCHED" if not candidates else "AMBIGUOUS_ALTERNATIVE_FINAL"] += 1
+            continue
+        row = candidates[0]
+        primary = row["sources"].get("bzzoiro")
+        if (not primary or primary["status"] != "REPORTED_FINAL" or not primary["score"]
+                or row["kickoff"].astimezone(ZoneInfo(SOURCE_ZONES[league])).date() != day
+                or row["quarantine"]):
+            counts["ALTERNATIVE_UNCONFIRMED"] += 1
+            continue
+        item = items[0]
+        half = {tuple(v["half_time"]) for v in (primary, item) if v["half_time"] is not None}
+        if primary["score"] != item["score"] or len(half) > 1:
+            db.execute(update(matches).where(matches.c.id == row["id"]).values(
+                quarantine={"reason": "CROSS_SOURCE_SCORE_CONFLICT", "observations": [primary, item]}))
+            counts["SCORE_CONFLICT"] += 1
+        elif not row["final"]:
+            db.execute(update(matches).where(matches.c.id == row["id"]).values(
+                final={"score": primary["score"], "half_time": list(next(iter(half))) if half else None,
+                       "evidence": [primary, item]},
+                verified_at=now, status="VERIFIED_FINAL"))
+            counts["VERIFIED_FINAL"] += 1
+        else:
+            counts["EXISTS"] += 1
+    return dict(counts)
 
 
 def record_prediction(db, fixture, *, model, data_sha256, cutoff: date, output, sufficiency):

@@ -6,6 +6,8 @@ on:
       timezone: Europe/Istanbul
     - cron: '0 9 * * *'
       timezone: Europe/Istanbul
+    - cron: '5 6,9 * * *'
+      timezone: Europe/Istanbul
     - cron: '25,55 10-23,0-2 * * *'
       timezone: Europe/Istanbul
     - cron: '0 3 * * *'
@@ -62,7 +64,8 @@ jobs:
           case "$TRIGGER" in
             '0 6 * * *') batch fixtures || code=1 ;;
             '0 9 * * *') batch fixture-recheck || code=1 ;;
-            '25,55 10-23,0-2 * * *') batch prematch || code=1; batch results || code=1 ;;
+            '5 6,9 * * *') batch active-matches || code=1 ;;
+            '25,55 10-23,0-2 * * *') batch active-matches || code=1; batch prematch || code=1; batch results || code=1 ;;
             '0 3 * * *') batch archive || code=1; batch performance || code=1; batch retention-dry-run || code=1 ;;
             *) exit 2 ;;
           esac

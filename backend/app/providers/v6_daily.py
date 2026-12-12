@@ -108,7 +108,7 @@ class Sources:
         self.technical_errors = Counter()
         self.deadline = monotonic() + 180
 
-    def get(self, source, url, params=None):
+    def get(self, source, url, params=None, *, raw=False):
         if monotonic() >= self.deadline:
             raise SourceFailure("SOURCE_TIME_BUDGET")
         if source in self.blocked:
@@ -149,6 +149,10 @@ class Sources:
                 continue
             if response.status_code != 200:
                 raise SourceFailure("SOURCE_HTTP_ERROR")
+            if raw:
+                if len(response.content) > 150_000:
+                    raise SourceFailure("SOURCE_BODY_LIMIT")
+                return response.content
             try:
                 return response.json()
             except ValueError as exc:

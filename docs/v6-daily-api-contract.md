@@ -1,11 +1,11 @@
 # V6 günlük veri API sözleşmesi
 
-Temel yol `/api/v1/v6/daily`. Bütün rotalar salt okunur `GET` uçlarıdır. İşlemci ve web süreci ayrı çalışır. API, PostgreSQL’deki en son kaydedilmiş durumu gösterir. İstek sırasında spor sağlayıcısı veya R2 çağrısı yapılmaz. Tarihler `Europe/Istanbul` takvimine, zaman damgaları ISO 8601 ve açık UTC farkına dayanır.
+Temel yol `/api/v1/v6/daily`. Bütün rotalar salt okunur `GET` uçlarıdır. İşlemci ve web süreci ayrı çalışır. API, PostgreSQL’deki en son kaydedilmiş durumu gösterir. İstek sırasında spor sağlayıcısı veya R2 çağrısı yapılmaz. Fikstür ve operasyon uçları `V6_DAILY_READ_ENABLED=1` ile, doğrulanmış skor ve teknik alanların gösterimi ayrıca `V6_DAILY_FINAL_READ_ENABLED=1` ile açılır. Tarihler `Europe/Istanbul` takvimine, zaman damgaları ISO 8601 ve açık UTC farkına dayanır.
 
 | Yol | Parametreler | Başarılı yanıt |
 | --- | --- | --- |
-| `GET /matches` | `day` varsayılan bugün, `days` 1–8, `limit` 1–400 (250), `offset` 0–10000 (0) | `day`, `days`, `timezone`, `coverage[]`, `matches[]`, `next_offset` |
-| `GET /operations` | Yok | `active_postgres_matches`, `pending_final_verifications`, `quarantined_matches`, `last_collection`, `last_archive_run`, `last_r2_archive_at`, `quota`, `automation[]` |
+| `GET /matches` | `day` varsayılan bugün, `days` 1–8, `limit` 1–400 (250), `offset` 0–10000 (0) | `day`, `days`, `timezone`, `coverage[]`, `matches[]`, `next_offset`, `final_publication_enabled` |
+| `GET /operations` | Yok | `active_postgres_matches`, `pending_final_verifications`, `quarantined_matches`, `last_collection`, `last_active_ingest`, `last_final_verification`, `last_archive_run`, `last_r2_archive_at`, `quota`, `automation[]` |
 | `GET /predictions` | `day` varsayılan bugün, `limit` 1–400 (250), `offset` 0–10000 (0) | `day`, `predictions[]`, `next_offset` |
 | `GET /performance` | `days` 7, 30 veya 90 (7) | `days`, `from_day`, `through_day`, `timezone`, `models[]` |
 
@@ -18,6 +18,7 @@ Temel yol `/api/v1/v6/daily`. Bütün rotalar salt okunur `GET` uçlarıdır. İ
   "day": "2026-12-12",
   "days": 1,
   "timezone": "Europe/Istanbul",
+  "final_publication_enabled": false,
   "coverage": [
     {"source": "bzzoiro", "league": "de.bl1", "licence": "BSD Data License 4.0", "status": "AVAILABLE", "counts": {"2026-12-12": 5}},
     {"source": "openligadb", "league": "tr.1", "status": "UNSUPPORTED_LEAGUE"}
@@ -31,6 +32,9 @@ Temel yol `/api/v1/v6/daily`. Bütün rotalar salt okunur `GET` uçlarıdır. İ
       "away_team": "Deplasman",
       "kickoff": "2026-12-12T17:30:00+03:00",
       "status": "SCHEDULED",
+      "fixture_status": "SCHEDULED",
+      "fixture_publication": "AVAILABLE",
+      "final_status": "NOT_FINAL",
       "first_seen": "2026-12-12T06:00:00+03:00",
       "last_seen": "2026-12-12T09:00:00+03:00",
       "verified_at": null,
@@ -49,6 +53,7 @@ Temel yol `/api/v1/v6/daily`. Bütün rotalar salt okunur `GET` uçlarıdır. İ
 }
 ```
 
+- `fixture_status` kaynak tarafından bildirilen program veya maç oynandı bilgisini, `fixture_publication` ise `AVAILABLE` ya da `HELD_IDENTITY` durumunu verir. Arayüz bültende `AVAILABLE` fikstürleri kullanır. `final_status` değerleri `NOT_FINAL`, `PENDING_VERIFICATION`, `PUBLICATION_DISABLED`, `VERIFIED_FINAL` ve `QUARANTINED`. Final kapısı kapalıyken `score`, `half_time` ve teknik değerler `null` kalır.
 - Maç durumları `SCHEDULED`, `LIVE`, `POSTPONED`, `CANCELLED`, `UNKNOWN`, `PENDING_FINAL`, `VERIFIED_FINAL` ve `QUARANTINED`. `score` ve `half_time` ev sahibi/deplasman sıralı çift veya `null`. Gözlenen sıfır `0`.
 - Kaynak durumları `AVAILABLE`, `NO_MATCHES`, `WINDOW_NOT_FULLY_OBSERVED`, `UNSUPPORTED_LEAGUE`, `SEASON_COVERAGE_UNAVAILABLE`, `LICENSE_BLOCKED`, `SOURCE_NOT_CONFIGURED`, `ACCESS_DENIED`, `SOURCE_NOT_FOUND`, `RATE_LIMITED`, `RUN_QUOTA_EXHAUSTED`, `NETWORK_ERROR`, `SOURCE_HTTP_ERROR`, `SOURCE_SCHEMA_ERROR`, `SOURCE_TIME_BUDGET` ve `PAGINATION_LIMIT`. `NO_MATCHES` gözlenmiş kaynağın belirtilen aralıkta boş döndüğünü ifade eder. `counts` kaynak bazındadır. Toplam için `matches` kullanılır.
 - `coverage: []` henüz kaydedilmiş bir kapsama raporu olmadığını ifade eder. Boş `matches` ile birlikte gösterilen kaynak durumları fikstürün boşluğunu açıklamak için kullanılmalıdır.
@@ -58,7 +63,7 @@ Temel yol `/api/v1/v6/daily`. Bütün rotalar salt okunur `GET` uçlarıdır. İ
 
 `active_postgres_matches` V6 operasyon tablosundaki toplam satır sayısıdır. `pending_final_verifications` kaynaklardan final bildirilmiş ancak iki kaynakla doğrulanmamış satırlar, `quarantined_matches` karantinadaki satırlardır. Bu sayılar kısmen kesişebilir.
 
-`last_collection` ve `last_archive_run` nesnesinde `id`, `job`, `status`, `started_at`, `finished_at` ve `report` olur. İlk çalışma öncesinde değer `null`. `last_r2_archive_at` başarılı readback makbuzundaki en son arşiv zamanıdır. `quota` alanında `run_limit`, sağlayıcı bazında `requests`, `bzzoiro_remaining`, `bzzoiro_reset_at` ve `rate_limited[]` bulunur. Kullanılabilir sayaç gözlenene kadar kalan kota `null` olur.
+`last_collection`, `last_active_ingest`, `last_final_verification` ve `last_archive_run` nesnelerinde `id`, `job`, `status`, `started_at`, `finished_at` ve `report` olur. İlk çalışma öncesinde değer `null`. `last_r2_archive_at` başarılı readback makbuzundaki en son arşiv zamanıdır. `quota` alanında `run_limit`, sağlayıcı bazında `requests`, `bzzoiro_remaining`, `bzzoiro_reset_at` ve `rate_limited[]` bulunur. Kullanılabilir sayaç gözlenene kadar kalan kota `null` olur.
 
 `automation[]` nesneleri `job`, `status`, `started_at`, `finished_at` ve `run_id` içerir. `RUNNING` son kayıtlı başlangıç, `INTERRUPTED` sonraki çalışmada saptanan yarım kalmış işlem, `DEFERRED` kaynak bekleme aralığı, `PARTIAL` kaydedilmiş kısmi sonuç, `FAILED` hata ve `SUCCESS` tamamlanma anlamına gelir. Otomasyon ulaşılamazsa son kaydın zamanını kullanın.
 

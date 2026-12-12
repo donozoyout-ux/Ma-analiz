@@ -4,14 +4,17 @@ from os import environ
 
 from sqlalchemy import create_engine, inspect, text
 
-from app.db.v6_daily import GUARD_PREDICTIONS, PREDICTION_TRIGGER, metadata
+from app.db.v6_daily import GUARD_PREDICTIONS, PREDICTION_TRIGGER, fixture_batches, metadata
 
 
 def install(connection):
     connection.execute(text("SELECT pg_advisory_xact_lock(60293006)"))
-    existing = set(inspect(connection).get_table_names()) & set(metadata.tables)
+    inspector = inspect(connection)
+    all_tables = set(metadata.tables)
+    existing = set(inspector.get_table_names()) & all_tables
     if existing:
-        if existing != set(metadata.tables):
+        needs_batch_table = existing == all_tables - {fixture_batches.name}
+        if existing != all_tables and not needs_batch_table:
             raise RuntimeError("V6_DAILY_SCHEMA_PARTIAL")
         trigger = connection.execute(text("""
             SELECT 1 FROM information_schema.triggers
@@ -21,10 +24,13 @@ def install(connection):
               AND event_manipulation IN ('INSERT','UPDATE','DELETE')
         """)).all()
         if len(trigger) != 3 or any(
-            set(table.columns.keys()) != {column["name"] for column in inspect(connection).get_columns(name)}
-            for name, table in metadata.tables.items()
+            set(metadata.tables[name].columns.keys()) != {column["name"] for column in inspector.get_columns(name)}
+            for name in existing
         ):
             raise RuntimeError("V6_DAILY_SCHEMA_MISMATCH")
+        if needs_batch_table:
+            fixture_batches.create(connection, checkfirst=False)
+            return "UPGRADED"
         return "ALREADY_INSTALLED"
     metadata.create_all(connection, checkfirst=False)
     connection.exec_driver_sql(GUARD_PREDICTIONS)

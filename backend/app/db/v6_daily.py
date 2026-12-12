@@ -70,6 +70,16 @@ runs = Table(
 )
 Index("ix_v6_run_job_day_id", runs.c.job, runs.c.day, runs.c.id.desc())
 
+fixture_batches = Table(
+    "v6_daily_fixture_batches", metadata,
+    Column("id", Integer, Identity(), primary_key=True),
+    Column("collected_at", DateTime(timezone=True), nullable=False),
+    Column("last_day", Date, nullable=False),
+    Column("observations", JSONB, nullable=False),
+    Column("applied_at", DateTime(timezone=True)),
+)
+Index("ix_v6_fixture_batches_pending", fixture_batches.c.id, postgresql_where=fixture_batches.c.applied_at.is_(None))
+
 GUARD_PREDICTIONS = """
 CREATE FUNCTION v6_guard_prediction() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE fixture record;

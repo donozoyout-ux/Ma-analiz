@@ -131,7 +131,7 @@ def _existing(store, bzz_scopes, scope):
     return rows, quarantined
 
 
-def load_archive():
+def load_archive(*, daily_store=None):
     store = ArchiveStore(client_config=Config(connect_timeout=4, read_timeout=8, max_pool_connections=8,
                                               retries={"total_max_attempts": 2}))
     try:
@@ -156,9 +156,10 @@ def load_archive():
         daily_count = daily_duplicates = daily_conflicts = 0
         daily_errors = Counter()
         if getenv("V6_DAILY_ARCHIVE_READ_ENABLED") == "1":
-            additions = list(v6_daily.read_daily(store, errors=daily_errors))
+            additions = list(v6_daily.read_daily(daily_store or store, errors=daily_errors))
             daily_count = len(additions)
-            merged, daily_duplicates, daily_conflicts = merge(chain(merged, additions), protected_count=len(merged))
+            if additions:
+                merged, daily_duplicates, daily_conflicts = merge(chain(merged, additions), protected_count=len(merged))
         return merged, {"cc0_rows": len(staged), "daily_verified_rows": daily_count,
                         "daily_duplicates": daily_duplicates, "daily_conflicts": daily_conflicts,
                         "daily_errors": dict(daily_errors), "duplicates": duplicates, "score_or_identity_conflicts": conflicts,

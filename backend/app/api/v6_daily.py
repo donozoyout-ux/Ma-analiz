@@ -70,25 +70,39 @@ def fixtures(day: date | None = None, days: int = Query(1, ge=1, le=8),
         report.append(summary)
     return {
         "day": day, "days": days, "timezone": "Europe/Istanbul", "coverage": report,
+        "final_publication_enabled": getenv("V6_DAILY_FINAL_READ_ENABLED") == "1",
         "next_offset": offset + limit if len(rows) > limit else None,
         "matches": [public_match(row) for row in rows[:limit]],
     }
 
 
 def public_match(row):
-    blocked = bool(row["quarantine"])
-    final = row["final"] if not blocked else None
+    problem = (row["quarantine"] or {}).get("reason")
+    identity_held = problem in {"AMBIGUOUS_MATCH_IDENTITY", "IDENTITY_CONFLICT", "FINAL_IDENTITY_OR_KICKOFF_CONFLICT"}
+    final_enabled = getenv("V6_DAILY_FINAL_READ_ENABLED") == "1"
+    final = row["final"] if final_enabled and not problem else None
+    match_status = row["status"]
+    played = match_status in {"VERIFIED_FINAL", "PENDING_FINAL"}
+    final_status = ("QUARANTINED" if problem else "VERIFIED_FINAL" if final else
+                    "PUBLICATION_DISABLED" if row["final"] else "PENDING_VERIFICATION" if played else "NOT_FINAL")
+    legacy_status = "QUARANTINED" if problem else "PENDING_FINAL" if played and not final else match_status
+    source_set = {key: item["licence"] for key, item in row["sources"].items()}
+    if final:
+        source_set.update((item["source"], item["licence"]) for item in final["evidence"])
+    attribution = {"bzzoiro": "BSD (Bzzoiro)", "openligadb": "Data: OpenLigaDB (openligadb.de), ODbL 1.0",
+                   "openfootball": "OpenFootball, CC0 1.0"}
     return {
         "id": row["id"], "league": row["league"], "season": row["season"],
         "home_team": row["home"], "away_team": row["away"], "kickoff": row["kickoff"],
-        "status": "QUARANTINED" if blocked else row["status"], "first_seen": row["first_seen"],
+        "status": legacy_status, "first_seen": row["first_seen"],
+        "fixture_status": "PLAYED" if played else match_status,
+        "fixture_publication": "HELD_IDENTITY" if identity_held else "AVAILABLE", "final_status": final_status,
         "last_seen": row["last_seen"], "verified_at": row["verified_at"] if final else None,
         "score": final["score"] if final else None, "half_time": final["half_time"] if final else None,
         "statistics": {key: val if final else None for key, val in row["statistics"].items()
                        if key not in ("odds", "handicap")},
-        "sources": [{"provider": key, "licence": item["licence"],
-                     "attribution": "Data: OpenLigaDB (openligadb.de), ODbL 1.0" if key == "openligadb" else "BSD (Bzzoiro)"}
-                    for key, item in sorted(row["sources"].items())],
+        "sources": [{"provider": key, "licence": licence, "attribution": attribution[key]}
+                    for key, licence in sorted(source_set.items())],
     }
 
 
@@ -97,7 +111,9 @@ def operations(db=Depends(read_connection)):
     active = db.scalar(select(func.count()).select_from(matches))
     pending = db.scalar(select(func.count()).select_from(matches).where(matches.c.status == "PENDING_FINAL"))
     held = db.scalar(select(func.count()).select_from(matches).where(matches.c.quarantine.is_not(None)))
-    collected = last(db, ("fixtures", "fixture-recheck", "results"))
+    collected = last(db, ("fixtures", "fixture-recheck"))
+    applied = last(db, ("active-matches",))
+    finalized = last(db, ("results",))
     archived = last(db, ("archive",))
     latest_ids = select(func.max(runs.c.id)).group_by(runs.c.job)
     latest = select(runs).where(runs.c.id.in_(latest_ids)).order_by(runs.c.job)
@@ -109,7 +125,9 @@ def operations(db=Depends(read_connection)):
         "active_postgres_matches": active, "pending_final_verifications": pending,
         "quarantined_matches": held, "last_collection": summarize(collected),
         "last_archive_run": summarize(archived), "last_r2_archive_at": last_archive_at,
-        "quota": collected["report"].get("quota") if collected else None, "automation": automation,
+        "last_active_ingest": summarize(applied), "last_final_verification": summarize(finalized),
+        "quota": max((row for row in (collected, finalized) if row), key=lambda row: row["id"],
+                     default={"report": {}})["report"].get("quota"), "automation": automation,
     }
 
 

@@ -14,13 +14,16 @@ from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.exc import DBAPIError
 
 from app.archive import v6_daily as archive
-from app.db.v6_daily import grades, matches, predictions, runs
-from app.jobs.v6_store import actuals, canonical, digest, performance, record_prediction, settle, upsert_observations
+from app.db.v6_daily import fixture_batches, grades, matches, predictions, runs
+from app.jobs.v6_store import (
+    actuals, canonical, digest, performance, record_prediction, settle, upsert_observations, verify_openfootball,
+)
 from app.providers.v6_daily import ISTANBUL, Sources, SourceFailure
+from app.providers import v6_openfootball
 from app.storage.r2 import R2ObjectStore
 
 LOCK = 60293006
-JOBS = ("fixtures", "fixture-recheck", "prematch", "results", "archive", "performance", "retention-dry-run")
+JOBS = ("fixtures", "fixture-recheck", "active-matches", "prematch", "results", "archive", "performance", "retention-dry-run")
 FAILURE_STATUSES = {
     "ACCESS_DENIED", "NETWORK_ERROR", "PAGINATION_LIMIT", "RATE_LIMITED", "RUN_QUOTA_EXHAUSTED",
     "SOURCE_HTTP_ERROR", "SOURCE_NOT_CONFIGURED", "SOURCE_NOT_FOUND", "SOURCE_SCHEMA_ERROR", "SOURCE_TIME_BUDGET",
@@ -48,20 +51,61 @@ def collect(connection, sources, job, now):
     if last_actual and now - last_actual < timedelta(minutes=15):
         return {"status": "DEFERRED", "reason": "SOURCE_COOLDOWN"}
     observations = sources.collect(first, last)
-    with connection.begin():
-        observations_report = upsert_observations(connection, observations, now=now)
-    technical = finalize_matches(connection, sources, now) if job == "results" else {}
+    observed = any(row["status"] in ("AVAILABLE", "NO_MATCHES") for row in sources.report)
+    batch_id = None
+    alternative_report, technical, observations_report, corroboration = [], {}, {}, {}
+    if job == "results":
+        candidates, alternative_report = v6_openfootball.collect(sources, first, last)
+        with connection.begin():
+            finals = (row for row in observations if row["status"] == "REPORTED_FINAL")
+            observations_report = upsert_observations(connection, finals, now=now, allow_create=False)
+            corroboration = verify_openfootball(connection, candidates, now=now)
+        technical = finalize_matches(connection, sources, now)
+    elif observed:
+        with connection.begin():
+            batch_id = connection.scalar(fixture_batches.insert().values(
+                collected_at=now, last_day=last, observations=observations,
+            ).returning(fixture_batches.c.id))
     partial = (
         any(row["status"] in FAILURE_STATUSES or row["status"] == "LICENSE_BLOCKED" and row["source"] == "bzzoiro"
             for row in sources.report)
         or technical.get("held", 0) > 0 or bool(technical.get("source_errors"))
-        or any(observations_report.get(key) for key in ("QUARANTINED", "SCORE_CONFLICT", "IDENTITY_CONFLICT"))
+        or any(observations_report.get(key) for key in (
+            "QUARANTINED", "SCORE_CONFLICT", "IDENTITY_CONFLICT", "FIXTURE_NOT_REGISTERED",
+        ))
+        or bool(corroboration.get("SCORE_CONFLICT"))
+        or any(row["status"] in FAILURE_STATUSES for row in alternative_report)
     )
-    status = "FAILED" if not any(row["status"] in ("AVAILABLE", "NO_MATCHES") for row in sources.report) else (
+    status = "FAILED" if not observed else (
         "PARTIAL" if partial else "SUCCESS"
     )
     return dict(status=status, first_day=first.isoformat(), last_day=last.isoformat(), coverage=sources.report,
-                quota=sources.quota(), observations=observations_report, technical=technical)
+                quota=sources.quota(), batch_id=batch_id, collected=len(observations),
+                observations=observations_report, technical=technical,
+                alternative_coverage=alternative_report, alternative_observations=corroboration)
+
+
+def apply_fixture_batches(connection, now):
+    """Commit each independent batch's match mutations and its acknowledgement together."""
+    counts = Counter()
+    today = now.astimezone(ISTANBUL).date()
+    applied = deferred = 0
+    for _ in range(16):
+        with connection.begin():
+            batch = connection.execute(select(fixture_batches).where(
+                fixture_batches.c.applied_at.is_(None),
+            ).order_by(fixture_batches.c.id).limit(1).with_for_update()).mappings().first()
+            if batch is None:
+                break
+            if batch["last_day"] < today:
+                deferred += 1
+            else:
+                counts.update(upsert_observations(connection, batch["observations"],
+                                                  now=batch["collected_at"], verify=False))
+                applied += 1
+            connection.execute(update(fixture_batches).where(fixture_batches.c.id == batch["id"]).values(applied_at=now))
+    status = "PARTIAL" if applied + deferred == 16 or counts["IDENTITY_CONFLICT"] or counts["SCORE_CONFLICT"] else "SUCCESS"
+    return {"status": status, "batches_applied": applied, "batches_expired": deferred, "observations": dict(counts)}
 
 
 def finalize_matches(connection, sources, now):
@@ -275,10 +319,18 @@ def run(engine, job, work, *, now=None):
 def performance_check(connection, now):
     day = now.astimezone(ISTANBUL).date()
     _, end = bounds(day)
+    first = bounds(day - timedelta(days=89))[0]
     with connection.begin():
+        candidates = connection.execute(select(matches).where(
+            matches.c.final.is_not(None), matches.c.quarantine.is_(None), matches.c.archive.is_(None),
+            matches.c.kickoff >= first,
+            select(predictions.c.match_id).where(predictions.c.match_id == matches.c.id).exists(),
+        ).order_by(matches.c.kickoff.desc()).limit(RECENT_LIMIT + 1)).mappings().all()
+        settled = sum(settle(connection, row) for row in candidates[:RECENT_LIMIT])
         windows = {str(days): performance(connection, bounds(day - timedelta(days=days - 1))[0], end)
                    for days in (7, 30, 90)}
-    return {"through_day": day.isoformat(), "windows": windows}
+    return {"status": "PARTIAL" if len(candidates) > RECENT_LIMIT else "SUCCESS",
+            "through_day": day.isoformat(), "settled_markets": settled, "windows": windows}
 
 
 def configured_store(*, write=False):
@@ -308,6 +360,8 @@ def main():
     })
 
     def work(connection, now):
+        if args.job == "active-matches":
+            return apply_fixture_batches(connection, now)
         if args.job == "prematch":
             return prematch(connection, now)
         if args.job == "performance":

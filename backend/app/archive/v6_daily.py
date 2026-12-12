@@ -107,9 +107,15 @@ def project(row, manifest):
     if pair([row["home_score"], row["away_score"]]) is None:
         raise ValueError("V6_DAILY_SCORE")
     evidence = json.loads(row["field_evidence_json"])
-    if {entry["source"] for entry in evidence} != {"bzzoiro", "openligadb"}:
+    providers = {entry["source"] for entry in evidence}
+    if len(evidence) != 2 or providers not in ({"bzzoiro", "openligadb"}, {"bzzoiro", "openfootball"}):
         raise ValueError("V6_DAILY_EVIDENCE")
     for item in evidence:
+        if item["source"] == "openfootball" and (
+            item.get("precision") != "CALENDAR_DATE" or item.get("source_date") != row["date"]
+            or item["licence"] != "CC0-1.0" or not SHA.fullmatch(item.get("raw_sha256", ""))
+        ):
+            raise ValueError("V6_DAILY_CC0_EVIDENCE")
         if (pair(item["score"]) != pair([row["home_score"], row["away_score"]])
                 or item["licence"] != manifest["sources"][item["source"]]["licence"]):
             raise ValueError("V6_DAILY_EVIDENCE")
