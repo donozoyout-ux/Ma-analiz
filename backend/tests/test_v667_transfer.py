@@ -30,11 +30,11 @@ class Memory:
         self.corrupt = False
 
     def list_objects_v2(self, *, Bucket, Prefix, MaxKeys):
-        assert (Bucket, Prefix, MaxKeys) == ("sports-analytics", "v666/isolated/", 1)
+        assert (Bucket, Prefix, MaxKeys) == ("sdfgdsgdg", "v666/isolated/", 1)
         return {}
 
     def get_object(self, *, Bucket, Key):
-        assert Bucket == "sports-analytics" and Key.startswith("v666/isolated/")
+        assert Bucket == "sdfgdsgdg" and Key.startswith("v666/isolated/")
         self.gets.append(Key)
         if Key not in self.data:
             raise error("NoSuchKey", 404)
@@ -42,7 +42,7 @@ class Memory:
         return {"ContentLength": len(data), "Body": BytesIO(data)}
 
     def put_object(self, *, Bucket, Key, Body, IfNoneMatch, ContentType, Metadata):
-        assert Bucket == "sports-analytics" and Key.startswith("v666/isolated/")
+        assert Bucket == "sdfgdsgdg" and Key.startswith("v666/isolated/")
         assert IfNoneMatch == "*" and Metadata == {"sha256": t.digest(Body)}
         assert Key not in self.data
         self.puts.append(Key)
@@ -93,13 +93,13 @@ def batch(tmp_path, monkeypatch):
 
 def test_profile_never_blends_credentials(tmp_path):
     path = tmp_path/".env"
-    first = f"R2_ENDPOINT={ENDPOINT}\nR2_BUCKET=elsewhere\nR2_ACCESS_KEY_ID=wrong\nR2_SECRET_ACCESS_KEY=x\n"
-    second = f"R2_ENDPOINT={ENDPOINT}\nR2_BUCKET='sports-analytics'\nR2_ACCESS_KEY_ID=right\n"
+    first = f"R2_ENDPOINT={ENDPOINT}\nR2_BUCKET=sports-analytics\nR2_ACCESS_KEY_ID=wrong\nR2_SECRET_ACCESS_KEY=x\n"
+    second = f"R2_ENDPOINT={ENDPOINT}\nR2_BUCKET='sdfgdsgdg'\nR2_ACCESS_KEY_ID=right\n"
     valid = second + "R2_SECRET_ACCESS_KEY=y\n"
     for value in (first+valid, valid+first):
         path.write_text(value)
         assert t.profile(path)["R2_ACCESS_KEY_ID"] == "right"
-    for value in (first, first+second, valid+valid, valid+"R2_BUCKET=elsewhere\n",
+    for value in (first, first+second, valid+valid, valid+"R2_BUCKET=sports-analytics\n",
                   valid.replace(ENDPOINT, ENDPOINT+".example.org")):
         path.write_text(value)
         with pytest.raises(ValueError):
@@ -108,8 +108,12 @@ def test_profile_never_blends_credentials(tmp_path):
 
 def test_inspection_and_approval(batch):
     remote = Memory()
-    assert t.process(remote, batch)["missing_bytes"] == 163072
-    for bad in ("true", t.REPORT, t.approval_id("https://elsewhere.example")):
+    result = t.process(remote, batch)
+    assert result["missing_bytes"] == 163072 and result["objects"] == 37
+    assert result["bucket"] == "sdfgdsgdg" and result["prefix"] == "v666/isolated/"
+    old_scope = t.digest(t.canonical([t.urlsplit(ENDPOINT).hostname, "sports-analytics",
+                                      t.PREFIX, t.CSV, t.REPORT, "If-None-Match: *"]))
+    for bad in ("true", t.REPORT, old_scope, t.approval_id("https://elsewhere.example")):
         with pytest.raises(PermissionError):
             t.process(remote, batch, approval=bad)
     assert not remote.puts and len(remote.gets) == 37
@@ -128,7 +132,11 @@ def test_restart_after_uncertain_write_and_verified_skip(batch):
         assert t.indexed_read(remote, batch, obj.path) == body
     with pytest.raises(ValueError, match="OUTSIDE_BATCH"):
         t.indexed_read(remote, batch, "../quarantine")
-    (batch/t.INDEX).write_bytes(b"{}")
+    old = json.loads((batch/t.INDEX).read_bytes())
+    old["bucket"] = "sports-analytics"
+    (batch/t.INDEX).write_bytes(t.canonical(old))
+    with pytest.raises(ValueError, match="INDEX_CONFLICT"):
+        t.process(remote, batch)
     with pytest.raises(ValueError, match="INDEX_CONFLICT"):
         t.indexed_read(remote, batch, "daily/2026-12-12.json")
 

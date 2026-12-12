@@ -20,12 +20,13 @@ from app.storage.r2_daily import canonical, instant
 from app.storage.r2_persistent_store import PersistentObjectStore
 from app.storage.r2_prediction_ledger import read, validate_probabilities, write
 
-BUCKET = "sports-analytics"
+BUCKET = "sdfgdsgdg"
 PREFIX = "v666/isolated/"
 REPORT = "48681658dd954a670d135ff62991225687d0a4c22982357510806551d53c4a87"
 CSV = "db1cb543ceb924d2fe4db77a1b1b2939806e45ccf7117d473f2b9b4da2cbf720"
 PLAN = "aktarim-plani.csv"
-INDEX = "read-index.json"
+# Retain the previous target's immutable index as historical evidence.
+INDEX = f"read-index.{BUCKET}.json"
 PATH = re.compile(r"(?:daily/2026-12-1[23]\.(?:json|parquet)|evidence/[a-f0-9]{64}\.json|"
                   r"predictions/[a-f0-9-]{36}\.json)")
 
@@ -224,7 +225,9 @@ def process(client, frozen, *, approval=None):
     # Verify every existing body before the first mutation. NoSuchBucket is fatal.
     client.list_objects_v2(Bucket=BUCKET, Prefix=PREFIX, MaxKeys=1)
     missing = [obj for obj in bodies if get_verified(client, obj) is None]
-    result = dict(verified_existing=len(bodies)-len(missing), missing_before=len(missing),
+    result = dict(bucket=BUCKET, prefix=PREFIX, objects=len(bodies),
+                  total_bytes=sum(obj.size for obj in bodies), index_sha256=digest(index_bytes(bodies)),
+                  verified_existing=len(bodies)-len(missing), missing_before=len(missing),
                   missing_bytes=sum(o.size for o in missing), created=0, raced=0, publishable=False)
     if approval is None:
         return result
@@ -271,7 +274,8 @@ def main():
     with closing(client_for(group)) as client:
         result = process(client, args.frozen, approval=args.approve_production_r2)
     if args.action == "inspect":
-        result["approval_scope_sha256"] = token
+        result.update(approval_scope_sha256=token, mode="READ_ONLY", production_puts=0,
+                      production_deletes=0, approval_required=True)
     return result
 
 
