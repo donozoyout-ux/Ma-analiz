@@ -1,222 +1,182 @@
-"""Read-only local R2 archive endpoints for the V6.4 frontend.
-
-No PostgreSQL, no production writes. All responses are R2 source-reported
-data only — never fabricated scores, fixtures, or predictions.
-"""
+"""Read-only, SQL-free V0 archive and match analysis contract."""
 from datetime import date, datetime
-from typing import Any
+from hashlib import sha256
+from os import getenv
+from pathlib import Path
+from uuid import NAMESPACE_URL, uuid5
 from zoneinfo import ZoneInfo
 
+from botocore.config import Config
 from fastapi import APIRouter, HTTPException, Query
 
-from app.api.r2_daily_bulletin import DOMESTIC_LEAGUES, build_daily
-from app.storage.r2 import R2ObjectStore, R2NotConfigured
+from app.analysis.verified_read_cache import VerifiedReadCache
+from app.api.daily_prediction import nearby_fixtures
+from app.api.r2_daily_bulletin import DOMESTIC_LEAGUES
+from app.archive.bzzoiro_reader import bzzoiro_manifest_r2_key, read_r2_bzzoiro_archive
+from app.archive.team_identity import resolve_verified_team_id
+from app.core.config import get_settings
+from app.jobs.european_league_r2 import BUCKET, source_block
+from app.storage.r2 import R2ObjectStore
+from app.storage.r2_daily import canonical
+from local_archive import archive as load_local_parquet, profile, PIN, FIELDS
 
-router = APIRouter(tags=["Local R2 archive"])
+router = APIRouter(tags=["Verified archive"])
 ISTANBUL = ZoneInfo("Europe/Istanbul")
+SEASONS = ("2024-2025", "2025-2026", "2026-2027")
+_CACHE = VerifiedReadCache(ttl_seconds=60, max_entries=2)
 
 
-def _open_store() -> R2ObjectStore:
+class ReadOnlyArchive:
+    """Expose only bounded HEAD/GET operations to the existing manifest reader."""
+    def __init__(self, store):
+        self.store = store
+
+    def get_object(self, key):
+        return self.store.get_object_bounded(key, 16 * 1024 * 1024)
+
+
+def _r2_archive():
+    settings = get_settings()
+    if not settings.r2_configured:
+        raise HTTPException(503, "R2_NOT_CONFIGURED")
+    store = R2ObjectStore(settings=settings, client_config=Config(
+        connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 1}))
     try:
-        store = R2ObjectStore()
-        if store.bucket != "sports-analytics":
-            store.client.close()
+        if store.bucket != BUCKET:
             raise ValueError("R2_BUCKET_MISMATCH")
-        return store
-    except R2NotConfigured:
-        raise HTTPException(status_code=503, detail="R2_NOT_CONFIGURED")
-    except ValueError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
-
-
-def _empty_archive() -> dict[str, Any]:
-    return {
-        "items": [],
-        "partitions": [],
-        "manifest": None,
-        "source": "R2_NOT_CONFIGURED",
-        "read_only": True,
-        "postgres_connections": 0,
-        "r2_reads": 0,
-        "r2_writes": 0,
-        "r2_deletes": 0,
-    }
-
-
-@router.get("/local-archive")
-def local_archive() -> dict[str, Any]:
-    """Read-only full archive: all leagues, partitions and manifest ref. No SQL."""
-    try:
-        store = _open_store()
-    except HTTPException:
-        return _empty_archive()
-    try:
-        today = datetime.now(ISTANBUL).date()
-        partitions: list[dict[str, Any]] = []
-        items: list[dict[str, Any]] = []
-        failures = 0
-        for league_id, league_name in DOMESTIC_LEAGUES.items():
-            try:
-                result = build_daily(today)
-                league_rows = [row for row in result["matches"] if row["league_id"] == league_id]
-                regulation = sum(1 for row in league_rows if row["score"] is not None)
-                corners = sum(1 for row in league_rows if row.get("corners") is not None)
-                yellow = sum(1 for row in league_rows if row.get("yellow_cards") is not None)
-                red = sum(1 for row in league_rows if row.get("red_cards") is not None)
-                ht_corners = sum(1 for row in league_rows if row.get("first_half_corners") is not None)
-                partitions.append({
-                    "league": league_id,
-                    "season": result["season"],
-                    "blocked": league_id in {b["league_id"] for b in result["blocked_leagues"]},
-                    "updated": result.get("matches", [{}])[0].get("source_observed_at"),
-                    "counts": {
-                        "regulation": regulation,
-                        "corners": corners,
-                        "yellow_cards": yellow,
-                        "red_cards": red,
-                        "first_half_corners": ht_corners,
-                    },
-                })
-                items.extend(league_rows)
-            except Exception:
-                failures += 1
+        matches, parts, identities = {}, [], set()
+        reader = ReadOnlyArchive(store)
+        for season in SEASONS:
+            for league in DOMESTIC_LEAGUES:
+                reason = source_block(league, season)
+                part = {"league": league, "season": season, "counts": {},
+                        "updated": None, "blocked": bool(reason)}
+                if reason:
+                    parts.append({**part, "status": reason})
+                    continue
+                if store.head_object(bzzoiro_manifest_r2_key(league, season)) is None:
+                    parts.append({**part, "status": "MANIFEST_MISSING"})
+                    continue
+                result = read_r2_bzzoiro_archive(reader, league, season)
+                if result.quarantined:
+                    raise ValueError("PARTITION_CONFLICT")
+                rows = [r for r in result.rows if r["status"] == "FINISHED" and r["regulation"] is not None]
+                parts.append({**part, "status": "MANIFEST_VERIFIED", "sha256": result.sha256,
+                              "counts": {k: sum(r[k] is not None for r in rows) for k in FIELDS},
+                              "updated": max((r["observed_at"] for r in rows if r["observed_at"]), default=None)})
+                for row in rows:
+                    uid = str(uuid5(NAMESPACE_URL, f"ma-analiz/bzzoiro/match/{row['provider_match_id']}"))
+                    identity = (league, row["date"], row["home_provider_team_id"], row["away_provider_team_id"])
+                    if uid in matches or identity in identities:
+                        raise ValueError("DUPLICATE_FIXTURE")
+                    matches[uid] = row
+                    identities.add(identity)
+        if not matches:
+            raise HTTPException(503, "NO_VERIFIED_R2_HISTORY")
+        # Fingerprint the verified partition checksums; not an independent source certificate.
+        manifest = sha256(canonical([{"league": p["league"], "season": p["season"], "sha256": p["sha256"]}
+                                    for p in parts if p.get("sha256")])).hexdigest()
+        return matches, parts, manifest, "R2_MANIFEST_VERIFIED"
     finally:
-        close = getattr(getattr(store, "client", None), "close", None)
-        if callable(close):
-            close()
-    return {
-        "items": items,
-        "partitions": partitions,
-        "manifest": None if failures == len(DOMESTIC_LEAGUES) else "R2_MANIFEST_READ_ONLY",
-        "source": "R2 / OpenFootball",
-        "read_only": True,
-        "postgres_connections": 0,
-        "r2_reads": 0,
-        "r2_writes": 0,
-        "r2_deletes": 0,
-    }
+        store.client.close()
+
+
+def _load():
+    root = getenv("MA_ANALIZ_LOCAL_ARCHIVE_ROOT")
+    if root:
+        if get_settings().app_env == "production":
+            raise HTTPException(503, "LOCAL_ARCHIVE_DISABLED_IN_PRODUCTION")
+        def local():
+            matches, parts = load_local_parquet(Path(root))
+            return {str(k): v for k, v in matches.items()}, parts, PIN, "VERIFIED_LOCAL_PARQUET"
+        return _CACHE.get(("local", root), local)
+    return _CACHE.get(("r2",), _r2_archive)
+
+
+def archive_data():
+    try:
+        return _load()
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, "ARCHIVE_INTEGRITY_OR_ACCESS_FAILED") from None
 
 
 @router.get("/local-archive/status")
-def local_archive_status() -> dict[str, Any]:
-    """Read-only archive readiness. Never touches PostgreSQL."""
+def local_archive_status():
     try:
-        store = _open_store()
-    except HTTPException:
-        return {
-            "status": "R2_NOT_CONFIGURED",
-            "storage_mode": "R2_ONLY",
-            "postgres_connections": 0,
-            "r2_reads": 0,
-            "r2_writes": 0,
-            "r2_deletes": 0,
-            "available_leagues": [],
-            "seasons": ["2024-2025", "2025-2026", "2026-2027"],
-            "message": "R2 credentials not configured; local read path unavailable.",
-        }
-    try:
-        return {
-            "status": "R2_READ_ONLY",
-            "storage_mode": "R2_ONLY",
-            "postgres_connections": 0,
-            "r2_reads": 0,
-            "r2_writes": 0,
-            "r2_deletes": 0,
-            "available_leagues": sorted(DOMESTIC_LEAGUES.keys()),
-            "seasons": ["2024-2025", "2025-2026", "2026-2027"],
-            "message": "R2 read-only archive; production write disabled.",
-        }
-    finally:
-        close = getattr(getattr(store, "client", None), "close", None)
-        if callable(close):
-            close()
+        matches, parts, manifest, source = archive_data()
+    except HTTPException as exc:
+        return {"status": exc.detail, "storage_mode": "R2_ONLY", "verified": False}
+    return {"status": source, "reader": source, "storage_mode": "R2_ONLY", "verified": True,
+            "matches": len(matches), "manifest": manifest,
+            "partial": any(not p.get("blocked") and p.get("status") == "MANIFEST_MISSING" for p in parts),
+            "partitions": parts}
 
 
-@router.get("/local-archive/{match_id}")
-def local_archive_match(match_id: str) -> dict[str, Any]:
-    """Read-only single-match report for the V6.4 frontend analysis panel. No SQL."""
-    # Source-reported match details are day-scoped; resolve the match from today's
-    # R2 bulletin. PostgreSQL is never used.
-    try:
-        store = _open_store()
-    except HTTPException:
-        raise HTTPException(status_code=503, detail="R2_NOT_CONFIGURED")
-    try:
-        today = datetime.now(ISTANBUL).date()
-        result = build_daily(today)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception:
-        raise HTTPException(status_code=503, detail="R2_ARCHIVE_UNAVAILABLE")
-    finally:
-        close = getattr(getattr(store, "client", None), "close", None)
-        if callable(close):
-            close()
-    for row in result["matches"]:
-        if row["id"] == match_id:
-            return {
-                "id": row["id"],
-                "teams": [
-                    {
-                        "name": row["home_team"],
-                        "samples": {
-                            "all-5": {
-                                "form": {"matches": 0, "form": None, "wins": None},
-                                "metrics": {
-                                    "Korner": {"average": None, "sample_size": 0},
-                                    "IlkYariKorner": {"average": None, "sample_size": 0},
-                                    "SariKart": {"average": None, "sample_size": 0},
-                                    "KirmiziKart": {"average": None, "sample_size": 0},
-                                },
-                            }
-                        },
-                    },
-                    {
-                        "name": row["away_team"],
-                        "samples": {
-                            "all-5": {
-                                "form": {"matches": 0, "form": None, "wins": None},
-                                "metrics": {
-                                    "Korner": {"average": None, "sample_size": 0},
-                                    "IlkYariKorner": {"average": None, "sample_size": 0},
-                                    "SariKart": {"average": None, "sample_size": 0},
-                                    "KirmiziKart": {"average": None, "sample_size": 0},
-                                },
-                            }
-                        },
-                    },
-                ],
-                "source": row["source"],
-                "league": row["league_id"],
-                "date": row["date"],
-                "status": row["status"],
-                "score": row["score"],
-                "read_only": True,
-            }
-    raise HTTPException(status_code=404, detail="MATCH_NOT_FOUND")
+@router.get("/local-archive")
+def local_archive(league: str = "", season: str = "", team: str = "", day: str = ""):
+    matches, parts, manifest, source = archive_data()
+    if any(p.get("blocked") and p["league"] == league and p["season"] == season for p in parts):
+        raise HTTPException(403, "BLOCKED_SOURCE_LICENSE")
+    items = []
+    for uid, row in matches.items():
+        if (league and row["league"] != league or season and row["season"] != season
+                or day and row["date"] != day):
+            continue
+        if team.casefold() not in (row["home_team"] + " " + row["away_team"]).casefold():
+            continue
+        items.append({"id": uid, **{k: row[k] for k in ("league", "date", "home_team", "away_team",
+                      "kickoff_utc", "regulation", "provider_match_id")}})
+    items.sort(key=lambda r: (r["date"], r["id"]), reverse=True)
+    return {"items": items[:60], "total": len(items), "partitions": parts, "manifest": manifest, "source": source}
 
 
 @router.get("/local-archive/leagues/{league_id}")
-def local_archive_league(
-    league_id: str,
-    day: date = Query(default_factory=datetime.now(ISTANBUL).date),
-) -> dict[str, Any]:
-    """Read-only fixtures for one league/day from R2 archive. No SQL."""
+def local_archive_league(league_id: str, day: date | None = None):
     if league_id not in DOMESTIC_LEAGUES:
-        raise HTTPException(status_code=422, detail="LEAGUE_NOT_SUPPORTED")
-    try:
-        result = build_daily(day)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except Exception:
-        raise HTTPException(status_code=503, detail="R2_ARCHIVE_UNAVAILABLE")
-    league_matches = [row for row in result["matches"] if row["league_id"] == league_id]
-    return {
-        "league_id": league_id,
-        "league_name": DOMESTIC_LEAGUES[league_id],
-        "day": day.isoformat(),
-        "matches": league_matches,
-        "count": len(league_matches),
-        "source": "R2 / OpenFootball",
-        "read_only": True,
-    }
+        raise HTTPException(422, "LEAGUE_NOT_SUPPORTED")
+    now = datetime.now(ISTANBUL)
+    day = day or now.date()
+    report = nearby_fixtures(day, now)
+    return {"league_id": league_id, "day": day.isoformat(),
+            "matches": [r for r in report["matches"] if r["league_id"] == league_id],
+            "failures": report["failures"], "blocked_leagues": report["blocked_leagues"]}
+
+
+@router.get("/local-archive/{match_id}")
+def local_archive_match(match_id: str, day: date | None = Query(None)):
+    matches, _, manifest, source = archive_data()
+    now = datetime.now(ISTANBUL)
+    if day is None:
+        target = matches.get(match_id)
+        if target is None:
+            raise HTTPException(404, "MATCH_NOT_FOUND")
+    else:
+        report = nearby_fixtures(day, now)
+        selected = [r for r in report["matches"] if r["id"] == match_id and r["date"] == day.isoformat()
+                    and not r.get("schedule_conflict")]
+        if len(selected) != 1:
+            raise HTTPException(404, "VERIFIED_FIXTURE_NOT_FOUND")
+        fixture = selected[0]
+        league = fixture["league_id"]
+        if league not in DOMESTIC_LEAGUES or source_block(league, fixture["season"]):
+            raise HTTPException(403, "BLOCKED_SOURCE_SCOPE")
+        target = {"league": league, "date": day.isoformat()}
+        for side in ("home", "away"):
+            name = fixture[side + "_team"]
+            verified = resolve_verified_team_id(league, name)
+            ids = {r[pos + "_provider_team_id"] for r in matches.values()
+                   for pos in ("home", "away") if r["league"] == league
+                   and r[pos + "_team"].casefold() == name.casefold()}
+            if verified is not None:
+                ids.add(verified)
+            if len(ids) != 1 or None in ids:
+                raise HTTPException(409, "TEAM_ID_UNAVAILABLE")
+            target[side + "_provider_team_id"] = ids.pop()
+            target[side + "_team"] = name
+        if target["home_provider_team_id"] == target["away_provider_team_id"]:
+            raise HTTPException(409, "AMBIGUOUS_TEAM")
+    return {"id": match_id, "day": target["date"], "source": source, "manifest": manifest,
+            "analysis_kind": "RETROSPECTIVE_STATISTICS_NOT_PREMATCH_PUBLICATION",
+            "teams": [profile(matches.values(), target, side, now) for side in ("home", "away")]}
