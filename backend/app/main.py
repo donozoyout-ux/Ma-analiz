@@ -29,7 +29,7 @@ app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", 
 
 @app.middleware("http")
 async def read_only_web_process(request: Request, call_next):
-    if getenv("MA_ANALIZ_WEB_READ_ONLY") == "true" and request.method not in {"GET", "HEAD", "OPTIONS"}:
+    if (getenv("MA_ANALIZ_WEB_READ_ONLY") == "true" or getenv("MA_ANALIZ_STORAGE_MODE") == "r2_only") and request.method not in {"GET", "HEAD", "OPTIONS"}:
         return JSONResponse({"detail": "READ_ONLY_BETA"}, status_code=405, headers={"Allow": "GET, HEAD, OPTIONS"})
     return await call_next(request)
 
