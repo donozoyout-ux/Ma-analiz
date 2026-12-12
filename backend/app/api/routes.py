@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from os import getenv
 from typing import Any
 from uuid import UUID
 
@@ -45,9 +46,12 @@ def health() -> dict[str, Any]:
     settings = get_settings()
     database = ("NOT_CONFIGURED" if settings.database_url_missing else
                 "ERROR" if not settings.database_url_valid else "UNAVAILABLE")
+    r2_only = getenv("MA_ANALIZ_STORAGE_MODE") == "r2_only"
     database_schema = "NOT_VERIFIED"
     worker, archive = "UNKNOWN", "NO_VERIFIED_ARCHIVES"
-    if engine is not None and settings.database_url_valid:
+    if r2_only:
+        database, database_schema, archive = "DISABLED_R2_ONLY", "NOT_REQUIRED", "NOT_VERIFIED"
+    if not r2_only and engine is not None and settings.database_url_valid:
         try:
             with engine.connect() as connection:
                 connection.execute(text("SET TRANSACTION READ ONLY"))
@@ -87,7 +91,9 @@ def health() -> dict[str, Any]:
 
     telegram_configured = bool(settings.telegram_bot_token and settings.telegram_chat_id)
     return {
-        "status": "ok" if database == "CONNECTED" and database_schema == "READY" else "degraded",
+        "status": "ok" if not r2_only and database == "CONNECTED" and database_schema == "READY" else "degraded",
+        "storage_mode": "R2_ONLY" if r2_only else "LEGACY",
+        "storage_readiness": "PARTIAL" if r2_only else database_schema,
         "provider": provider_info["status"],
         "provider_status": provider_component,
         "provider_health": provider_info,
@@ -106,7 +112,7 @@ def health() -> dict[str, Any]:
                      "r2": r2_status, "postgres": database, "groq": groq_status,
                      "telegram": _component_status(telegram_configured),
                      "scanner": "NOT_CONFIGURED" if not provider_configured else "CONFIGURED",
-                     "historical_data": "CONNECTED" if r2_status == "CONNECTED" else r2_status,
+                     "historical_data": "NOT_VERIFIED" if r2_only else ("CONNECTED" if r2_status == "CONNECTED" else r2_status),
                      "provider": provider_component,
                      "odds": "CONNECTED" if provider_connected else provider_component,
                      "ai": groq_status},
@@ -124,6 +130,8 @@ def system_status() -> dict:
     return {
         "status": readiness["status"],
         "provider_mode": readiness["provider"],
+        "storage_mode": readiness["storage_mode"],
+        "storage_readiness": readiness["storage_readiness"],
         "services": {**readiness["services"],
                      "odds_provider": readiness["provider_status"],
                      "database": readiness["database"], "worker": readiness["worker"],
