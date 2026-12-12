@@ -459,6 +459,19 @@ def stored_fixtures(store, day, now):
 
 
 def nearby_fixtures(day, now, *, reads=None):
+    from app.storage.v6610 import enabled
+    if reads is None and enabled():
+        from app.jobs.v6610_daily import web_state
+        try:
+            saved = web_state()
+        except Exception:
+            raise HTTPException(503, "R2_DAILY_INTEGRITY_OR_ACCESS") from None
+        key = day.isoformat()
+        rows = saved["days"].get(key, [])
+        return dict(day=key, season=_season(day), matches=rows, failures=[] if key in saved["days"]
+                    else [{"reason": "NO_SNAPSHOT"}], blocked_leagues=[{"league_id": "tr.1",
+                    "reason": "BLOCKED_SOURCE_LICENSE"}], fixture_read_source="R2_VERIFIED_EXPERIMENTAL",
+                    timed_matches=len(rows), publishable=False)
     if not -3 <= (day - now.astimezone(ISTANBUL).date()).days <= 7 or _season(day) not in SEASONS:
         raise HTTPException(422, detail="DAY_OUT_OF_WINDOW")
 

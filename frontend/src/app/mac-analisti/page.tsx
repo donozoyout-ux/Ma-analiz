@@ -130,7 +130,7 @@ export default function AnalystPage({
                 Market değerlendirmeleri
               </h2>
               <p className="text-xs text-muted-foreground">
-                Her kart; olasılık, güven seviyesi, veri yeterliliği ve kullanılan modeli gösterir.
+                Kartlarda deneysel olasılıklar, veri yeterliliği ve kullanılan model gösterilir.
               </p>
             </div>
             <div className="grid gap-3 md:grid-cols-2">
@@ -141,8 +141,8 @@ export default function AnalystPage({
                   ...m,
                   value,
                   model: match.model,
-                  data: 'Yayınlandı',
-                  desc: 'Maç öncesi yayınlanan model olasılıkları.',
+                  data: 'Deneysel',
+                  desc: 'Maç öncesi kaydedilen deneysel olasılıklar.',
                 }
               }).map((mk) => (
                 <article key={mk.key} className="flex flex-col gap-3 rounded-xl border bg-card/80 p-4">

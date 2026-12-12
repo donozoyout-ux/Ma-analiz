@@ -19,19 +19,27 @@ type Publication = {
   publishable: boolean
   output: Record<string, number[]> | null
   data_sha256: string
-  evaluated_markets: string[]
+  experimental?: boolean
+  home_team: string
+  away_team: string
+  league: string
+  evaluation?: Record<string, { status: string; actual: number | null; verified: boolean; pick: number }>
 }
-type Score = { matches: number; log_loss: number; brier: number; accuracy: number }
-type Summary = { model: string; publishable: boolean; markets: Record<string, Score> }
+type Score = {
+  matches: number; total: number; correct: number; incorrect: number; pending: number; insufficient: number
+  log_loss: number | null; brier: number | null; accuracy: number | null
+}
+type Summary = { model: string; league: string; publishable: boolean; markets: Record<string, Score> }
 
 export function usePublications() {
   const [items, set] = useState<Publication[]>([])
   useEffect(() => {
-    read<{ predictions: Publication[] }>('v6/daily/predictions')
+    read<{ predictions: Publication[]; status: string }>('v6/daily/predictions?recent=true')
       .then((body) => {
         set(
           body.predictions.filter(
-            (p) => p.publishable === true && p.output && Date.parse(p.created_at) < Date.parse(p.kickoff),
+            (p) => (p.publishable === true || (body.status === 'EXPERIMENTAL' && p.experimental && p.publishable === false))
+              && p.output && Date.parse(p.created_at) < Date.parse(p.kickoff),
           ),
         )
       })
@@ -53,7 +61,8 @@ function probabilities(p: Publication, key: string) {
 }
 
 export function publishedMatch(match: Match, items: Publication[]): Match {
-  const rows = items.filter((p) => p.match_id === match.id)
+  const rows = items.filter((p) => p.match_id === match.id && p.home_team === match.home.name &&
+    p.away_team === match.away.name && Date.parse(p.kickoff) === match.kickoff)
   if (rows.length !== 1) return match
   const p = rows[0]
   const result = probabilities(p, '1x2')
@@ -61,6 +70,8 @@ export function publishedMatch(match: Match, items: Publication[]): Match {
   return {
     ...match,
     model: p.model,
+    experimental: p.experimental === true,
+    note: p.experimental ? 'Deneysel · Maç başlamadan kaydedilen olasılıklar.' : match.note,
     markets,
     probs: result ? { h: result[0], d: result[1], a: result[2] } : null,
     over25: markets.o25,
@@ -68,73 +79,76 @@ export function publishedMatch(match: Match, items: Publication[]): Match {
   }
 }
 
-export function usePerformance(days: number) {
+const leagueNames: Record<string, string> = {
+  all: 'Tümü', 'de.bl1': 'Bundesliga', 'en.pl': 'Premier League', 'es.1': 'La Liga',
+  'it.1': 'Serie A', 'fr.1': 'Ligue 1', 'be.1': 'Pro League',
+}
+
+export function usePerformance(days: number, league: string) {
   const [models, set] = useState<Summary[]>([])
   useEffect(() => {
     let current = true
-    read<{ models: Summary[] }>('v6/daily/performance?days=' + days)
+    read<{ models: Summary[]; status: string }>('v6/daily/performance?days=' + days)
       .then((body) => {
-        if (current) set(body.models.filter((m) => m.publishable === true))
+        if (current) set(body.models.filter((m) => m.publishable ||
+          (body.status === 'EXPERIMENTAL' && m.publishable === false)))
       })
-      .catch(() => {
-        if (current) set([])
-      })
-    return () => {
-      current = false
-    }
+      .catch(() => { if (current) set([]) })
+    return () => { current = false }
   }, [days])
-  return models.flatMap((m) =>
-    Object.entries(m.markets)
-      .filter(([, s]) => s.matches > 0 && [s.accuracy, s.brier, s.log_loss].every(Number.isFinite))
-      .map(([market, s]) => ({
-        market,
-        records: s.matches.toLocaleString('tr-TR'),
-        accuracy: s.accuracy * 100,
-        brier: s.brier,
-        logloss: s.log_loss,
-        status: 'Ölçüldü',
-        model: m.model,
-      })),
-  )
+  const leagues = [...new Set(['Tümü', ...models.map((m) => leagueNames[m.league] ?? m.league)])]
+  const scores = models.filter((m) => (leagueNames[m.league] ?? m.league) === league).flatMap((m) => Object.entries(m.markets).map(([market, s]) => ({
+    ...s, market, records: s.total.toLocaleString('tr-TR'),
+    accuracy: s.accuracy == null ? null : s.accuracy * 100, logloss: s.log_loss,
+    status: s.correct + ' doğru · ' + s.incorrect + ' yanlış · ' + s.pending + ' bekliyor · ' + s.insufficient + ' eksik',
+    model: m.model,
+  })))
+  return { scores, leagues }
 }
 
-export function useRecords() {
+export function useRecords(days = 90, league = 'Tümü'): PredictionRecord[] {
   const publications = usePublications()
-  const [records, set] = useState<PredictionRecord[]>([])
-  useEffect(() => {
-    if (!publications.length) return
-    read<{
-      matches: { id: string; home_team: string; away_team: string; league: string; fixture_publication: string }[]
-    }>('v6/daily/matches')
-      .then((body) => {
-        const rows: PredictionRecord[] = []
-        for (const p of publications) {
-          const fixture = body.matches.find((m) => m.id === p.match_id && m.fixture_publication === 'AVAILABLE')
-          if (!fixture) continue
-          for (const [key, market] of Object.entries(keys)) {
-            const values = probabilities(p, key)
-            if (!values) continue
-            const prob = Math.max(...values)
-            const index = values.indexOf(prob)
-            rows.push({
-              id: [p.match_id, p.model, key].join('/'),
-              model: p.model,
-              match: fixture.home_team + ' – ' + fixture.away_team,
-              league: fixture.league,
-              prob,
-              market,
-              pick: (key === '1x2' ? ['1', 'X', '2'] : key === 'btts' ? ['Yok', 'Var'] : ['Alt', 'Üst'])[index],
-              date: new Date(p.kickoff).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul' }),
-              publishedAt: new Date(p.created_at).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' }),
-              result: '—',
-              hash: p.data_sha256.slice(0, 8) + '…',
-              status: p.evaluated_markets.includes(market) ? 'degerlendirildi' : 'bekliyor',
-            })
-          }
-        }
-        set(rows)
+  const rows: PredictionRecord[] = []
+  const start = new Date(Date.now() - (days - 1) * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' })
+  for (const p of publications) {
+    if (league !== 'Tümü' && (leagueNames[p.league] ?? p.league) !== league) continue
+    if (new Date(p.created_at).toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' }) < start) continue
+    for (const [key, market] of Object.entries(keys)) {
+      const values = probabilities(p, key)
+      if (!values) continue
+      const evaluation = p.evaluation?.[market]
+      const labels = key === '1x2' ? ['1', 'X', '2'] : key === 'btts' ? ['Yok', 'Var'] : ['Alt', 'Üst']
+      const index = evaluation?.pick ?? values.indexOf(Math.max(...values))
+      const outcome = evaluation?.status
+      rows.push({
+        id: [p.match_id, p.model, key].join('/'),
+        model: (p.experimental ? 'Deneysel · ' : '') + p.model,
+        match: p.home_team + ' – ' + p.away_team,
+        league: p.league, prob: values[index], market, pick: labels[index],
+        date: new Date(p.kickoff).toLocaleDateString('tr-TR', { timeZone: 'Europe/Istanbul' }),
+        publishedAt: new Date(p.created_at).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' }),
+        result: evaluation?.actual == null ? '—' : labels[evaluation.actual] + (evaluation.verified ? '' : ' (tek kaynak)'),
+        hash: p.data_sha256.slice(0, 8) + '…',
+        status: outcome === 'correct' ? 'kazandi' : outcome === 'incorrect' ? 'kaybetti' :
+          outcome === 'insufficient' ? 'eksik' : 'bekliyor',
       })
-      .catch(() => set([]))
-  }, [publications])
-  return records
+    }
+  }
+  return rows
+}
+
+
+type Backtest = {
+  counts: { train: number; validation: number; test: number }
+  validation_start: string
+  model: string
+  scores: { test: Record<string, Score & { ece: number | null }> }
+}
+
+export function useBacktest() {
+  const [test, set] = useState<Backtest>()
+  useEffect(() => {
+    read<Backtest>('v6/daily/backtest').then(set).catch(() => set(undefined))
+  }, [])
+  return test
 }

@@ -16,6 +16,7 @@ export function EligibilityPill({ value }: { value: Eligibility }) {
 }
 
 export function MatchStatusLabel({ match }: { match: Match }) {
+  if (match.status === 'ertelendi') return <span className="text-xs text-muted-foreground">Ertelendi</span>
   if (match.status === 'canli')
     return (
       <span className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-primary">
@@ -45,7 +46,7 @@ export function MatchCard({ match }: { match: Match }) {
         <div className="flex min-w-0 items-center gap-2">
           <MatchStatusLabel match={match} />
           <span aria-hidden="true" className="h-3 w-px bg-border" />
-          <span className="truncate text-xs text-muted-foreground">{match.league}</span>
+          <span className="truncate text-xs text-muted-foreground">{match.league}{match.experimental && ' · Deneysel'}</span>
         </div>
         <EligibilityPill value={match.eligibility} />
       </div>

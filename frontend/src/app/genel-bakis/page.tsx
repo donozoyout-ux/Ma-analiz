@@ -19,8 +19,8 @@ export default function OverviewPage() {
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow={`Genel Bakış · ${date}`}
-        title={today.length?'Günlük bülten yayında':'Günlük bülten bekleniyor'}
-        description="Bugünün fikstürü, kod tabanlı istatistiksel yorumlar ve model çıktıları tek ekranda. Tüm tahminler maç öncesi dondurulur ve sonrasında değiştirilmez."
+        title={today.length?'Günlük bülten':'Günlük bülten bekleniyor'}
+        description="Bugünün fikstürü, kod tabanlı istatistiksel yorumlar ve model çıktıları tek ekranda. Deneysel tahminler maçtan önce kaydedilir."
         aside={
           <>
             <StatusPill tone="positive">Bülten {updated}</StatusPill>
@@ -127,7 +127,7 @@ export default function OverviewPage() {
         <PanelHeader
           id="rec-title"
           title="Son tahmin kayıtları"
-          description="Yayın anında dondurulmuş, imzalı kayıtlar"
+          description="Deneysel · Maç öncesinde kaydedilen tahminler"
           action={
             <Link href="/performans" className="text-xs font-medium text-primary hover:underline">
               Performans

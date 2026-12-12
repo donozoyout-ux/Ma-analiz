@@ -16,7 +16,7 @@ export default function MatchCenterPage() {
       <PageHeader
         eyebrow="Maç Merkezi"
         title="Fikstür ve model çıktıları"
-        description="Gün, lig ve veri yeterliliğine göre filtrele. Her maç için olasılıklar, form ve analize uygunluk aynı satırda."
+        description="Deneysel olasılıklar maçtan önce kaydedilir. Durum ve skorlar son bülten anına aittir."
         aside={
           <>
             <StatusPill tone="positive">{failed ? 'Bağlantı hatası' : 'Günlük bülten'}</StatusPill>
@@ -32,7 +32,7 @@ export default function MatchCenterPage() {
           value={loaded ? String(today.length) : '—'}
           hint={`${live} canlı · ${done} tamamlandı`}
         />
-        <StatCard label="Yarın" value={tomorrow.length ? String(tomorrow.length) : '—'} hint="Veri bekleniyor" />
+        <StatCard label="Yarın" value={tomorrow.length ? String(tomorrow.length) : '—'} hint={tomorrow.length ? "Son bülten" : "Veri bekleniyor"} />
         <StatCard
           label="Bu hafta"
           value={weekTotal == null ? '—' : String(weekTotal)}

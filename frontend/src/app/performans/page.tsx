@@ -1,5 +1,7 @@
 'use client'
 
+import { useState } from 'react'
+import { Segmented, SelectField } from '@/components/ds/segmented'
 import {usePerformance} from '@/lib/v0-predictions'
 import { PERF_MARKETS as emptyMarkets } from '@/lib/data'
 import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
@@ -10,27 +12,39 @@ import { RecordsTable } from '@/components/performance/records-table'
 
 
 export default function PerformancePage() {
-  const scores=usePerformance(90)
+  const [days, setDays] = useState('90')
+  const [league, setLeague] = useState('Tümü')
+  const { scores, leagues } = usePerformance(Number(days), league)
+  const total = scores.reduce((n, s) => n + s.total, 0)
+  const pending = scores.reduce((n, s) => n + s.pending, 0)
+  const measured = scores.reduce((n, s) => n + s.matches, 0)
+  const mean = (field: 'accuracy' | 'brier' | 'logloss') => measured
+    ? (scores.reduce((n, s) => n + (s[field] ?? 0) * s.matches, 0) / measured).toFixed(field === 'accuracy' ? 1 : 3)
+    : '—'
   const PERF_MARKETS=scores.length?scores:emptyMarkets
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Tahmin Performansı"
         title="Şeffaf, denetlenebilir sonuçlar"
-        description="Doğru ve yanlış tahminler birlikte yayınlanır. İsabetin yanında Brier ve log loss ile olasılıkların ne kadar iyi kalibre edildiği ölçülür."
-        aside={<StatusPill tone="neutral" dot={false}>Son 90 gün</StatusPill>}
+        description="Deneysel tahminlerin yalnızca iki kaynaktan doğrulanan sonuçları isabet, Brier ve log loss hesabına girer."
+        aside={<>
+          <SelectField label="Lig" options={leagues} value={league} onChange={setLeague} />
+          <Segmented label="Dönem" size="sm" value={days} onChange={setDays}
+            options={['7','30','90'].map(value => ({value, label: value + ' gün'}))} />
+        </>}
       />
 
       <StatGrid cols={5}>
-        <StatCard label="Toplam kayıt" value="—" hint="Veri bekleniyor" />
-        <StatCard label="Genel isabet" value="—" hint="Veri bekleniyor" />
-        <StatCard label="Ortalama Brier" value="—" hint="Veri bekleniyor" />
-        <StatCard label="Ortalama log loss" value="—" hint="Veri bekleniyor" />
-        <StatCard label="Bekleyen" value="—" hint="Veri bekleniyor" />
+        <StatCard label="Toplam kayıt" value={scores.length ? String(total) : '—'} hint="Maç ve pazar" />
+        <StatCard label="Genel isabet" value={measured ? '%' + mean('accuracy') : '—'} hint="Doğrulanmış sonuçlar" />
+        <StatCard label="Ortalama Brier" value={mean('brier')} hint="Doğrulanmış sonuçlar" />
+        <StatCard label="Ortalama log loss" value={mean('logloss')} hint="Doğrulanmış sonuçlar" />
+        <StatCard label="Bekleyen" value={scores.length ? String(pending) : '—'} hint="Sonuç veya doğrulama" />
       </StatGrid>
 
       <Panel aria-labelledby="perf-title">
-        <PanelHeader id="perf-title" title="Market bazlı performans" description="İsabet çubuğu, %50 temel oranına göre okunmalıdır" />
+        <PanelHeader id="perf-title" title="Market bazlı performans" description="Her maç ve pazar ayrı bir kayıttır. Eksik veriler değerlendirme dışında kalır." />
         <div className="scroll-thin overflow-x-auto">
           <table className="w-full min-w-[760px] text-sm">
             <thead>
@@ -68,7 +82,7 @@ export default function PerformancePage() {
         </div>
       </Panel>
 
-      <RecordsTable />
+      <RecordsTable days={Number(days)} league={league} />
     </div>
   )
 }

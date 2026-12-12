@@ -54,6 +54,9 @@ const leagues = [
   ['fr.1', 'Ligue 1', 'Fransa'],
   ['be.1', 'Pro League', 'Belçika'],
   ['tr.1', 'Süper Lig', 'Türkiye'],
+  ['uefa.cl', 'Şampiyonlar Ligi', 'Avrupa'],
+  ['uefa.el', 'Avrupa Ligi', 'Avrupa'],
+  ['uefa.ecl', 'Konferans Ligi', 'Avrupa'],
 ]
 const team = (name: string) => ({
   name,
@@ -68,6 +71,8 @@ function adapt(row: Fixture, day: DayBucket) {
   const league = leagues.find((l) => l[0] === row.league_id)
   return {
     id: row.id,
+    experimental: false,
+    kickoff: Date.parse(row.kickoff_time ?? row.kickoff_utc ?? ''),
     model: '—',
     markets: {} as Record<string, number | null>,
     day,
@@ -78,12 +83,14 @@ function adapt(row: Fixture, day: DayBucket) {
       timeZone: zone,
     }),
     time: clock(row.kickoff_time ?? row.kickoff_utc),
-    league: league?.[1] ?? row.league_name,
+    league: league?.[1] ?? row.league_name ?? row.league_id,
     country: league?.[2] ?? '—',
     home: team(row.home_team),
     away: team(row.away_team),
     score: row.score ?? row.regulation,
-    status: /^(LIVE|IN_PLAY|HT|IN_PROGRESS)$/.test(row.status)
+    status: /^(POSTPONED|REPLACED|CANCELLED|CANCELED)$/.test(row.status)
+      ? 'ertelendi'
+      : /^(LIVE|IN_PLAY|HT|IN_PROGRESS|1ST_HALF|2ND_HALF|HALFTIME)$/.test(row.status)
       ? 'canli'
       : /^(FINISHED|FINAL|FT|SOURCE_SCORE_REPORTED)$/.test(row.status)
         ? 'tamamlandi'
@@ -149,8 +156,7 @@ export function useFeed(detail = false, week = false) {
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     let active = true
-    const local = ['localhost', '127.0.0.1'].includes(location.hostname)
-    const full = detail && local && location.pathname !== '/mac-analisti'
+    const full = detail && location.pathname !== '/mac-analisti'
     for (const offset of week ? [0, 1, 2, 3, 4, 5, 6] : detail ? [0, 1] : [0]) {
       const day = dayKey(offset)
       read<{ matches: Fixture[] }>('fixtures/daily?day=' + day)
@@ -160,7 +166,7 @@ export function useFeed(detail = false, week = false) {
             .sort((a, b) => (a.kickoff_time ?? 'Z').localeCompare(b.kickoff_time ?? 'Z'))
           if (!active) return
           setDays((prev) => ({ ...prev, [offset]: rows }))
-          if (!full || offset !== 0) return
+          if (!full || offset > 1) return
           for (const row of rows) {
             if (!active) return
             try {
@@ -195,7 +201,10 @@ export function useFeed(detail = false, week = false) {
     return reports[m.id] ? withReport(m, reports[m.id]) : m
   })
   const later = [2, 3, 4, 5, 6].flatMap((i) => (days[i] ?? []).map((r) => adapt(r, 'hafta')))
-  const tomorrow = (days[1] ?? []).map((r) => adapt(r, 'yarin'))
+  const tomorrow = (days[1] ?? []).map((r) => {
+    const m = publishedMatch(adapt(r, 'yarin'), publications)
+    return reports[m.id] ? withReport(m, reports[m.id]) : m
+  })
   const past = (archive?.items ?? []).map((r) => adapt({ ...r, league_id: r.league, status: 'FINISHED' }, 'arsiv'))
   const parts = archive?.partitions.filter((p) => !p.blocked) ?? []
   const updated = clock(
@@ -277,7 +286,7 @@ export type PredictionRecord = {
   pick: string
   prob: number
   result: string
-  status: 'kazandi' | 'kaybetti' | 'bekliyor' | 'degerlendirildi'
+  status: 'eksik' | 'kazandi' | 'kaybetti' | 'bekliyor' | 'degerlendirildi'
   model: string
   publishedAt: string
   hash: string
@@ -384,7 +393,7 @@ export function useArchiveTable() {
       red: pct('red_cards'),
       htCorners: pct('first_half_corners'),
       source: 'Bzzoiro',
-      license: 'Yerel arşiv',
+      license: 'Bzzoiro',
     }
   })
   const SOURCES = ['OpenFootball', 'OpenLigaDB', 'Bzzoiro', 'Diğer okuma kaynakları'].map((name) => {

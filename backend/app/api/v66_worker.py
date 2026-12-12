@@ -13,6 +13,19 @@ router = APIRouter(tags=["V6.6 daily worker"])
 
 @router.get("/v66/worker/status")
 def v66_worker_status() -> dict[str, Any]:
+    from app.storage.v6610 import enabled
+    if enabled():
+        from app.jobs.v6610_daily import web_state
+        try:
+            state = web_state()
+        except Exception:
+            raise HTTPException(503, "WORKER_STATE_UNAVAILABLE") from None
+        return dict(storage_mode="R2_ONLY", scheduler_active=False, publishable=False,
+                    production_r2_write="DISABLED", promotion="NO_GO", model_adapter="EXPERIMENTAL",
+                    outcome_adapter="SOURCE_REPORTED", cold_start=state["usage"],
+                    last_run=state.get("last_run"), predictions=len(state["predictions"]),
+                    last_usage=state.get("last_usage"), last_quota=state.get("last_quota"),
+                    recent_jobs=state.get("completed", [])[-8:])
     return {"storage_mode": "R2_ONLY" if getenv("MA_ANALIZ_STORAGE_MODE") == "r2_only" else "LEGACY",
             "scheduler_active": False, "publishable": False, "promotion": "NO_GO",
             "model_adapter": "NOT_CONNECTED", "outcome_adapter": "NOT_CONNECTED",

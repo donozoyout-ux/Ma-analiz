@@ -1,6 +1,7 @@
 'use client'
 
-import { JOBS, useFeed } from '@/lib/data'
+import { useState, useEffect } from 'react'
+import { read, useFeed } from '@/lib/data'
 import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
 import { StatCard, StatGrid, StatusPill } from '@/components/ds/status'
 import { JobStatus, ServiceStatus } from '@/components/system/service-status'
@@ -9,20 +10,36 @@ import { StateShowcase } from '@/components/system/state-showcase'
 
 export default function SystemPage() {
   const {services:SERVICES}=useFeed()
+  const [worker, set] = useState<{
+    scheduler_active: boolean; last_run: string | null; recent_jobs: string[]
+    cold_start: {get: number; list: number; put: number; bytes: number}
+  }>()
+  useEffect(() => {
+    read<NonNullable<typeof worker>>('v66/worker/status').then(set).catch(() => set(undefined))
+  }, [])
+  const usage = worker?.cold_start
+  const JOBS = [
+    ['00:05', 'Günlük bülten'], ['08:00', 'Fikstür güncellemesi'],
+    ['Maç', 'Maç öncesi analiz'], ['MS', 'Skor ve teknik veriler'],
+    ['Gece', 'Gece yarısını geçen maçlar'], ['23:55', 'Performans raporu'],
+  ].map(([time, name]) => ({
+    name, time, detail: 'İstanbul saati', duration: 'Otomasyon kapalı',
+    status: 'bilinmiyor' as const,
+  }))
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Sistem · Operasyon Merkezi"
         title="Servisler ve veri hatları"
         description="Platformu besleyen servislerin sağlığı, zamanlanmış işlerin çıktıları ve uyarılar. Kullanıcı arayüzü salt okunur çalışır."
-        aside={<StatusPill tone="warning">Servis kontrolü</StatusPill>}
+        aside={<StatusPill tone="warning">{worker ? 'Zamanlayıcı kapalı' : 'Servis kontrolü'}</StatusPill>}
       />
 
       <StatGrid cols={4}>
         <StatCard label="Sağlıklı servis" value={SERVICES.filter(s=>s.status==="saglikli").length+" / "+SERVICES.length} hint="Son sağlık kontrolü" />
-        <StatCard label="Ortalama uptime" value="—" hint="Veri bekleniyor" />
-        <StatCard label="Bugünkü iş" value="—" hint="Veri bekleniyor" />
-        <StatCard label="Son yayın" value="—" hint="Veri bekleniyor" />
+        <StatCard label="R2 ilk okuma" value={usage ? String(usage.get) + ' GET' : '—'} hint={usage ? usage.list + ' LIST · ' + usage.put + ' PUT' : 'Veri bekleniyor'} />
+        <StatCard label="Günlük paket" value={usage ? usage.bytes.toLocaleString('tr-TR') : '—'} hint="Bayt"  />
+        <StatCard label="Son çalışma" value={worker?.last_run ? new Date(worker.last_run).toLocaleTimeString('tr-TR', { timeZone: 'Europe/Istanbul' }) : '—'} hint="İstanbul saati"  />
       </StatGrid>
 
       <section aria-labelledby="svc-title" className="flex flex-col gap-3">
@@ -48,7 +65,7 @@ export default function SystemPage() {
 
       <div className="grid gap-5 xl:grid-cols-2">
         <Panel aria-labelledby="jobs-title">
-          <PanelHeader id="jobs-title" title="Zamanlanmış işler" description="Bugün çalışan veri hattı adımları" />
+          <PanelHeader id="jobs-title" title="Zamanlanmış işler" description="İstanbul saatine göre planlanan işler" />
           <ul className="flex flex-col">
             {JOBS.map((j) => (
               <li key={j.name} className="flex items-center gap-3 border-b px-4 py-2.5 last:border-0 md:px-5">

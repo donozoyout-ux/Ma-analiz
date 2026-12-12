@@ -16,6 +16,7 @@ from app.archive.bzzoiro_reader import bzzoiro_manifest_r2_key, read_r2_bzzoiro_
 from app.archive.team_identity import resolve_verified_team_id
 from app.core.config import get_settings
 from app.jobs.european_league_r2 import BUCKET, source_block
+from app.storage import v6610
 from app.storage.r2 import R2ObjectStore
 from app.storage.r2_daily import canonical
 from local_archive import archive as load_local_parquet, profile, PIN, FIELDS
@@ -35,7 +36,7 @@ class ReadOnlyArchive:
         return self.store.get_object_bounded(key, 16 * 1024 * 1024)
 
 
-def _r2_archive():
+def _r2_archive(usage=None):
     settings = get_settings()
     if not settings.r2_configured:
         raise HTTPException(503, "R2_NOT_CONFIGURED")
@@ -46,6 +47,11 @@ def _r2_archive():
             raise ValueError("R2_BUCKET_MISMATCH")
         matches, parts, identities = {}, [], set()
         reader = ReadOnlyArchive(store)
+        snapshot = None
+        if v6610.enabled():
+            scopes = [(league, season) for season in SEASONS for league in DOMESTIC_LEAGUES
+                      if not source_block(league, season)]
+            snapshot = v6610.load_history(store.client, scopes, usage)
         for season in SEASONS:
             for league in DOMESTIC_LEAGUES:
                 reason = source_block(league, season)
@@ -54,10 +60,10 @@ def _r2_archive():
                 if reason:
                     parts.append({**part, "status": reason})
                     continue
-                if store.head_object(bzzoiro_manifest_r2_key(league, season)) is None:
+                if snapshot is None and store.head_object(bzzoiro_manifest_r2_key(league, season)) is None:
                     parts.append({**part, "status": "MANIFEST_MISSING"})
                     continue
-                result = read_r2_bzzoiro_archive(reader, league, season)
+                result = snapshot[league, season] if snapshot is not None else read_r2_bzzoiro_archive(reader, league, season)
                 if result.quarantined:
                     raise ValueError("PARTITION_CONFLICT")
                 rows = [r for r in result.rows if r["status"] == "FINISHED" and r["regulation"] is not None]
@@ -76,12 +82,16 @@ def _r2_archive():
         # Fingerprint the verified partition checksums; not an independent source certificate.
         manifest = sha256(canonical([{"league": p["league"], "season": p["season"], "sha256": p["sha256"]}
                                     for p in parts if p.get("sha256")])).hexdigest()
+        if snapshot is not None and (manifest != v6610.HISTORY_SHA or len(matches) != 5264):
+            raise ValueError("HISTORY_PIN")
         return matches, parts, manifest, "R2_MANIFEST_VERIFIED"
     finally:
         store.client.close()
 
 
 def _load():
+    if v6610.enabled():
+        return _CACHE.get(("v6610",), _r2_archive)
     root = getenv("MA_ANALIZ_LOCAL_ARCHIVE_ROOT")
     if root:
         if get_settings().app_env == "production":

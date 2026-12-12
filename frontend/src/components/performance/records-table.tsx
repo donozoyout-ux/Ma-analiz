@@ -10,8 +10,8 @@ import { RecordStatus } from './record-status'
 
 type Filter = 'tumu' | PredictionRecord['status']
 
-export function RecordsTable() {
-  const RECORDS=useRecords()
+export function RecordsTable({ days, league }: { days: number; league: string }) {
+  const RECORDS=useRecords(days, league)
   const [filter, setFilter] = useState<Filter>('tumu')
   const rows = RECORDS.filter((r) => filter === 'tumu' || r.status === filter)
 
@@ -20,7 +20,7 @@ export function RecordsTable() {
       <PanelHeader
         id="records-title"
         title="Tahmin kayıtları"
-        description="Her kayıt yayın anında hash ile imzalanır; sonradan düzenlenemez."
+        description="Deneysel tahminler maçtan önce kaydedilir. Tek kaynaklı sonuçlar isabete katılmaz."
         action={
           <Segmented
             label="Sonuç filtresi"
@@ -47,7 +47,7 @@ export function RecordsTable() {
                   <th scope="col" className="px-3 py-2.5 text-right font-medium">Olasılık</th>
                   <th scope="col" className="px-3 py-2.5 font-medium">Sonuç</th>
                   <th scope="col" className="px-3 py-2.5 font-medium">Durum</th>
-                  <th scope="col" className="px-5 py-2.5 font-medium">İmza</th>
+                  <th scope="col" className="px-5 py-2.5 font-medium">SHA-256</th>
                 </tr>
               </thead>
               <tbody>

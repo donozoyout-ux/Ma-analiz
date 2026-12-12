@@ -94,15 +94,17 @@ def collect(provider, today, *, close_previous=False):
     return [prepare(d, r, clock()) for d, r in reports.items()], refs
 
 
-def predict(store, bulletin, history):
+def predict(store, bulletin, history, *, archive_sha=PIN, only_id=None):
     predictions = []
     for match in bulletin["matches"]:
+        if only_id is not None and match["id"] != only_id:
+            continue
         if match["league_id"] not in BZZOIRO_LEAGUE_IDS:
             continue
         try:
             saved = read(store, "prediction", match["id"])
         except FileNotFoundError:
-            forecast = build_forecast(match, history, PIN, bulletin, now=clock())
+            forecast = build_forecast(match, history, archive_sha, bulletin, now=clock())
             if forecast is None or clock() >= instant(match["kickoff_time"]):
                 continue
             _, saved = capture(store, match, forecast, now=clock())

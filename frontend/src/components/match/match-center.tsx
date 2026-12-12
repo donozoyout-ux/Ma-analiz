@@ -146,7 +146,7 @@ export function MatchCenter({ matches: MATCHES, onWeek }: { matches: Match[]; on
                           </div>
                         ))}
                         <span className="text-[11px] text-muted-foreground">
-                          {m.league} · {m.country}
+                          {m.league} · {m.country}{m.experimental && ' · Deneysel'}
                         </span>
                       </div>
                     </td>
