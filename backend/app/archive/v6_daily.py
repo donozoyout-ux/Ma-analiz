@@ -6,9 +6,7 @@ import re
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from app.archive.team_identity import re
-
-from botocore.exceptions import BotoCoreError, ClientErrorsolve_verified_team_id
+from app.archive.team_identity import resolve_verified_team_id
 from app.jobs.v511_inventory import norm, pair
 from app.providers.v6_daily import ISTANBUL
 from app.storage.r2 import parquet_bytes, parquet_row_count, parquet_rows
