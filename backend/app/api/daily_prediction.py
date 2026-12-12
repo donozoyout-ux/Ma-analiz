@@ -1,5 +1,6 @@
 """V3 daily comparisons, experimental probabilities and evidence-gated evaluation."""
 from contextlib import contextmanager
+from os import getenv
 from threading import Lock
 from datetime import date, datetime, timedelta
 import logging
@@ -29,6 +30,7 @@ from app.jobs.daily_analysis_worker import ArchiveReads
 from app.jobs.daily_prediction_worker import SOURCE_NAMES, archive_stamp, day_prefix, prediction_key, read_record
 from app.jobs.european_league_r2 import BUCKET, SEASONS, source_block, source_versions
 from app.storage.r2 import R2ObjectStore
+from app.storage.r2_daily import latest_snapshot, instant
 
 router = APIRouter(prefix="/analysis/v3", tags=["Daily match analysis V3"])
 Team = Annotated[str, Query(min_length=1, max_length=150)]
@@ -298,6 +300,9 @@ def probabilities(selected: MatchScope, mode: Literal["current", "historical"] =
 
 
 def publication_rows(day):
+    if getenv("MA_ANALIZ_STORAGE_MODE") == "r2_only":
+        # A source snapshot is not a certified pre-match publication receipt.
+        return {}
     try:
         with contextmanager(read_db)() as session:
             if not session.scalar(text(f"SELECT to_regclass('public.{LEDGER}') IS NOT NULL")):
@@ -434,6 +439,25 @@ def open_read_store():
         raise HTTPException(503, detail="R2_ARCHIVE_UNAVAILABLE") from exc
 
 
+def stored_fixtures(store, day, now):
+    """Read verified snapshot bytes; keep source evidence and freshness separate."""
+    snapshot = latest_snapshot(store, day, now=now)
+    if snapshot is None:
+        return None
+    season = _season(day)
+    rows = snapshot["matches"]
+    if any(row["season"] != season or row["league_id"] not in LEAGUES
+           or source_block(row["league_id"], season) for row in rows):
+        raise ValueError("BULLETIN_SOURCE_SCOPE_BLOCKED")
+    # Re-observe current/upcoming fixtures when the saved view is stale.
+    if now - instant(snapshot["observed_at"]) > timedelta(minutes=15):
+        return None
+    return {**snapshot, "season": season, "partition_matches": None,
+            "linked_archive_matches": sum(bool(row.get("archive_day")) for row in rows),
+            "timed_matches": sum(bool(row.get("kickoff_time")) for row in rows),
+            "fixture_read_source": "R2_VERIFIED_SNAPSHOT"}
+
+
 def nearby_fixtures(day, now, *, reads=None):
     if not -3 <= (day - now.astimezone(ISTANBUL).date()).days <= 7 or _season(day) not in SEASONS:
         raise HTTPException(422, detail="DAY_OUT_OF_WINDOW")
@@ -448,12 +472,22 @@ def nearby_fixtures(day, now, *, reads=None):
             report["failures"].append({"league_id": "all", "reason": "R2_ARCHIVE_UNAVAILABLE"})
             return report
         try:
-            return collect_fixtures(ArchiveReads(store, limit=180), day, now)
+            if getenv("MA_ANALIZ_STORAGE_MODE") == "r2_only":
+                try:
+                    stored = stored_fixtures(store, day, now)
+                except Exception:
+                    LOGGER.warning("r2_daily_snapshot_read_failed")
+                    raise HTTPException(503, detail="R2_DAILY_SNAPSHOT_UNVERIFIED") from None
+                if stored is not None:
+                    return stored
+            report = collect_fixtures(ArchiveReads(store, limit=180), day, now)
+            return {**report, "fixture_read_source": "SOURCE_OBSERVATION"}
         finally:
             store.client.close()
 
     with _FIXTURE_LOCK:
-        return _FIXTURES.get((BUCKET, "verified-fixtures", day.isoformat()), load)
+        return _FIXTURES.get((BUCKET, "verified-fixtures", day.isoformat(),
+                              getenv("MA_ANALIZ_STORAGE_MODE", "legacy")), load)
 
 
 @fixture_router.get("/daily")
