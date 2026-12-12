@@ -128,10 +128,10 @@ export function EvaluationCard({ teams, scores, label }: {
 function CommentaryCard({ commentary, sourceReported }: { commentary?: Commentary | null; sourceReported?: boolean }) {
   const claims = commentary && [...new Map(Object.values(commentary.sections).flat()
     .map(claim => [claim.evidence_id, claim.text]))];
-  return <article className={`${css.dashboardCard} ${css.commentary}`} aria-label={sourceReported ? "MA-ANALİZ Bot" : "İstatistiksel AI yorumu"}>
-    <h2><MessageSquareText size={21} aria-hidden="true" /> {sourceReported ? "MA-ANALİZ Bot" : "İstatistiksel AI yorumu"}</h2>
+  return <article className={`${css.dashboardCard} ${css.commentary}`} aria-label={sourceReported ? "Maç Analisti Yorumu" : "İstatistiksel AI yorumu"}>
+    <h2><MessageSquareText size={21} aria-hidden="true" /> {sourceReported ? "Maç Analisti Yorumu" : "İstatistiksel AI yorumu"}</h2>
     {claims?.length ? <ul>{claims.map(([id, statement]) => <li key={id}>{statement}</li>)}</ul>
-      : <p className={css.empty}>Bu maç için arşivlenmiş AI yorumu bulunamadı.</p>}
+      : <p className={css.empty}>{sourceReported ? "Bu örneklem için istatistiksel yorum bulunamadı." : "Bu maç için arşivlenmiş AI yorumu bulunamadı."}</p>}
   </article>;
 }
 

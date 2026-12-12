@@ -1,3 +1,5 @@
+import { V6Preview } from "@/components/v6-preview";
+import { v6ReadOnlyRelease } from "@/lib/v6-release";
 import { selectedTab } from "@/lib/navigation";
 import Link from "next/link";
 import styles from "@/components/r2-learning.module.css";
@@ -9,7 +11,9 @@ import { AdvancedMatchAnalysis } from "@/components/advanced-match-analysis";
 import { archiveScope } from "@/lib/archive-scope";
 import { dailyMatch } from "@/lib/daily-analysis-link";
 import { R2DailyBulletin } from "@/components/r2-daily-bulletin";
+export const dynamic = "force-dynamic";
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  if (v6ReadOnlyRelease()) return <V6Preview local={false} initialSection="Model ve Öğrenme" />;
   const params = await searchParams;
   const active = selectedTab("analysis", params.tab);
   const scope = archiveScope(params.league, params.season ?? "2026-2027");
