@@ -523,7 +523,7 @@ def daily_feed():
                 return {**nearby_fixtures(day, as_of, reads=reads), "as_of": datetime.now(ISTANBUL)}
 
             return build_feed(store, now.date(), now, lambda: publication_rows(now.date()),
-                              ai_configured=get_settings().groq_configured, preview_loader=load_preview_fixtures)
+                              ai_configured=get_settings().ollama_configured, preview_loader=load_preview_fixtures)
         finally:
             store.client.close()
 
@@ -532,7 +532,7 @@ def daily_feed():
             report = _DAILY_FEED.get((BUCKET, "daily-predictions", now.date().isoformat()), read)
     except Exception:
         report = {"day": now.date().isoformat(), "status": "SOURCE_UNAVAILABLE",
-                  "published": [], "statistical": [], "ai_configured": get_settings().groq_configured,
+                  "published": [], "statistical": [], "ai_configured": get_settings().ollama_configured,
                   "metrics": {"r2_requests": 0}}
     finished_at = datetime.now(ISTANBUL)
     report["statistical"] = [row for row in report["statistical"] if row["delivery"] != "PREVIEW"

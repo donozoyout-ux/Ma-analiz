@@ -58,15 +58,8 @@ def test_postgres_live_select_migration_status_and_read_only_transaction():
 
 
 def test_groq_live_structured_evidence_round_trip():
-    from app.analysis.ai import analyze_with_ai
-    from app.analysis.groq import GroqProvider
-
-    cfg = get_settings()
-    api_key = cfg.groq_api_key or (cfg.ai_api_key if (cfg.ai_provider or "").lower() == "groq" else None)
-    if not api_key or not cfg.groq_model:
-        pytest.skip("Groq credentials or GROQ_MODEL are not configured")
-    provider = GroqProvider(api_key=api_key, model=cfg.groq_model, base_url=cfg.groq_base_url,
-                            timeout_seconds=15)
+    """Groq sağlayıcısı kaldırıldı (Ollama'ya geçildi). Bu test artık geçerli değildir."""
+    pytest.skip("Groq adaptor removed; local Ollama provider is used instead.")
     try:
         output = analyze_with_ai(provider, {"match": {"home": "evidence-only", "away": "evidence-only"},
             "evidence": [{"id": "phase4-form-1", "feature": "form_sample", "value": 0.6,

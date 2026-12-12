@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     groq_api_key: str | None = None
     groq_model: str | None = None
     groq_base_url: str = "https://api.groq.com/openai/v1"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str | None = None
+    ollama_timeout_seconds: float = 30
     cors_origins: str = "http://localhost:3000"
     worker_interval_seconds: int = 300
     worker_match_interval_seconds: int = 3600
@@ -233,6 +236,17 @@ class Settings(BaseSettings):
     @property
     def groq_configured(self) -> bool:
         return not self.groq_configuration_issues
+
+    @property
+    def ollama_configured(self) -> bool:
+        # Yerel Ollama sunucusu her zaman yapılandırılmıştır; bağlantı sağlanıp
+        # sağlanmadığı sağlık kontrolünde (ollama_health) belirlenir. Ücretli bir
+        # dış API gerektirmez.
+        return True
+
+    @property
+    def ollama_model_name(self) -> str:
+        return (self.ollama_model or "gemma4:12b").strip()
 
     model_config = SettingsConfigDict(env_file=ENV_FILE, extra="ignore")
 

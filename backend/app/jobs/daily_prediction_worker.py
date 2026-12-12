@@ -13,7 +13,7 @@ from sqlalchemy import text
 
 from app.analysis import daily_prediction as model
 from app.analysis.ai import create_ai_provider
-from app.analysis.groq import GroqError
+from app.analysis.ollama import OllamaError
 from app.analysis.r2_match_analysis import ISTANBUL, cutoff_at, deduplicate, team_key
 from app.api.european_league_r2 import read_season
 from app.api.r2_daily_bulletin import LEAGUES as LEAGUE_NAMES, _season, read_day
@@ -43,7 +43,7 @@ class EvidenceSelection(BaseModel):
 
 
 def commentary(provider, evidence):
-    # Groq selects grounded Turkish statements. Free text from the model is never rendered.
+    # Ollama selects grounded Turkish statements. Free text from the model is never rendered.
     if provider is None:
         return {"status": "AI_UNAVAILABLE", "reason": "NOT_CONFIGURED"}
     lookup = {item["id"]: item for item in evidence}
@@ -59,7 +59,7 @@ def commentary(provider, evidence):
             group: [{"evidence_id": key, "text": lookup[key]["text"]} for key in ids]
             for group, ids in chosen.items()
         }}
-    except GroqError as exc:
+    except OllamaError as exc:
         return {"status": "AI_UNAVAILABLE", "reason": str(exc)}
     except (ValidationError, ValueError, TypeError, KeyError, RuntimeError):
         return {"status": "AI_INVALID_OUTPUT", "reason": "AI_EVIDENCE_VALIDATION_FAILED"}
@@ -280,7 +280,7 @@ def main():
     parser.add_argument("--dry-run", action="store_true", required=True)
     parser.add_argument("--day", type=date.fromisoformat, default=datetime.now(ISTANBUL).date())
     parser.add_argument("--max-matches", type=int, default=MAX_MATCHES)
-    parser.add_argument("--with-groq", action="store_true", help="Explicit opt-in to at most five inference requests.")
+    parser.add_argument("--with-ollama", action="store_true", help="Explicit opt-in to at most five inference requests.")
     parser.add_argument("--report", type=Path)
     args = parser.parse_args()
     cfg = Settings(_env_file=None, **{
@@ -294,7 +294,7 @@ def main():
         technical = Settings(_env_file=None, database_url=technical_url)
         store = R2ObjectStore(settings=cfg, client_config=Config(connect_timeout=3, read_timeout=5,
                                                                 retries={"total_max_attempts": 1}))
-        provider = create_ai_provider(timeout_seconds=8) if args.with_groq else None
+        provider = create_ai_provider(timeout_seconds=8) if args.with_ollama else None
         try:
             context = storage_session(technical, readonly=True) if technical_url else nullcontext()
             with context as sql:

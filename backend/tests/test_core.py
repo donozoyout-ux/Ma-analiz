@@ -355,6 +355,7 @@ def test_api_status_aliases_and_unconfigured_storage_are_real(monkeypatch):
         "latency_ms": None, "error_code": "PROVIDER_NOT_CONFIGURED", "last_successful_request": None,
         "coverage": {"leagues": [], "seasons": []},
     })
+    monkeypatch.setattr(route_module, "ollama_health", lambda s: ("NOT_CONFIGURED", None))
     client = TestClient(app)
     health = client.get("/health").json()
     status = client.get("/api/system/status").json()
@@ -364,7 +365,7 @@ def test_api_status_aliases_and_unconfigured_storage_are_real(monkeypatch):
     assert status["services"]["goaloo"] == "NOT_CONFIGURED"
     assert status["services"]["postgres"] == "NOT_CONFIGURED"
     assert status["services"]["r2"] == "NOT_CONFIGURED"
-    assert status["services"]["groq"] == "NOT_CONFIGURED"
+    assert status["services"]["ollama"] == "NOT_CONFIGURED"
     assert storage["postgres"]["bytes"] is None
     assert storage["r2"]["bytes"] is None and storage["r2"]["object_count"] is None
 

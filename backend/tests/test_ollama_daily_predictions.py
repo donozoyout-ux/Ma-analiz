@@ -10,7 +10,7 @@ import httpx
 import pytest
 
 from app.analysis import daily_prediction as model
-from app.analysis.groq import GroqProvider, groq_health
+from app.analysis.ollama import OllamaProvider, ollama_health
 from app.analysis.r2_match_analysis import ISTANBUL, cutoff_at
 from app.api import daily_prediction as api
 from app.core.config import Settings
@@ -30,8 +30,8 @@ def choices(evidence):
     }}
 
 
-def groq_response(data):
-    return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(data)}}]})
+def ollama_response(data):
+    return httpx.Response(200, json={"response": json.dumps(data), "done": True})
 
 
 @pytest.mark.parametrize("variant, expected", [
@@ -40,15 +40,14 @@ def groq_response(data):
     (401, "HTTP_401"), (403, "HTTP_403"), (404, "MODEL_NOT_FOUND"), (429, "HTTP_429"),
     ("timeout", "TIMEOUT"),
 ])
-def test_groq_evidence_schema_and_errors(variant, expected):
+def test_ollama_evidence_schema_and_errors(variant, expected):
     def respond(request):
         payload = json.loads(request.content)
-        assert request.url.path.endswith("/chat/completions")
-        assert payload["response_format"]["json_schema"]["strict"]
-        assert payload["max_completion_tokens"] == 1024
+        assert request.url.path.endswith("/api/generate")
+        assert payload["num_predict"] == 1024
         result = choices(EVIDENCE)
         if variant == "timeout":
-            raise httpx.ReadTimeout("sensitive upstream message", request=request)
+            raise httpx.TimeoutException("sensitive upstream message", request=request)
         if isinstance(variant, int):
             return httpx.Response(variant, text="sensitive upstream message")
         if variant == "unknown_id":
@@ -58,10 +57,10 @@ def test_groq_evidence_schema_and_errors(variant, expected):
         if variant == "free_text":
             result["summary"] = ["Uydurulmuş %99"]
         if variant == "bad_json":
-            return httpx.Response(200, json={"choices": [{"message": {"content": "{oops"}}]})
-        return groq_response(result)
+            return httpx.Response(200, json={"response": "{oops}", "done": True})
+        return ollama_response(result)
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        provider = GroqProvider(api_key="mock-secret", model="openai/gpt-oss-20b", client=client)
+        provider = OllamaProvider(model="gemma4:12b", client=client)
         result = commentary(provider, EVIDENCE)
     assert result.get("reason") == expected or result["status"] == expected
     assert "mock-secret" not in str(result) and "sensitive upstream message" not in str(result)
@@ -70,28 +69,33 @@ def test_groq_evidence_schema_and_errors(variant, expected):
 
 
 def test_existing_health_probe_checks_requested_model_and_caches(monkeypatch):
+    import app.analysis.ollama as ollama_module
+    ollama_module._health_state = None  # test izolasyonu için global önbelleği sıfırla
     calls = []
+
     def list_models(url, **kwargs):
         calls.append(url)
-        return httpx.Response(200, json={"data": [{"id": "openai/gpt-oss-20b"}]})
+        return httpx.Response(200, json={"models": [{"name": "gemma4:12b"}]})
     monkeypatch.setattr(httpx, "get", list_models)
-    cfg = Settings(_env_file=None, ai_provider="groq", groq_api_key="mock-key", groq_model="openai/gpt-oss-20b")
-    assert groq_health(cfg) == groq_health(cfg) == ("CONNECTED", None)
+    cfg = Settings(_env_file=None, ollama_model="gemma4:12b")
+    assert ollama_health(cfg) == ollama_health(cfg) == ("CONNECTED", None)
     assert len(calls) == 1
-    assert groq_health(cfg.model_copy(update={"groq_model": "unavailable"})) == ("UNAVAILABLE", "MODEL_NOT_FOUND")
+    assert ollama_health(cfg.model_copy(update={"ollama_model": "unavailable"})) == ("UNAVAILABLE", "MODEL_NOT_FOUND")
 
 
-def test_worker_groq_mock_archives_once_and_feed_uses_records(history, monkeypatch):
+def test_worker_ollama_mock_archives_once_and_feed_uses_records(history, monkeypatch):
     source, fixture, _ = history
     output = InMemoryObjectStore()
     calls = []
     when = datetime.combine(DAY, datetime.min.time(), ISTANBUL) + timedelta(hours=23, minutes=55)
     def respond(request):
         calls.append(request)
-        facts = json.loads(json.loads(request.content)["messages"][1]["content"])
-        return groq_response(choices(facts["evidence"]))
+        payload = json.loads(request.content)
+        assert payload["num_predict"] == 1024
+        facts = json.loads(payload["prompt"].rsplit("\n\n", 1)[-1])
+        return ollama_response(choices(facts["evidence"]))
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        provider = GroqProvider(api_key="stub-key", model="openai/gpt-oss-20b", client=client)
+        provider = OllamaProvider(model="gemma4:12b", client=client)
         first = run(DAY, source, now=when, provider=provider, output=output)
         again = run(DAY, source, now=when, provider=provider, output=output)
         assert first["metrics"]["eligible"] == 1

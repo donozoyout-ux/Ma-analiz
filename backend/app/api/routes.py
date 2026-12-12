@@ -3,7 +3,7 @@ from os import getenv
 from typing import Any
 from uuid import UUID
 
-from app.analysis.groq import groq_health
+from app.analysis.ollama import ollama_health
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
@@ -87,7 +87,7 @@ def health() -> dict[str, Any]:
     r2_status = {"ACCESSIBLE": "CONNECTED", "NOT_CONFIGURED": "NOT_CONFIGURED",
                  "INVALID_CONFIGURATION": "ERROR"}.get(r2_check(settings)["status"], "UNAVAILABLE")
 
-    groq_status, groq_reason = groq_health(settings)
+    ollama_status, ollama_reason = ollama_health(settings)
 
     telegram_configured = bool(settings.telegram_bot_token and settings.telegram_chat_id)
     return {
@@ -104,18 +104,17 @@ def health() -> dict[str, Any]:
         "worker": worker,
         "archive": archive,
         "telegram": _component_status(telegram_configured),
-        "ai": groq_status if (settings.ai_provider or "").lower() == "groq" else
-              _component_status(bool(settings.ai_provider and settings.ai_api_key)),
-        "groq_health": {"status": groq_status, "reason": groq_reason,
-                        "model": settings.groq_model if groq_status == "CONNECTED" else None},
+        "ai": ollama_status,
+        "ollama_health": {"status": ollama_status, "reason": ollama_reason,
+                          "model": settings.ollama_model_name if ollama_status == "CONNECTED" else None},
         "services": {"goaloo": goaloo_status, "sportmonks": sportmonks_status,
-                     "r2": r2_status, "postgres": database, "groq": groq_status,
+                     "r2": r2_status, "postgres": database, "ollama": ollama_status,
                      "telegram": _component_status(telegram_configured),
                      "scanner": "NOT_CONFIGURED" if not provider_configured else "CONFIGURED",
                      "historical_data": "NOT_VERIFIED" if r2_only else ("CONNECTED" if r2_status == "CONNECTED" else r2_status),
                      "provider": provider_component,
                      "odds": "CONNECTED" if provider_connected else provider_component,
-                     "ai": groq_status},
+                     "ai": ollama_status},
     }
 
 

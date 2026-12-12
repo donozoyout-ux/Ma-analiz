@@ -8,28 +8,27 @@ from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from app.analysis.groq import GroqProvider
+from app.analysis.ollama import OllamaProvider
 from app.analysis.persistence import persist_paper_prediction, record_analysis
 from app.analysis.performance import validate_prediction_snapshot
 from app.db.base import Base
 from app.models import ActiveMatch, MatchAnalysis, Prediction
 
 
-def test_groq_uses_json_mode_and_sanitizes_http_errors():
-    secret = "test-only-key"
+def test_ollama_uses_generate_endpoint_and_sanitizes_http_errors():
     output = {"summary": {"text": "Limited sample", "evidence_ids": ["f1"]},
         "conclusion": {"text": "No certainty", "evidence_ids": ["f1"]},
         "strengths": [], "weaknesses": [], "positive_signals": [], "negative_signals": [],
         "risks": [], "ai_confidence": .2}
 
     def handler(request):
-        assert request.headers["Authorization"] == f"Bearer {secret}"
         body = request.read().decode()
-        assert '"type":"json_object"' in body
-        return httpx.Response(200, json={"choices": [{"message": {"content": __import__("json").dumps(output)}}], "model": "fixture"}, request=request)
+        assert '"model":"gemma4:12b"' in body
+        assert '"stream":false' in body
+        return httpx.Response(200, json={"response": __import__("json").dumps(output), "done": True}, request=request)
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    provider = GroqProvider(api_key=secret, model="fixture-model", base_url="https://groq.test/v1", client=client)
+    provider = OllamaProvider(model="gemma4:12b", base_url="http://ollama.test:11434", client=client)
     assert provider.analyze_match({"evidence": [{"id": "f1"}]})["ai_confidence"] == .2
     client.close()
 
