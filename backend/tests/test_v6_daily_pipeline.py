@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 import os
 from types import SimpleNamespace
@@ -109,7 +110,28 @@ def test_first_conflicting_full_time_never_verifies(engine):
         assert query_match(db)["quarantine"]["reason"] == "CROSS_SOURCE_SCORE_CONFLICT"
 
 
-def test_ledger_immutable_settlement_and_retention_readback(engine, s3, monkeypatch):
+def test_unverified_final_collects_technical_without_settling(engine):
+    now = datetime.now(timezone.utc)
+    kickoff = now - timedelta(hours=3)
+    with engine.begin() as db:
+        upsert_observations(db, [fixture("bzzoiro", kickoff)], now=now)
+        with pytest.raises(DBAPIError, match="V6_PREDICTION_KICKOFF_OR_STATUS"), db.begin_nested():
+            record_prediction(db, query_match(db), model="past", data_sha256="b" * 64,
+                              cutoff=now.astimezone(ISTANBUL).date(),
+                              output={"1X2": [0.2, 0.6, 0.2]}, sufficiency={})
+        upsert_observations(db, [fixture("bzzoiro", kickoff, full=[2, 0])], now=now)
+    sources = SimpleNamespace(technical=lambda item: {"home_corners": 0}, technical_errors=Counter())
+    with engine.connect() as db:
+        result = worker.finalize_matches(db, sources, now)
+        assert result["enriched"] == 1 and result["settled_markets"] == 0
+        assert worker.finalize_matches(db, sources, now)["enriched"] == 0
+        with db.begin():
+            row = query_match(db)
+            assert row["status"] == "PENDING_FINAL" and row["final"] is None
+            assert row["statistics"]["home_corners"] == 0 and row["statistics"]["away_corners"] is None
+
+
+def test_ledger_immutable_settlement_and_retention_readback(engine, s3):
     now = datetime.now(timezone.utc)
     kickoff = now + timedelta(hours=1)
     cutoff = now.astimezone(ISTANBUL).date()

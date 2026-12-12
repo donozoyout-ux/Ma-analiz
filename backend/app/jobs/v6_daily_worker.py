@@ -15,7 +15,7 @@ from sqlalchemy.exc import DBAPIError
 
 from app.archive import v6_daily as archive
 from app.db.v6_daily import grades, matches, predictions, runs
-from app.jobs.v6_store import actuals, canonical, performance, record_prediction, settle, upsert_observations
+from app.jobs.v6_store import actuals, canonical, digest, performance, record_prediction, settle, upsert_observations
 from app.providers.v6_daily import ISTANBUL, Sources, SourceFailure
 from app.storage.r2 import R2ObjectStore
 
@@ -66,27 +66,34 @@ def collect(connection, sources, job, now):
 
 def finalize_matches(connection, sources, now):
     errors = Counter()
-    settled = seen = held = 0
+    settled = seen = 0
     with connection.begin():
         rows = connection.execute(select(matches).where(
-            matches.c.final.is_not(None), matches.c.quarantine.is_(None),
-            matches.c.archive.is_(None), matches.c.archive_pending.is_(False),
-        ).order_by(matches.c.kickoff.desc()).limit(RECENT_LIMIT + 1)).mappings().all()
+            matches.c.status.in_(("PENDING_FINAL", "VERIFIED_FINAL")),
+            matches.c.sources["bzzoiro"]["status"].astext == "REPORTED_FINAL",
+            matches.c.quarantine.is_(None), matches.c.archive.is_(None), matches.c.archive_pending.is_(False),
+            matches.c.kickoff.between(now - timedelta(days=3), now),
+            (matches.c.technical_checked_at.is_(None)
+             | (matches.c.technical_checked_at <= now - timedelta(hours=2))),
+        ).order_by(matches.c.technical_checked_at.asc().nulls_first(), matches.c.kickoff.desc())
+          .limit(RECENT_LIMIT + 1)).mappings().all()
     for row in rows[:RECENT_LIMIT]:
         item = row["sources"]["bzzoiro"]
         statistics = dict(row["statistics"])
-        if now - row["kickoff"] <= timedelta(days=3):
-            try:
-                technical = sources.technical(item)
-                statistics.update({key: value for key, value in technical.items()
-                                   if statistics[key] is None and value is not None})
-                seen += 1
-            except SourceFailure as exc:
-                errors[str(exc)] += 1
-            except (KeyError, TypeError, ValueError, AttributeError):
-                errors["TECHNICAL_SCHEMA_ERROR"] += 1
+        checked = row["technical_checked_at"]
+        try:
+            technical = sources.technical(item)
+            statistics.update({key: value for key, value in technical.items()
+                               if statistics[key] is None and value is not None})
+            checked = now
+            seen += 1
+        except SourceFailure as exc:
+            errors[str(exc)] += 1
+        except (KeyError, TypeError, ValueError, AttributeError):
+            errors["TECHNICAL_SCHEMA_ERROR"] += 1
         with connection.begin():
-            connection.execute(update(matches).where(matches.c.id == row["id"]).values(statistics=statistics))
+            connection.execute(update(matches).where(matches.c.id == row["id"]).values(
+                statistics=statistics, technical_checked_at=checked))
             settled += settle(connection, {**row, "statistics": statistics})
     held = max(0, len(rows) - RECENT_LIMIT)
     return dict(enriched=seen, settled_markets=settled, source_errors=dict(errors + sources.technical_errors), held=held)
@@ -141,9 +148,10 @@ def prematch(connection, now, load_history=None):
             continue
         sufficiency = {key: {field: value.get(field) for field in ("status", "team_samples", "league_samples", "model")}
                        for key, value in values.items()}
+        input_hash = digest([model_hash, fixture["id"], fixture["kickoff"].isoformat(), keys, fixture["sources"]])
         try:
             with connection.begin():
-                recorded += record_prediction(connection, fixture, model=version, data_sha256=model_hash,
+                recorded += record_prediction(connection, fixture, model=version, data_sha256=input_hash,
                                               cutoff=now.astimezone(ISTANBUL).date(), output=output,
                                               sufficiency=sufficiency)
         except DBAPIError as exc:

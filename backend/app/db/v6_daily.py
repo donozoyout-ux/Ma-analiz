@@ -21,6 +21,7 @@ matches = Table(
     Column("last_seen", DateTime(timezone=True), nullable=False),
     Column("sources", JSONB, nullable=False),
     Column("statistics", JSONB, nullable=False),
+    Column("technical_checked_at", DateTime(timezone=True)),
     Column("final", JSONB(none_as_null=True)),
     Column("verified_at", DateTime(timezone=True)),
     Column("quarantine", JSONB(none_as_null=True)),

@@ -99,7 +99,8 @@ def operations(db=Depends(read_connection)):
     held = db.scalar(select(func.count()).select_from(matches).where(matches.c.quarantine.is_not(None)))
     collected = last(db, ("fixtures", "fixture-recheck", "results"))
     archived = last(db, ("archive",))
-    latest = select(runs).distinct(runs.c.job).order_by(runs.c.job, runs.c.id.desc())
+    latest_ids = select(func.max(runs.c.id)).group_by(runs.c.job)
+    latest = select(runs).where(runs.c.id.in_(latest_ids)).order_by(runs.c.job)
     automation = [{"job": row["job"], "status": row["status"], "started_at": row["started_at"],
                    "finished_at": row["finished_at"], "run_id": row["id"]}
                   for row in db.execute(latest).mappings()]
