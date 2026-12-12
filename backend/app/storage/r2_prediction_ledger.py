@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 from app.analysis.local_calibration import Scores
 from app.storage.r2 import InMemoryObjectStore
+from app.storage.r2_persistent_store import PersistentObjectStore
 from app.storage.r2_daily import canonical, instant
 
 PREFIX = "v65/isolated-ledger/"
@@ -73,7 +74,7 @@ def read(store, kind, match_id):
 
 
 def write(store, kind, payload):
-    if type(store) is not InMemoryObjectStore:
+    if not isinstance(store, (InMemoryObjectStore, PersistentObjectStore)):
         raise PermissionError("ISOLATED_LEDGER_ONLY")
     path = key(kind, payload["match_id"])
     value = {"kind": kind, "payload": payload, "sha256": digest(payload), "publishable": False}
