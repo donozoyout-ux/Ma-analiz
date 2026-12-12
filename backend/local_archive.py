@@ -165,9 +165,13 @@ def router(root):
 
 
 if __name__ == "__main__":
+    import os
     import uvicorn
-    from app.main import app
     parser = argparse.ArgumentParser()
     parser.add_argument("root", type=Path)
-    app.include_router(router(parser.parse_args().root))
+    args = parser.parse_args()
+    os.environ["MA_ANALIZ_LOCAL_ARCHIVE_ROOT"] = str(args.root.resolve())
+    os.environ["MA_ANALIZ_STORAGE_MODE"] = "r2_only"
+    os.environ["MA_ANALIZ_WEB_READ_ONLY"] = "true"
+    from app.main import app
     uvicorn.run(app, host="127.0.0.1", port=8162)
