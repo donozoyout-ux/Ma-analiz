@@ -20,7 +20,7 @@ concurrency:
 jobs:
   process:
     # Scheduled runs originate on the default branch.
-    if: vars.V6_DAILY_AUTOMATION_ENABLED == '1'
+    if: vars.V6_DAILY_AUTOMATION_ENABLED == '1' && vars.V6_DAILY_PRODUCTION_SHA != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: v6-daily-worker
@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: codex/render-single-service
+          ref: ${{ vars.V6_DAILY_PRODUCTION_SHA }}
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
@@ -41,6 +41,10 @@ jobs:
       - name: Run Istanbul batch
         env:
           TRIGGER: ${{ github.event.schedule }}
+          FIXTURES_ENABLED: ${{ vars.V6_DAILY_FIXTURES_ENABLED }}
+          RESULTS_ENABLED: ${{ vars.V6_DAILY_RESULTS_ENABLED }}
+          ANALYSIS_ENABLED: ${{ vars.V6_DAILY_ANALYSIS_ENABLED }}
+          ARCHIVE_ENABLED: ${{ vars.V6_DAILY_ARCHIVE_ENABLED }}
           V6_DAILY_DATABASE_URL: ${{ secrets.V6_DAILY_DATABASE_URL }}
           BZZOIRO_API_KEY: ${{ secrets.BZZOIRO_API_KEY }}
           V6_DAILY_BZZOIRO_ALLOWED: ${{ vars.V6_DAILY_BZZOIRO_ALLOWED }}
@@ -56,17 +60,23 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.V6_BASE_R2_READ_SECRET_ACCESS_KEY }}
           R2_BUCKET: ${{ vars.V6_BASE_R2_BUCKET }}
           V6_DAILY_ARCHIVE_READ_ENABLED: ${{ vars.V6_DAILY_ARCHIVE_READ_ENABLED }}
+          V6_ANALYSIS_SNAPSHOT_CHANNEL: ${{ vars.V6_ANALYSIS_SNAPSHOT_CHANNEL }}
           AUTO_RETENTION_DELETE_ENABLED: 'false'
           OPERATIONAL_DELETE_ENABLED: 'false'
         run: |
           batch() { timeout 240s python -m app.jobs.v6_daily_worker "$1"; }
           code=0
           case "$TRIGGER" in
-            '0 6 * * *') batch fixtures || code=1 ;;
-            '0 9 * * *') batch fixture-recheck || code=1 ;;
-            '5 6,9 * * *') batch active-matches || code=1 ;;
-            '25,55 10-23,0-2 * * *') batch active-matches || code=1; batch prematch || code=1; batch results || code=1 ;;
-            '0 3 * * *') batch archive || code=1; batch performance || code=1; batch retention-dry-run || code=1 ;;
+            '0 6 * * *') if [ "$FIXTURES_ENABLED" = 1 ]; then batch fixtures || code=1; fi ;;
+            '0 9 * * *') if [ "$FIXTURES_ENABLED" = 1 ]; then batch fixture-recheck || code=1; fi ;;
+            '5 6,9 * * *') if [ "$FIXTURES_ENABLED" = 1 ]; then batch active-matches || code=1; fi ;;
+            '25,55 10-23,0-2 * * *')
+              if [ "$FIXTURES_ENABLED" = 1 ]; then batch active-matches || code=1; fi
+              if [ "$ANALYSIS_ENABLED" = 1 ]; then batch prematch || code=1; fi
+              if [ "$RESULTS_ENABLED" = 1 ]; then batch results || code=1; fi ;;
+            '0 3 * * *')
+              if [ "$ARCHIVE_ENABLED" = 1 ]; then batch archive || code=1; batch retention-dry-run || code=1; fi
+              if [ "$ANALYSIS_ENABLED" = 1 ]; then batch performance || code=1; fi ;;
             *) exit 2 ;;
           esac
           exit "$code"

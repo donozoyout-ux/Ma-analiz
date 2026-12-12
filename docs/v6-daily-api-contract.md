@@ -84,3 +84,9 @@ Temel yol `/api/v1/v6/daily`. Bütün rotalar salt okunur `GET` uçlarıdır. İ
 | 503 | `V6_DAILY_DATABASE_UNAVAILABLE` | PostgreSQL veya V6 şeması erişilemiyor |
 
 Kaynak ve kota arızaları başarılı PostgreSQL okumasında HTTP 200 ile, `coverage` ve `last_collection.report` içinde raporlanır. Doğrulanmamış ve karantinadaki skorlar arayüzde boş gösterilmelidir.
+
+## Mevcut V6 önizleme uyumluluğu
+
+`GET /api/v1/v6-preview` mevcut `summary` ve `fixtures` alanlarıyla bülten döndürür. V6 PostgreSQL okuması açıksa günlük işin uyguladığı paket önceliklidir. İlk bültende arşiv bilgisi henüz yüklenmediyse `summary.status=V6_BULLETIN_READY` ve sıralama boş gelir. Doğrulanmış snapshot hazır olduğunda sonraki istek mevcut arşiv, sıralama ve model raporu alanlarını da döndürür. Bu bilgiler arka planda hazırlanır.
+
+`fixture_id` ile kullanım mevcut analiz JSON biçimini korur. Snapshot hazırlığında `202` ve `V6_VERIFYING_R2`, doğrulanamayan ya da eksik kesimde `503` ve `V6_R2_UNAVAILABLE`, bilinmeyen etkinlikte `404` ve `V6_FIXTURE_UNAVAILABLE` kullanılır. Eski kimlikler, PostgreSQL listesinin dışında kaldığında önceki bülten kaynağıyla çözümlenebilir. [Performans ve aktivasyon](v6-performance-activation.md)

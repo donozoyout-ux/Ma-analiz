@@ -1,7 +1,7 @@
 """Run one explicitly selected V6 batch on an external worker."""
 import argparse
 from collections import Counter
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from hashlib import sha256
 import json
 import os
@@ -143,11 +143,13 @@ def finalize_matches(connection, sources, now):
     return dict(enriched=seen, settled_markets=settled, source_errors=dict(errors + sources.technical_errors), held=held)
 
 
-def prematch(connection, now, load_history=None):
+def prematch(connection, now, load_history=None, *, snapshot_repo=None):
     from app.analysis.local_hybrid import HybridState
     from app.analysis.local_europe import Europe
     from app.analysis.local_model_selection import tournament
     from app.archive.v6_production import load_archive, team_identity
+    from app.archive.v6_snapshot import repository
+    from app.archive.v6_snapshot_analysis import FixtureSnapshot
 
     cutoff = now.astimezone(ISTANBUL).date().isoformat()
     with connection.begin():
@@ -158,31 +160,51 @@ def prematch(connection, now, load_history=None):
         ).order_by(matches.c.kickoff).limit(RECENT_LIMIT)).mappings().all()
     if not fixtures:
         return {"recorded": 0, "eligible_fixtures": 0}
-    history, _ = (load_history or load_archive)()
-    # HybridState trains only on days strictly before the Istanbul cutoff.
-    history = [row for row in history if row["date"] < cutoff]
-    dataset_hash = sha256()
-    for row in history:
-        dataset_hash.update(canonical(row) + b"\n")
-    model_hash = dataset_hash.hexdigest()
-    state = HybridState(history, cutoff)
-    report = tournament(history, cutoff)
-    europe = Europe(history, cutoff)
-    european_report = europe.calibrated()
-    recorded = insufficient = passed = 0
-    version = "v6-hybrid-experimental-1"
-    for fixture in fixtures:
-        keys = [(fixture["league"], *team_identity(fixture["league"], fixture[side])) for side in ("home", "away")]
-        if fixture["league"].startswith("uefa."):
-            cup = {"league": fixture["league"],
-                   **{f"{side}_team": fixture[side] for side in ("home", "away")},
+    if snapshot_repo is None and load_history is None and (
+        os.getenv("V6_ANALYSIS_SNAPSHOT_SHA256") or os.getenv("V6_ANALYSIS_SNAPSHOT_CHANNEL")
+    ):
+        snapshot_repo = repository()
+
+    if snapshot_repo is not None:
+        day = date.fromisoformat(cutoff)
+        snapshot_repo.day(day)
+        model_hash = snapshot_repo.open()["data_sha256"]
+
+        def predict(fixture):
+            view = FixtureSnapshot(snapshot_repo, day, {"competition": fixture["league"],
+                                   "teams": [{"team": fixture[side]} for side in ("home", "away")]})
+            return view.keys, view.experimental()
+
+        version = "v6-hybrid-snapshot-1"
+    else:
+        # Explicit offline fallback. Web processes never use this path.
+        history, _ = (load_history or load_archive)()
+        history = [row for row in history if row["date"] < cutoff]
+        dataset_hash = sha256()
+        for row in history:
+            dataset_hash.update(canonical(row) + b"\n")
+        model_hash = dataset_hash.hexdigest()
+        state = HybridState(history, cutoff)
+        report = tournament(history, cutoff)
+        europe = Europe(history, cutoff)
+        european_report = europe.calibrated()
+
+        def predict(fixture):
+            league = fixture["league"]
+            keys = [(league, *team_identity(league, fixture[side])) for side in ("home", "away")]
+            if not league.startswith("uefa."):
+                return keys, state.predict(*keys, report, cutoff)
+            cup = {"league": league, **{f"{side}_team": fixture[side] for side in ("home", "away")},
                    **{f"{side}_identity": json.dumps(keys[index][1:])
                       for index, side in enumerate(("home", "away"))}}
             clubs = [europe.resolve(cup, side) for side in ("home", "away")]
-            domestic_keys = [(club[0], "bzzoiro", club[1]) if club else None for club in clubs]
-            values = europe.predict(*domestic_keys, european_report)
-        else:
-            values = state.predict(*keys, report, cutoff)
+            domestic = [(club[0], "bzzoiro", club[1]) if club else None for club in clubs]
+            return keys, europe.predict(*domestic, european_report)
+
+        version = "v6-hybrid-experimental-1"
+    recorded = insufficient = passed = 0
+    for fixture in fixtures:
+        keys, values = predict(fixture)
         output = {key: value["probabilities"] for key, value in values.items() if value["status"] == "EXPERIMENTAL"}
         if not output:
             insufficient += 1

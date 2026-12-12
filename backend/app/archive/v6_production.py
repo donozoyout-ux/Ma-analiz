@@ -2,7 +2,7 @@
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
-from functools import partial
+from functools import lru_cache, partial
 from itertools import chain
 import json
 from os import getenv
@@ -85,12 +85,13 @@ def project(row, source):
 def merge(rows, *, protected_count=0):
     """Use two exact identity keys, each independent of home/away orientation."""
     indexed = {}
+    normalize_name = lru_cache(maxsize=8192)(norm)
     accepted = []
     disputed = set()
     duplicates = conflicts = 0
     for row in rows:
         prefix = (row["league"], row["date"])
-        names = tuple(norm(row[f"{side}_team"]) for side in ("home", "away"))
+        names = tuple(normalize_name(row[f"{side}_team"]) for side in ("home", "away"))
         ids = tuple(row[f"{side}_identity"] for side in ("home", "away"))
         keys = [(*prefix, "name", *sorted(names)), (*prefix, "identity", *sorted(ids))]
         if "provider_match_id" in row:
@@ -105,7 +106,7 @@ def merge(rows, *, protected_count=0):
         index = min(matches)
         previous = accepted[index]
         ordered = (previous["home_identity"], previous["away_identity"]) == ids or (
-            norm(previous["home_team"]), norm(previous["away_team"])) == names
+            normalize_name(previous["home_team"]), normalize_name(previous["away_team"])) == names
         if (len(matches) != 1 or not ordered or previous["date"] != row["date"]
                 or previous["league"] != row["league"]
                 or (previous["home_score"], previous["away_score"]) != (row["home_score"], row["away_score"])):
@@ -115,7 +116,9 @@ def merge(rows, *, protected_count=0):
         if len(matches) == 1:
             for key in keys:
                 indexed.setdefault(key, index)
-    return [row for index, row in enumerate(accepted) if index not in disputed], duplicates, conflicts
+    if disputed:
+        accepted = [row for index, row in enumerate(accepted) if index not in disputed]
+    return accepted, duplicates, conflicts
 
 
 def _existing(store, bzz_scopes, scope):
@@ -152,7 +155,9 @@ def load_archive(*, daily_store=None):
             for partition, rejected in existing:
                 rows.extend(row for row in partition if row is not None)
                 quarantined += rejected
-        merged, duplicates, conflicts = merge((*rows, *staged))
+        cc0_rows = len(staged)
+        merged, duplicates, conflicts = merge(chain(rows, staged))
+        del rows, staged
         daily_count = daily_duplicates = daily_conflicts = 0
         daily_errors = Counter()
         if getenv("V6_DAILY_ARCHIVE_READ_ENABLED") == "1":
@@ -160,7 +165,7 @@ def load_archive(*, daily_store=None):
             daily_count = len(additions)
             if additions:
                 merged, daily_duplicates, daily_conflicts = merge(chain(merged, additions), protected_count=len(merged))
-        return merged, {"cc0_rows": len(staged), "daily_verified_rows": daily_count,
+        return merged, {"cc0_rows": cc0_rows, "daily_verified_rows": daily_count,
                         "daily_duplicates": daily_duplicates, "daily_conflicts": daily_conflicts,
                         "daily_errors": dict(daily_errors), "duplicates": duplicates, "score_or_identity_conflicts": conflicts,
                         "quarantined_bzzoiro": quarantined, "sources": dict(Counter(r["score_source"] for r in merged)),
