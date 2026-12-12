@@ -26,10 +26,11 @@ TECHNICAL_FIELDS = ("corners", "first_half_corners", "yellow_cards", "red_cards"
 class V66DailyWorker:
     """Isolated daily worker: fixtures, predictions, settlements, technical stats."""
 
-    def __init__(self, store: PersistentObjectStore, *, forecast_loader=None, outcome_loader=None) -> None:
+    def __init__(self, store: PersistentObjectStore, *, forecast_loader=None, outcome_loader=None, fixture_loader=None) -> None:
         self.store = store
         self.forecast_loader = forecast_loader
         self.outcome_loader = outcome_loader
+        self.fixture_loader = fixture_loader
 
     def run_day(self, day: date, *, now: datetime | None = None) -> dict[str, Any]:
         """Run the full isolated daily lifecycle for one day."""
@@ -99,7 +100,7 @@ class V66DailyWorker:
     # Step 1: fixture collection
     # ------------------------------------------------------------------
     def _collect_fixtures(self, day: date, now: datetime) -> list[dict[str, Any]]:
-        report = nearby_fixtures(day, now)
+        report = (self.fixture_loader or nearby_fixtures)(day, now)
         if report["failures"]:
             raise ValueError("FIXTURE_SOURCE_PARTIAL")
         return report["matches"]
