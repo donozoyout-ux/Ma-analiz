@@ -1,0 +1,56 @@
+name: V6 daily pipeline CI
+on:
+  pull_request:
+    branches: [codex/render-single-service]
+  push:
+    branches: [codex/v6-daily-data-pipeline]
+permissions:
+  contents: read
+concurrency:
+  group: v6-daily-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: v6_ci
+          POSTGRES_PASSWORD: v6_ci_test_only
+          POSTGRES_DB: ma_v6_daily_test
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U v6_ci -d ma_v6_daily_test"
+          --health-interval 5s
+          --health-timeout 4s
+          --health-retries 10
+    env:
+      V6_DAILY_TEST_POSTGRES_URL: postgresql+psycopg://v6_ci:v6_ci_test_only@127.0.0.1:5432/ma_v6_daily_test
+      AUTO_RETENTION_DELETE_ENABLED: 'false'
+      OPERATIONAL_DELETE_ENABLED: 'false'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python -m pip install -r requirements.txt 'moto[server,s3]==5.2.7'
+      - name: Install and replay the V6 schema on CI PostgreSQL
+        env:
+          V6_DAILY_DATABASE_URL: ${{ env.V6_DAILY_TEST_POSTGRES_URL }}
+          DATABASE_URL: ${{ env.V6_DAILY_TEST_POSTGRES_URL }}
+        run: |
+          python -m alembic upgrade head
+          python -m migrations.controlled.v6_daily --apply
+          python -m migrations.controlled.v6_daily --apply
+      - name: Run backend regressions and isolated PostgreSQL and S3 tests
+        run: python -m pytest -q

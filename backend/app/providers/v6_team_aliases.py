@@ -1,0 +1,36 @@
+"""Exact aliases checked against both fixture sources for the same ordered teams."""
+ALIASES = {
+    "en.pl": {
+        "fc liverpool": "liverpool fc",
+        "brentford f.c.": "brentford",
+        "fc arsenal": "arsenal",
+        "newcastle united fc": "newcastle united",
+        "tottenham hotspur fc": "tottenham hotspur",
+    },
+    "nl.1": {
+        "excelsior rotterdam": "excelsior",
+        "feyenoord rotterdam": "feyenoord",
+        "willem ii": "willem ii tilburg",
+    },
+    "uefa.ecl": {
+        "ajax amsterdam": "afc ajax",
+        "fc getafe": "getafe",
+        "atalanta bergamo": "atalanta",
+        "borac banja luka": "fk borac banja luka",
+        "zska sofia": "cska sofia",
+        "vv sint-truiden": "sint-truidense vv",
+        "hajduk split": "hnk hajduk split",
+        "fc nordsjaelland": "fc nordsjælland",
+        "kups kuopio": "kuopion palloseura",
+        "fc twente enschede": "fc twente",
+        "fk kairat": "fc kairat almaty",
+        "roter stern belgrad": "fk crvena zvezda",
+        "fc iberia 1999 tiflis": "fc iberia 1999",
+        "agf aarhus": "agf",
+        "brann": "sk brann",
+        "paphos fc": "pafos fc",
+        "heart of midlothian fc": "heart of midlothian",
+        "brighton & hove albion f.c.": "brighton & hove albion",
+        "fc kopenhagen": "fc københavn",
+    },
+}
