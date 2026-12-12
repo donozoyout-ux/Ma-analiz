@@ -69,7 +69,7 @@ NOW = datetime(2026, 12, 12, 9, tzinfo=timezone.utc)
 def test_worker_run_day_collects_and_captures(monkeypatch, tmp_path):
     """Worker toplayıcı: fixtures toplanır, skor yoksa prediction capture edilir."""
     store = make_store(tmp_path)
-    worker = V66DailyWorker(store)
+    worker = V66DailyWorker(store, forecast_loader=lambda *_: make_forecast(), outcome_loader=lambda *_: None)
 
     import app.jobs.v66_daily_worker as dw
     monkeypatch.setattr(dw, "nearby_fixtures",
@@ -141,11 +141,14 @@ def test_worker_settles_scored_match(monkeypatch, tmp_path):
                             "failures": [], "blocked_leagues": [],
                         })
 
+    # Single source score and missing outcome adapter must not settle a prediction.
     result = worker.run_day(date(2026, 12, 12), now=NOW)
 
-    assert result["status"] == "COMPLETED"
+    assert result["status"] == "PARTIAL"
     settle_step = [s for s in result["steps"] if s["step"] == "outcome_settlement"][0]
-    assert settle_step["count"] == 1
+    assert settle_step["count"] == 0
+    assert settle_step["status"] == "BLOCKED_SOURCE_ADAPTER"
+    assert not list(entries(store, "settlement"))
 
 
 def test_persistent_store_restart_safe(tmp_path):
@@ -272,3 +275,24 @@ def test_two_source_settlement_required(tmp_path):
     }
     with pytest.raises(ValueError, match="LEDGER_TWO_SOURCE_CLAIMS_REQUIRED"):
         settle(store, "twosrc-1", outcome, now=datetime(2026, 12, 12, 21, tzinfo=timezone.utc))
+
+
+def test_default_worker_does_not_invent_forecasts(monkeypatch, tmp_path):
+    import app.jobs.v66_daily_worker as dw
+    monkeypatch.setattr(dw, "nearby_fixtures", lambda *_: {
+        "matches": [make_fixture("m1")], "failures": [], "blocked_leagues": []})
+    store = make_store(tmp_path)
+    result = V66DailyWorker(store).run_day(date(2026, 12, 12), now=NOW)
+    assert result["status"] == "PARTIAL"
+    assert not list(entries(store, "prediction"))
+
+
+def test_store_exclusive_and_path_scope(tmp_path):
+    store = make_store(tmp_path)
+    store.put_object_if_absent("test/x.json", b"first", content_type="application/json")
+    with pytest.raises(FileExistsError):
+        store.put_object_if_absent("test/x.json", b"second", content_type="application/json")
+    assert store.get_object("test/x.json") == b"first"
+    for key in ("../outside", "/absolute", "nested/../../escape"):
+        with pytest.raises(ValueError, match="UNSAFE_OBJECT_KEY"):
+            store.get_object(key)
