@@ -32,11 +32,13 @@ def test_translated_name_preserves_archive_identity():
     assert p["technical"]["windows"]["5"]["metrics"]["red_cards"]["average"]==0
     assert p["strict_eligible"]==0
     assert row==original and job.ready.archive_key(row)==key
-def test_production_archive_preserves_zero_and_suppresses_missing(monkeypatch):
+def test_production_archive_preserves_zero_and_suppresses_missing(tmp_path):
     from datetime import date
 
-    from app.api import v6_preview
     from app.archive.v6_production import merge, project
+    from app.archive.v6_snapshot import SnapshotRepository, local_reader
+    from app.archive.v6_snapshot_analysis import FixtureSnapshot
+    from app.jobs.v6_model_snapshot import build
 
     common = {"league": "de.bl1", "season": "2025-2026", "date": "2026-04-12",
               "home_team": "Hamburger SV", "away_team": "FC Schalke 04"}
@@ -49,11 +51,12 @@ def test_production_archive_preserves_zero_and_suppresses_missing(monkeypatch):
     assert "home_red_cards" not in candidate
     assert merge([provider, {**candidate, "home_score": 1}]) == ([], 1, 1)
 
-    monkeypatch.setattr(v6_preview, "load_archive", lambda: (rows, {}))
-    archive = v6_preview.Archive(date(2026, 4, 13))
+    day = date(2026, 4, 13)
+    release = build(tmp_path, rows, {}, day, days=1)
+    repo = SnapshotRepository(local_reader(tmp_path), release["manifest_sha256"])
     fixture = {"date": "2026-04-13", "competition": "de.bl1",
                "teams": [{"team": common["home_team"]}, {"team": common["away_team"]}]}
-    result = archive.analyze(fixture, archive.today)
+    result = FixtureSnapshot(repo, day, fixture).public()
     team = result["teams"][0]
     assert team["status"] == "INSUFFICIENT_DATA"
     assert team["windows"]["5"]["matches"] == 1
@@ -82,8 +85,16 @@ def test_production_release_gate(monkeypatch):
         settings.operational_delete_enabled = True
         assert client.get("/api/v1/v6-preview").json() == {"detail": "V6_READ_ONLY_GUARDS_UNSAFE"}
         settings.operational_delete_enabled = False
-        monkeypatch.setattr(v6_preview, "snapshot", lambda _: None)
-        pending = client.get("/api/v1/v6-preview")
-        assert pending.status_code == 202
-        assert pending.json() == {"status": "V6_VERIFYING_R2"}
+        monkeypatch.delenv("V6_ANALYSIS_SNAPSHOT_SHA256", raising=False)
+        monkeypatch.delenv("V6_ANALYSIS_SNAPSHOT_CHANNEL", raising=False)
+        monkeypatch.setattr(v6_preview, "_bulletins", v6_preview.BoundedWork("test-v6-bulletin", 1, 2))
+        fixture = {"id": "fixture", "competition": "de.bl1", "teams": [{"team": "a"}, {"team": "b"}]}
+        monkeypatch.setattr(v6_preview, "bulletin", lambda day, now: ([fixture], [], {"status": "AVAILABLE"}))
+        feed = client.get("/api/v1/v6-preview")
+        assert feed.status_code == 200
+        assert feed.json()["fixtures"] == [fixture]
+        assert feed.json()["summary"]["status"] == "V6_BULLETIN_READY"
+        blocked = client.get("/api/v1/v6-preview", params={"fixture_id": "fixture"})
+        assert blocked.status_code == 503
+        assert blocked.json() == {"detail": "V6_R2_UNAVAILABLE"}
         assert client.post("/api/v1/v6-preview").status_code == 405

@@ -81,10 +81,10 @@ def source_for(league: str, season: str) -> Source:
     return source_versions(league, season)[-1]
 
 
-def text_matches(source: Source, raw: bytes) -> list[dict]:
+def text_matches(source: Source, raw: bytes, *, title=None, untimed_scores=False) -> list[dict]:
     """Read the pinned Football.TXT layouts, including dates marked TBC."""
     lines = raw.decode("utf-8-sig").splitlines()
-    title = {"it.1": "Serie A", "fr.1": "Ligue 1", "be.1": "Belgium First Division A"}[source.league]
+    title = title or {"it.1": "Serie A", "fr.1": "Ligue 1", "be.1": "Belgium First Division A"}[source.league]
     if not lines or not lines[0].startswith("= ") or title not in lines[0]:
         raise ValueError("UNEXPECTED_SOURCE_HEADER")
     rows = []
@@ -112,7 +112,7 @@ def text_matches(source: Source, raw: bytes) -> list[dict]:
                     away = away[:result.start()]
             elif result := re.search(rf"\s+{score_pattern}\s+", fixture):
                 home, away = fixture[:result.start()], fixture[result.end():]
-                if not re.match(r"^\d{2}:\d{2}\s", line):
+                if not untimed_scores and not re.match(r"^\d{2}:\d{2}\s", line):
                     continue
             else:
                 continue

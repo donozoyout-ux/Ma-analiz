@@ -2,21 +2,23 @@
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
-from functools import partial
+from functools import lru_cache, partial
+from itertools import chain
 import json
+from os import getenv
 import re
 from threading import local
 
 from botocore.config import Config
 
 from app.api.european_league_r2 import read_season
-from app.archive import v6_cc0
+from app.archive import v6_cc0, v6_daily
 from app.archive.bzzoiro_reader import read_r2_bzzoiro_archive
 from app.archive.team_identity import resolve_verified_team_id
 from app.jobs.archive_inventory import read_legacy
 from app.jobs.european_league_r2 import BUCKET, LEAGUES, source_block, source_for
 from app.jobs.v511_inventory import norm, pair
-from app.storage.r2 import R2ObjectStore
+from app.storage.r2 import ObjectInfo, R2ObjectStore
 
 SEASONS = ("2024-2025", "2025-2026", "2026-2027")
 BZZ_MANIFEST = re.compile(r"bzzoiro/archive/season=([^/]+)/league=([^/]+)/manifest\.json")
@@ -41,6 +43,17 @@ class ArchiveStore(R2ObjectStore):
 
     def list_objects(self, prefix):
         return self.list_objects_bounded(prefix, 1000)
+
+
+    def list_daily_objects(self, prefix, limit):
+        paginator = self.client.get_paginator("list_objects_v2")
+        entries = []
+        for page in paginator.paginate(Bucket=self.bucket, Prefix=prefix):
+            entries.extend(ObjectInfo(item["Key"], item["Size"]) for item in page.get("Contents", [])
+                           if item["Key"].endswith(("/manifest.json", "/quarantine.json")))
+            if len(entries) > 2 * limit:
+                raise ValueError("V6_DAILY_MANIFEST_LIMIT")
+        return entries
 
 
 def team_identity(league, team, provider_id=None):
@@ -69,15 +82,16 @@ def project(row, source):
     return result
 
 
-def merge(rows):
+def merge(rows, *, protected_count=0):
     """Use two exact identity keys, each independent of home/away orientation."""
     indexed = {}
+    normalize_name = lru_cache(maxsize=8192)(norm)
     accepted = []
     disputed = set()
     duplicates = conflicts = 0
     for row in rows:
         prefix = (row["league"], row["date"])
-        names = tuple(norm(row[f"{side}_team"]) for side in ("home", "away"))
+        names = tuple(normalize_name(row[f"{side}_team"]) for side in ("home", "away"))
         ids = tuple(row[f"{side}_identity"] for side in ("home", "away"))
         keys = [(*prefix, "name", *sorted(names)), (*prefix, "identity", *sorted(ids))]
         if "provider_match_id" in row:
@@ -92,17 +106,19 @@ def merge(rows):
         index = min(matches)
         previous = accepted[index]
         ordered = (previous["home_identity"], previous["away_identity"]) == ids or (
-            norm(previous["home_team"]), norm(previous["away_team"])) == names
+            normalize_name(previous["home_team"]), normalize_name(previous["away_team"])) == names
         if (len(matches) != 1 or not ordered or previous["date"] != row["date"]
                 or previous["league"] != row["league"]
                 or (previous["home_score"], previous["away_score"]) != (row["home_score"], row["away_score"])):
             conflicts += 1
-            disputed.update(matches)
+            disputed.update(index for index in matches if index >= protected_count)
         # The first source owns the observation when the scores agree.
         if len(matches) == 1:
             for key in keys:
                 indexed.setdefault(key, index)
-    return [row for index, row in enumerate(accepted) if index not in disputed], duplicates, conflicts
+    if disputed:
+        accepted = [row for index, row in enumerate(accepted) if index not in disputed]
+    return accepted, duplicates, conflicts
 
 
 def _existing(store, bzz_scopes, scope):
@@ -118,7 +134,7 @@ def _existing(store, bzz_scopes, scope):
     return rows, quarantined
 
 
-def load_archive():
+def load_archive(*, daily_store=None):
     store = ArchiveStore(client_config=Config(connect_timeout=4, read_timeout=8, max_pool_connections=8,
                                               retries={"total_max_attempts": 2}))
     try:
@@ -139,8 +155,19 @@ def load_archive():
             for partition, rejected in existing:
                 rows.extend(row for row in partition if row is not None)
                 quarantined += rejected
-        merged, duplicates, conflicts = merge((*rows, *staged))
-        return merged, {"cc0_rows": len(staged), "duplicates": duplicates, "score_or_identity_conflicts": conflicts,
+        cc0_rows = len(staged)
+        merged, duplicates, conflicts = merge(chain(rows, staged))
+        del rows, staged
+        daily_count = daily_duplicates = daily_conflicts = 0
+        daily_errors = Counter()
+        if getenv("V6_DAILY_ARCHIVE_READ_ENABLED") == "1":
+            additions = list(v6_daily.read_daily(daily_store or store, errors=daily_errors))
+            daily_count = len(additions)
+            if additions:
+                merged, daily_duplicates, daily_conflicts = merge(chain(merged, additions), protected_count=len(merged))
+        return merged, {"cc0_rows": cc0_rows, "daily_verified_rows": daily_count,
+                        "daily_duplicates": daily_duplicates, "daily_conflicts": daily_conflicts,
+                        "daily_errors": dict(daily_errors), "duplicates": duplicates, "score_or_identity_conflicts": conflicts,
                         "quarantined_bzzoiro": quarantined, "sources": dict(Counter(r["score_source"] for r in merged)),
                         "technical_licences": sorted({r["technical_licence"] for r in merged if "technical_licence" in r})}
     finally:
