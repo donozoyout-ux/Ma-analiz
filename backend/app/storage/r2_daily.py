@@ -78,6 +78,7 @@ def prepare(day, report, observed_at):
         # Preserve the source status. Never turn a reported score into FINAL.
         cleaned.append({k: row[k] for k in (
             "id", "league_id", "league_name", "season", "date", "home_team", "away_team",
+            "home_provider_team_id", "away_provider_team_id", "provider_season_id", "provider_status",
             "source", "source_match_id", "source_url", "licence", "licence_url",
             "source_observed_at", "status",
         ) if k in row} | {k: row.get(k) for k in (

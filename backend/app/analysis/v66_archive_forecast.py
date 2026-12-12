@@ -26,6 +26,18 @@ def model_hash():
         sha256(path.read_bytes()).hexdigest() for path in files]})).hexdigest()
 
 
+def form_windows(history):
+    result = {}
+    for size in (5, 10, 20):
+        rows = list(history)[-size:]
+        result[str(size)] = {
+            "played": len(rows), "wins": sum(g > c for _, g, c, *_ in rows),
+            "draws": sum(g == c for _, g, c, *_ in rows),
+            "losses": sum(g < c for _, g, c, *_ in rows),
+            "goals_for": sum(r[1] for r in rows), "goals_against": sum(r[2] for r in rows)}
+    return result
+
+
 def build_forecast(fixture, rows, archive_sha, bulletin, *, now):
     """Return None for unavailable identity or insufficient past evidence."""
     require_hash(archive_sha)
@@ -66,6 +78,11 @@ def build_forecast(fixture, rows, archive_sha, bulletin, *, now):
         verified = resolve_verified_team_id(league, name)
         if verified is not None:
             ids.add(str(verified))
+        native = selected.get(side + "_provider_team_id")
+        if native is not None:
+            if selected["source"] != "bzzoiro" or ids - {str(native)}:
+                return None
+            ids.add(str(native))
         if len(ids) != 1:
             return None
         identities.append((league, "bzzoiro", ids.pop()))
@@ -136,5 +153,7 @@ def build_forecast(fixture, rows, archive_sha, bulletin, *, now):
             "model_sha256": model_hash(), "evidence_observed_at": latest.isoformat(),
             "history_sha256": sha256(canonical(used)).hexdigest(),
             "history_matches": len(used), "team_samples": [len(history[h]), len(history[a])],
+            "teams": [{"id": t[2], "elo": replay.rating[t], "form": form_windows(history[t])}
+                      for t in (h, a)],
             "output": output, "publishable": False,
             "evidence": "MANIFEST_INTEGRITY_SOURCE_REPORTED_EXPERIMENTAL"}

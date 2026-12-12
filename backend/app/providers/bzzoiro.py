@@ -393,6 +393,14 @@ class BzzoiroProvider:
             raise ProviderInvalidResponse("PROVIDER_INVALID_RESPONSE: Bzzoiro event detail is not an object")
         return payload
 
+    def get_referee(self, referee_id: int) -> dict:
+        if type(referee_id) is not int or referee_id < 1:
+            raise ProviderInvalidResponse("INVALID_REFEREE_ID")
+        payload = self._get(f"referees/{referee_id}/")
+        if not isinstance(payload, dict) or payload.get("id") != referee_id:
+            raise ProviderInvalidResponse("INVALID_REFEREE_RESPONSE")
+        return payload
+
     def get_event_statistics(self, event_id: str) -> dict | None:
         if not str(event_id).strip():
             raise ProviderInvalidResponse("PROVIDER_INVALID_RESPONSE: Bzzoiro event ID is required")
