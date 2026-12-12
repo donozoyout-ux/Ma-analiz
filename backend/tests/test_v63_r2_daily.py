@@ -95,3 +95,46 @@ def test_daily_source_mode_never_opens_sql(monkeypatch):
     assert result["sql_coverage"]["status"] == "DISABLED_R2_ONLY"
     assert result["sql_coverage"]["active_matches"] is None
     assert result["fixture_storage_mode"] == "R2_SOURCE_ONLY"
+
+
+def test_r2_only_snapshot_read_and_freshness(monkeypatch):
+    from app.api import daily_prediction as api
+    store = InMemoryObjectStore()
+    report = bulletin()
+    rehearse_snapshot(store, DAY, report, NOW)
+    read = api.stored_fixtures(store, DAY, NOW)
+    assert read["fixture_read_source"] == "R2_VERIFIED_SNAPSHOT"
+    assert read["matches"][0]["id"] == "offline-fixture"
+    assert read["verification"] == "SOURCE_REPORTED_NOT_INDEPENDENT_FINAL"
+    assert api.stored_fixtures(store, DAY, NOW + timedelta(minutes=16)) is None
+    monkeypatch.setattr(api, "source_block", lambda *_: "BLOCKED_SOURCE_LICENSE")
+    with pytest.raises(ValueError, match="BULLETIN_SOURCE_SCOPE_BLOCKED"):
+        api.stored_fixtures(store, DAY, NOW)
+
+
+def test_sql_dependencies_disabled_in_r2_only(monkeypatch):
+    from fastapi import HTTPException
+    from app.api import daily_prediction, match_center
+    from app.db import session
+    monkeypatch.setenv("MA_ANALIZ_STORAGE_MODE", "r2_only")
+    def forbidden(*args, **kwargs):
+        pytest.fail("Unexpected SQL connection")
+    monkeypatch.setattr(daily_prediction, "read_db", forbidden)
+    monkeypatch.setattr(match_center, "read_engine", forbidden)
+    assert daily_prediction.publication_rows(DAY) == {}
+    for dependency in (session.get_db, match_center.read_db):
+        with pytest.raises(HTTPException) as error:
+            next(dependency())
+        assert error.value.status_code == 503
+        assert error.value.detail == "POSTGRES_DISABLED_R2_ONLY"
+
+
+def test_r2_only_web_mutation_blocked(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.main import app
+    monkeypatch.setenv("MA_ANALIZ_STORAGE_MODE", "r2_only")
+    with TestClient(app) as client:
+        assert client.get("/health/live").status_code == 200
+        response = client.post("/api/v1/system/connections")
+        assert response.status_code == 405
+        assert response.json()["detail"] == "READ_ONLY_BETA"
