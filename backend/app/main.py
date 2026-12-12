@@ -17,6 +17,7 @@ from app.api.daily_prediction import (
 from app.api.r2_match_analysis import router as r2_match_analysis_router
 from app.api.team_performance_r2 import router as r2_team_performance_router
 from app.api.local_archive import router as local_archive_router
+from app.api.v65_prediction import router as v65_prediction_router
 from app.api.bundesliga_analysis import router as bundesliga_analysis_router
 from app.api.bundesliga_analysis import multi_router as league_performance_router
 from app.core.config import get_settings
@@ -60,6 +61,7 @@ app.include_router(fixture_router, prefix="/api/v1")
 app.include_router(r2_match_analysis_router, prefix="/api/v1")
 app.include_router(r2_team_performance_router, prefix="/api/v1")
 app.include_router(local_archive_router, prefix="/api/v1")
+app.include_router(v65_prediction_router, prefix="/api/v1")
 
 app.include_router(bundesliga_analysis_router, prefix="/api/v1")
 app.include_router(league_performance_router, prefix="/api/v1")
