@@ -103,7 +103,8 @@ def test_worker_run_day_collects_and_captures(monkeypatch, tmp_path):
 def test_worker_idempotency_no_duplicate_writes(monkeypatch, tmp_path):
     """Aynı gün iki kez çalıştırıldığında prediction çatlamaz."""
     store = make_store(tmp_path)
-    worker = V66DailyWorker(store)
+    worker = V66DailyWorker(store, forecast_loader=lambda *_: make_forecast(),
+                            outcome_loader=lambda *_: None)
 
     import app.jobs.v66_daily_worker as dw
     monkeypatch.setattr(dw, "nearby_fixtures",
