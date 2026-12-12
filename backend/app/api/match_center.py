@@ -1,5 +1,6 @@
 """Bounded, read-only SQL + ledger/index-addressed R2 match views. No ingest or analysis runs."""
 from functools import lru_cache
+from os import getenv
 from datetime import date, datetime, time as day_time, timedelta, timezone
 import hashlib
 import json
@@ -51,6 +52,8 @@ def read_engine():
 
 def read_db():
     """Reuse application's pool; fail boundedly instead of holding health-check workers."""
+    if getenv("MA_ANALIZ_STORAGE_MODE") == "r2_only":
+        raise unavailable("POSTGRES_DISABLED_R2_ONLY")
     try:
         # A dedicated connection is returned on every outcome, never committed.
         with read_engine().connect() as conn:
