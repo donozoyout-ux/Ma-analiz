@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timezone
 from functools import lru_cache, partial
+from os import getenv
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -233,6 +234,12 @@ def reconcile_active(report, rows):
 
 
 def with_active_fixtures(report, day, now):
+    # V6.3 opt-in: daily fixtures already have source/R2 evidence. Do not
+    # attempt PostgreSQL reconciliation in the source-only read path.
+    if getenv("MA_ANALIZ_STORAGE_MODE") == "r2_only":
+        return {**report, "fixture_storage_mode": "R2_SOURCE_ONLY",
+                "sql_coverage": {"status": "DISABLED_R2_ONLY", "active_matches": None,
+                                 "linked_matches": None, "unmatched_matches": None}}
     start, end = day_bounds(day, now=now)
     try:
         with contextmanager(read_db)() as session:
