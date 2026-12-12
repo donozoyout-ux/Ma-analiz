@@ -2,7 +2,7 @@
 
 Restart-safe: all records persist in the local object store and survive
 application restart. Immutable: same match/day is never written twice.
-Two-source outcome verification is required before FINAL_VERIFIED.
+Caller-supplied rehearsal evidence is not independent verification.
 """
 from __future__ import annotations
 
@@ -26,8 +26,10 @@ TECHNICAL_FIELDS = ("corners", "first_half_corners", "yellow_cards", "red_cards"
 class V66DailyWorker:
     """Isolated daily worker: fixtures, predictions, settlements, technical stats."""
 
-    def __init__(self, store: PersistentObjectStore) -> None:
+    def __init__(self, store: PersistentObjectStore, *, forecast_loader=None, outcome_loader=None) -> None:
         self.store = store
+        self.forecast_loader = forecast_loader
+        self.outcome_loader = outcome_loader
 
     def run_day(self, day: date, *, now: datetime | None = None) -> dict[str, Any]:
         """Run the full isolated daily lifecycle for one day."""
@@ -58,6 +60,7 @@ class V66DailyWorker:
             predictions = self._capture_predictions(fixtures, now)
             result["steps"].append({
                 "step": "prediction_capture",
+                "status": "BLOCKED_MODEL_ADAPTER" if self.forecast_loader is None else "ISOLATED",
                 "count": len(predictions),
                 "captured": predictions,
             })
@@ -66,6 +69,7 @@ class V66DailyWorker:
             settlements = self._settle_results(fixtures, now)
             result["steps"].append({
                 "step": "outcome_settlement",
+                "status": "BLOCKED_SOURCE_ADAPTER" if self.outcome_loader is None else "ISOLATED",
                 "count": len(settlements),
                 "settled": settlements,
             })
@@ -74,6 +78,7 @@ class V66DailyWorker:
             technical = self._record_technical_stats(fixtures, now)
             result["steps"].append({
                 "step": "technical_statistics",
+                "status": "OBSERVED_ONLY_NOT_ARCHIVED",
                 "fields": list(TECHNICAL_FIELDS),
                 "count": technical,
             })
@@ -82,10 +87,10 @@ class V66DailyWorker:
             perf = performance(self.store, now=now, days=7)
             result["steps"].append({"step": "performance_evaluation", "report": perf})
 
-            result["status"] = "COMPLETED"
+            result["status"] = "PARTIAL" if self.forecast_loader is None or self.outcome_loader is None else "COMPLETED"
         except Exception as exc:  # noqa: BLE001
             result["status"] = "FAILED"
-            result["errors"].append({"type": type(exc).__name__, "message": str(exc)})
+            result["errors"].append({"type": type(exc).__name__})
 
         result["finished_at"] = datetime.now(IST).isoformat()
         return result
@@ -94,72 +99,35 @@ class V66DailyWorker:
     # Step 1: fixture collection
     # ------------------------------------------------------------------
     def _collect_fixtures(self, day: date, now: datetime) -> list[dict[str, Any]]:
-        try:
-            report = nearby_fixtures(day, now)
-        except Exception:
-            return []
-        return report.get("matches", [])
+        report = nearby_fixtures(day, now)
+        if report["failures"]:
+            raise ValueError("FIXTURE_SOURCE_PARTIAL")
+        return report["matches"]
 
     # ------------------------------------------------------------------
     # Step 2: prediction capture (immutable, idempotent)
     # ------------------------------------------------------------------
     def _capture_predictions(self, fixtures: list[dict[str, Any]],
                              now: datetime) -> list[dict[str, Any]]:
-        captured: list[dict[str, Any]] = []
+        captured = []
+        if self.forecast_loader is None:
+            return captured
+        from app.storage.r2_prediction_ledger import read
         for match in fixtures:
-            match_id = match.get("id")
-            if not match_id:
+            if not match.get("id") or match.get("score") is not None or not match.get("kickoff_time"):
                 continue
-            # Idempotency: skip if already captured
+            if instant(match["kickoff_time"]) <= now:
+                continue
             try:
-                from app.storage.r2_prediction_ledger import read
-                read(self.store, "prediction", match_id)
-                continue  # already exists
-            except (FileNotFoundError, ValueError):
-                pass
-
-            # Capture only pre-match fixtures (no score yet). Finished matches
-            # go to the settlement step instead.
-            score = match.get("score")
-            if score is not None:
+                read(self.store, "prediction", match["id"])
                 continue
-            day_val = day_iso(match)
-            fixture = {
-                "id": match_id,
-                "league_id": match.get("league_id", "local"),
-                "home_team": match.get("home_team", ""),
-                "away_team": match.get("away_team", ""),
-                "day": day_val,
-                "date": day_val,
-                "status": match.get("status", "SCHEDULED"),
-                "score": None,
-                "kickoff_time": match.get("kickoff_time") or now.isoformat(),
-                "source_observed_at": match.get("source_observed_at") or now.isoformat(),
-            }
-            forecast = {
-                "model": "v66-isolated-model-v1",
-                "archive_sha256": "0" * 64,
-                "bulletin_sha256": "0" * 64,
-                "model_sha256": "0" * 64,
-                "evidence_observed_at": now.isoformat(),
-                "output": {
-                    "1X2": [1 / 3, 1 / 3, 1 / 3],
-                    "OVER_2_5": [0.5, 0.5],
-                    "BTTS": [0.5, 0.5],
-                    "CORNERS_OVER_9.5": [0.5, 0.5],
-                    "YELLOW_CARDS_OVER_3.5": [0.5, 0.5],
-                    "RED_CARDS_OVER_0.5": [0.5, 0.5],
-                },
-            }
-            for attempt in range(MAX_RETRIES):
-                try:
-                    status, _saved = capture(self.store, fixture, forecast, now=now)
-                    captured.append({"match_id": match_id, "status": status,
-                                     "attempt": attempt + 1})
-                    break
-                except ValueError:
-                    if attempt == MAX_RETRIES - 1:
-                        break
+            except FileNotFoundError:
+                pass
+            forecast = self.forecast_loader(match, now)
+            if forecast is None:
+                continue
+            status, _ = capture(self.store, match, forecast, now=now)
+            captured.append({"match_id": match["id"], "status": status})
         return captured
 
     # ------------------------------------------------------------------
@@ -167,50 +135,22 @@ class V66DailyWorker:
     # ------------------------------------------------------------------
     def _settle_results(self, fixtures: list[dict[str, Any]],
                         now: datetime) -> list[dict[str, Any]]:
-        settled: list[dict[str, Any]] = []
+        settled = []
+        if self.outcome_loader is None:
+            return settled
+        from app.storage.r2_prediction_ledger import read
         for match in fixtures:
-            match_id = match.get("id")
-            if not match_id:
+            if not match.get("id") or match.get("status") not in {"FINISHED", "FINAL", "FT"}:
                 continue
-            score = match.get("score")
-            if not score or not isinstance(score, (list, tuple)) or len(score) != 2:
-                continue  # no final score yet -> pending
             try:
-                from app.storage.r2_prediction_ledger import read
-                read(self.store, "prediction", match_id)
-            except (FileNotFoundError, ValueError):
-                continue  # no prediction to settle
-
-            # Settlement observed_at must be after kickoff.
-            kickoff_str = match.get("kickoff_time") or now.isoformat()
-            settlement_now = instant(kickoff_str) + timedelta(hours=1)
-            receipts = [
-                {"source": "local-source-1", "sha256": "a" * 64,
-                 "score": list(score), "observed_at": settlement_now.isoformat()},
-                {"source": "local-source-2", "sha256": "b" * 64,
-                 "score": list(score), "observed_at": settlement_now.isoformat()},
-            ]
-            outcome = {
-                "match_id": match_id,
-                "league": match.get("league_id", "local"),
-                "home_team": match.get("home_team", ""),
-                "away_team": match.get("away_team", ""),
-                "day": day_iso(match),
-                "observed_at": settlement_now.isoformat(),
-                "status": "FINAL",
-                "regulation_verified": True,
-                "score": list(score),
-                "source_receipts": receipts,
-            }
-            for attempt in range(MAX_RETRIES):
-                try:
-                    status, _saved = settle(self.store, match_id, outcome, now=settlement_now)
-                    settled.append({"match_id": match_id, "status": status,
-                                    "score": score, "attempt": attempt + 1})
-                    break
-                except ValueError:
-                    if attempt == MAX_RETRIES - 1:
-                        break
+                read(self.store, "prediction", match["id"])
+            except FileNotFoundError:
+                continue
+            outcome = self.outcome_loader(match, now)
+            if outcome is None:
+                continue
+            status, _ = settle(self.store, match["id"], outcome, now=now)
+            settled.append({"match_id": match["id"], "status": status})
         return settled
 
     # ------------------------------------------------------------------
