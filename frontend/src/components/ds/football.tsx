@@ -24,7 +24,7 @@ function BadgeImage({name, short, size, src}: {name:string; short:string; size:'
       )}
     >
       {(!loaded || failed) && short}
-      {src && !failed && <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onLoad={()=>setLoaded(true)} onError={()=>setFailed(true)} className={cn('absolute inset-0 size-full object-contain p-1', !loaded && 'opacity-0')}/>}
+      {src && !failed && <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onLoad={e=>{if(e.currentTarget.naturalWidth<=1||e.currentTarget.naturalHeight<=1)setFailed(true);else setLoaded(true)}} onError={()=>setFailed(true)} className={cn('absolute inset-0 size-full object-contain p-1', !loaded && 'opacity-0')}/>}
     </span>
   )
 }
