@@ -20,6 +20,14 @@ const mock=createServer((req,res)=>{
   let body={}
   if(req.method!=='GET' && req.method!=='HEAD'){res.writeHead(405).end();return}
   if(u.pathname.endsWith('/fixtures/daily'))body={matches:u.searchParams.get('day')===date?[first,second]:[]}
+  else if(u.pathname.endsWith('/h2h')){
+    const empty={avg:null,total:null,samples:0}
+    const w={played:0,team_a_wins:0,team_b_wins:0,draws:0,over_15:0,over_25:0,over_35:0,
+      btts:0,goals_for:0,goals_against:0,referee_samples:0,referees:[],
+      corners:empty,first_half_corners:empty,yellow_cards:empty,red_cards:empty}
+    body={team_a:{name:u.searchParams.get('home_team')},team_b:{name:u.searchParams.get('away_team')},
+      windows:{all:w,5:w,10:w,20:w},matches:[],total_h2h:0,note:'Sentetik test'}
+  }
   else if(u.pathname.endsWith('/local-archive'))body={items:[],partitions:[],manifest:'test'}
   else if(u.pathname.includes('/local-archive/')){
     const f=u.pathname.endsWith(first.id)?first:second
@@ -64,6 +72,7 @@ try{
     await evaluate('(()=>{const e=document.createElement("div");e.textContent="SENTETİK TEST — GERÇEK MAÇ DEĞİL";e.style.cssText="position:fixed;bottom:8px;right:8px;background:#111;color:#fff;padding:6px;z-index:9999";document.body.append(e)})()')
     const shot=await call('Page.captureScreenshot',{format:'png'})
     await writeFile('reports/v72-odds/'+width+'.png',Buffer.from(shot.data,'base64'))
+    await wait('document.body.innerText.includes("Filtreye uyan geçmiş karşılaşma bulunamadı")')
     await click('Gol');await wait('document.body.innerText.includes("Gol · 2,5")')
     await click('Korner');await wait('document.body.innerText.includes("Model verisi yetersiz")')
     await click('Muhtemel Skor');await wait('document.body.innerText.includes("tek bir skor oranı değildir")')

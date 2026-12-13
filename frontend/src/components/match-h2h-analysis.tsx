@@ -111,6 +111,8 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
     const res = await fetch(`/api/v1/h2h?${params.toString()}`, { cache: "no-store", signal });
     if (!res.ok) throw new Error("Karşılıklı geçmiş yüklenemedi");
     const json = await res.json();
+    if (!json?.windows?.[filters.window] || !Array.isArray(json.matches) || !json.team_a || !json.team_b)
+      throw new Error("Geçmiş yanıtı doğrulanamadı");
     if (!signal.aborted) setData(json);
   }, [match.id, match.home_team, match.away_team, leagueKey, match.start_time, filters]);
 
