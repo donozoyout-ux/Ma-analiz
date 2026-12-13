@@ -105,7 +105,7 @@ export default function AnalystPage({
                 <FormStrip form={home.form} label={home.name} />
               </div>
               <span className="md:order-last">
-                <TeamBadge name={home.name} short={home.short} size="lg" />
+                <TeamBadge name={home.name} short={home.short} size="lg" logoUrl={data?.teams[0]?.logo_url} />
               </span>
             </div>
 
@@ -127,7 +127,7 @@ export default function AnalystPage({
             </div>
 
             <div className="flex items-center gap-3">
-              <TeamBadge name={away.name} short={away.short} size="lg" />
+              <TeamBadge name={away.name} short={away.short} size="lg" logoUrl={data?.teams[1]?.logo_url} />
               <div className="flex min-w-0 flex-col gap-1.5">
                 <p className="truncate text-lg font-semibold md:text-xl">{away.name}</p>
                 <FormStrip form={away.form} label={away.name} />
