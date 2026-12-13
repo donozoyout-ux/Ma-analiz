@@ -209,6 +209,8 @@ def fixture_status() -> dict:
 
 
 _BZZO_SEASONS = ("2024-2025", "2025-2026", "2026-2027")
+_DOMESTIC_LEAGUES = ("de.bl1", "en.pl", "es.1", "it.1", "fr.1", "be.1", "tr.1")
+_EUROPEAN_CUP_LEAGUES = ("uefa.cl", "uefa.el", "uefa.ecl")
 
 
 class _R2ReadOnlyStore:
@@ -246,20 +248,32 @@ def _get_r2_store() -> _R2ReadOnlyStore:
 def _load_league_rows(league: str) -> list[dict]:
     """Read-only: normalized bzzoiro rows for one league from production R2.
 
-    Uses read_r2_bzzoiro_archive with SHA-256 manifest verification.
-    No local file dependency; no R2 writes.
+    Also reads related leagues so H2H can span domestic and European cup
+    competitions (e.g. two Bundesliga teams that also met in the Champions
+    League). No local file dependency; no R2 writes.
     """
     from app.archive.bzzoiro_reader import read_r2_bzzoiro_archive
 
     rows: list[dict] = []
     store = _get_r2_store()
-    for season in _BZZO_SEASONS:
-        try:
-            result = read_r2_bzzoiro_archive(store, league, season)
-        except ValueError:
-            # Blocked license or missing partition: skip gracefully
-            continue
-        rows.extend(result.rows)
+
+    # Determine which leagues to read: always the requested league, plus
+    # European cups when the request is domestic, plus domestic leagues when
+    # the request is a European cup.
+    leagues_to_read = {league}
+    if league in _DOMESTIC_LEAGUES:
+        leagues_to_read.update(_EUROPEAN_CUP_LEAGUES)
+    elif league in _EUROPEAN_CUP_LEAGUES:
+        leagues_to_read.update(_DOMESTIC_LEAGUES)
+
+    for lg in leagues_to_read:
+        for season in _BZZO_SEASONS:
+            try:
+                result = read_r2_bzzoiro_archive(store, lg, season)
+            except ValueError:
+                # Blocked license or missing partition: skip gracefully
+                continue
+            rows.extend(result.rows)
     return rows
 
 

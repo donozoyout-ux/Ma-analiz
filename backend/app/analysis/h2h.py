@@ -208,6 +208,9 @@ def _completed_before(rows: Iterable[dict[str, Any]], as_of: datetime) -> list[d
 
     Excludes the analyzed match itself by provider_match_id when provided via
     ``exclude_id`` on the row.
+
+    A row is only included if its score was observed (observed_at) at-or-before
+    as_of, preventing future-corrected scores from leaking into historical H2H.
     """
     if as_of.tzinfo is None or as_of.utcoffset() is None:
         raise ValueError("as_of must include a timezone")
@@ -220,6 +223,9 @@ def _completed_before(rows: Iterable[dict[str, Any]], as_of: datetime) -> list[d
         if _score_pair(row) is None:
             continue
         if str(row.get("status", "FINISHED")).upper() not in {"FINISHED", "FT", "FINAL", "AET", "PEN"}:
+            continue
+        observed = _parse_utc(row.get("observed_at") or row.get("technical_observed_at"))
+        if observed is None or observed > cutoff:
             continue
         out.append(row)
     out.sort(key=lambda r: _parse_utc(r.get("kickoff_utc") or r.get("date") or r.get("start_time")) or datetime.min.replace(tzinfo=timezone.utc))

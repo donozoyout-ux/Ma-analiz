@@ -20,6 +20,7 @@ from app.jobs.european_league_r2 import BUCKET, source_block
 from app.storage import v6610
 from app.storage.r2 import R2ObjectStore
 from app.storage.r2_daily import canonical
+from app.archive.versioned_archive import get_approved_sha
 from local_archive import archive as load_local_parquet, profile, PIN, FIELDS
 
 router = APIRouter(tags=["Verified archive"])
@@ -84,7 +85,7 @@ def _r2_archive(usage=None):
         # Fingerprint the verified partition checksums; not an independent source certificate.
         manifest = sha256(canonical([{"league": p["league"], "season": p["season"], "sha256": p["sha256"]}
                                     for p in parts if p.get("sha256")])).hexdigest()
-        if snapshot is not None and (manifest != v6610.HISTORY_SHA or len(matches) != 5264):
+        if snapshot is not None and (manifest != get_approved_sha("v7.1.4") or len(matches) != 6472):
             raise ValueError("HISTORY_PIN")
         return matches, parts, manifest, "R2_MANIFEST_VERIFIED"
     finally:

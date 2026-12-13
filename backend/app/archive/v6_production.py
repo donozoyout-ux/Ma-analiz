@@ -133,7 +133,7 @@ def load_archive():
                 bzz_scopes.add((league, season))
         scopes = [(league, season) for season in SEASONS for league in LEAGUES if not source_block(league, season)]
         with ThreadPoolExecutor(max_workers=8, thread_name_prefix="v6-r2") as executor:
-            staged = read_approved(store, "v7.1.3",
+            staged = read_approved(store, "v7.1.4",
                                      project=partial(project, source="CC0_PACKAGE"), executor=executor)
             existing = executor.map(partial(_existing, store, bzz_scopes), scopes)
             rows, quarantined = [], 0

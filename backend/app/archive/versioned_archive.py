@@ -12,18 +12,18 @@ from __future__ import annotations
 from hashlib import sha256
 from typing import Any
 
-from app.archive.v6_cc0 import read_objects, APPROVED_MANIFEST_SHA256 as _CC0_SHA
+from app.archive.v6_cc0 import read_objects
 
 # Approved archive versions. Each entry pins:
 #   sha256   - SHA-256 of the archive manifest object in R2
 #   match_count - number of matches the manifest covers (sanity check)
 #   approved_at - ISO date the version was approved
 KNOWN_VERSIONS: dict[str, dict[str, Any]] = {
-    "v7.1.3": {
-        "sha256": _CC0_SHA,
-        "match_count": 5264,
+    "v7.1.4": {
+        "sha256": "e7ce7e1aa5b54b64d2abaef420bcf61502ab6703fdb21b73fa57054bb3e445f7",
+        "match_count": 6472,
         "approved_at": "2026-12-13",
-        "note": "V6 CC0 score-only candidate package (approved historical baseline).",
+        "note": "V7.1.3 merged archive: 5,680 existing + 792 newly collected 2026-2027 matches, all referee names applied.",
     },
 }
 

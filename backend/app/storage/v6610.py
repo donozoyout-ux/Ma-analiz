@@ -15,7 +15,7 @@ from app.storage.r2_daily import canonical, instant
 from app.storage.r2_prediction_ledger import validate_probabilities
 
 INDEX_SHA = "6de2de0bd20d2e060825203e97daf0b04867e0a09cebdc99476e862a2c95d44a"
-HISTORY_SHA = "3062ab18ae95057a0dfb33d74fd8a7d97e9a5d5902a01f395253f1fe0f710949"
+HISTORY_SHA = "e7ce7e1aa5b54b64d2abaef420bcf61502ab6703fdb21b73fa57054bb3e445f7"
 _lock = Lock()
 
 

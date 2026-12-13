@@ -99,9 +99,9 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
       away_team: match.away_team,
       league: leagueKey,
       as_of: match.start_time,
-      window: filters.window,
-      venue: filters.venue,
     });
+    if (filters.window !== "all") params.set("window", filters.window);
+    if (filters.venue !== "all") params.set("venue", filters.venue);
     if (filters.competition) params.set("competition", filters.competition);
     if (filters.season) params.set("season", filters.season);
     if (filters.date_from) params.set("date_from", filters.date_from);
