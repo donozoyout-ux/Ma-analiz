@@ -11,6 +11,8 @@ import { StatusPill, Tag, type Tone } from '@/components/ds/status'
 import { EligibilityPill, MatchStatusLabel } from '@/components/match/match-parts'
 import { MatchPicker } from '@/components/analyst/match-picker'
 import { MatchH2HAnalysis } from '@/components/match-h2h-analysis'
+import { buildInsights } from '@/lib/statistical-insights'
+import { ChartNoAxesCombined, Info } from 'lucide-react'
 
 export default function AnalystPage({
   searchParams,
@@ -63,6 +65,7 @@ export default function AnalystPage({
     status: m.status ?? '',
     league_id: fixture.leagueKey,
   } : null;
+  const insights = data ? buildInsights(data) : []
   const samples = data?.teams.map((t) => t.samples[venue + '-' + size])
   const comparison = ['Atılan gol', 'Korner', 'Tüm kartlar', 'Galibiyet'].map((key, index) => {
     function value(side: number) {
@@ -305,13 +308,26 @@ export default function AnalystPage({
             {h2hMatch && <MatchH2HAnalysis key={match.id} match={h2hMatch} />}
 
             <Panel aria-labelledby="live-title">
-              <PanelHeader id="live-title" title="Maç yorumu" description={data?.analysis
-                ? 'Elo · ' + data.analysis.elo.map(x => x.toFixed(0)).join(' / ') : 'Maç öncesi analiz'} />
+              <PanelHeader id="live-title" title="İstatistiksel maç yorumu" description="Doğrulanmış takım profilleri · Kural tabanlı, harici AI yok" />
               <div className="space-y-3 p-4 text-sm">
                 {data?.manifest && <p className="break-words text-xs text-muted-foreground" title={data.manifest}>
                   Güncel takım profili · {data.source} · {data.manifest.slice(0,12)}
                 </p>}
-                {data?.analysis?.notes.map(note => <p key={note}>{note}</p>)}
+                <div className="flex items-start gap-2 rounded-lg border bg-surface/50 p-3 text-xs leading-relaxed text-muted-foreground">
+                  <Info className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true"/>
+                  <span>Güncel arşivden hesaplanan açıklamalar geçmişe dönük istatistiklerdir. Dondurulmuş tahminleri veya model ağırlıklarını değiştirmez.</span>
+                </div>
+                <div className="space-y-2" data-v73-insights="">
+                  {insights.map((item) => <article key={item.title} className={`rounded-lg border p-3 ${item.tone === 'warning' ? 'border-warning/30 bg-warning/5' : item.tone === 'positive' ? 'border-primary/30 bg-primary/5' : 'bg-surface/40'}`}>
+                    <h3 className="mb-1 flex items-center gap-1.5 text-xs font-semibold"><ChartNoAxesCombined aria-hidden="true" className="size-3.5 shrink-0 text-primary"/>{item.title}</h3>
+                    <p className="text-xs leading-relaxed text-muted-foreground">{item.text}</p>
+                  </article>)}
+                  {!insights.length && <p className="text-xs text-muted-foreground">Doğrulanmış takım profili bekleniyor.</p>}
+                </div>
+                {!!data?.analysis?.notes.length && <details className="rounded-lg border p-3 text-xs">
+                  <summary className="cursor-pointer font-medium text-primary">Orijinal kayıtlı yorumlar</summary>
+                  <div className="mt-2 space-y-2">{data.analysis.notes.map(note => <p key={note}>{note}</p>)}</div>
+                </details>}
                 {data?.analysis?.model_version && <div className="break-words text-xs text-muted-foreground">
                   <p title={data.analysis.model_sha256}>Model · {data.analysis.model_version}</p>
                   <p title={data.analysis.original_manifest}>Orijinal veri · {data.analysis.original_manifest?.slice(0, 12)}</p>
