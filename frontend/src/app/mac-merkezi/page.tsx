@@ -1,5 +1,7 @@
 'use client'
 import { useState } from 'react'
+import Link from 'next/link'
+import { LineChart } from 'lucide-react'
 
 import { PageHeader } from '@/components/ds/panel'
 import { StatCard, StatGrid, StatusPill } from '@/components/ds/status'
@@ -19,6 +21,7 @@ export default function MatchCenterPage() {
         description="Deneysel olasılıklar maçtan önce kaydedilir. Durum ve skorlar son bülten anına aittir."
         aside={
           <>
+            <Link href="/oran-analizi/maclar" className="inline-flex items-center gap-1.5 rounded-md border border-primary/40 px-3 py-1.5 text-xs font-medium text-primary hover:bg-primary/10"><LineChart className="size-3.5"/>Oran Takibi</Link>
             <StatusPill tone="positive">{failed ? 'Bağlantı hatası' : 'Günlük bülten'}</StatusPill>
             <StatusPill tone="neutral" dot={false}>
               Saatler TSİ

@@ -15,6 +15,7 @@ const cards=[card('1x2','Maç sonucu',['1','X','2'],[0.5,0.25,0.25]),
   card('o25','Gol · 2,5',['Alt','Üst'],[0.4,0.6]),
   card('cornersNone','Toplam korner · 9,5',['Alt','Üst'],null),
   card('scores','Muhtemel skorlar',['1–0','Diğer'],[0.2,0.8])]
+let reportRequests=0
 const mock=createServer((req,res)=>{
   const u=new URL(req.url,'http://127.0.0.1')
   let body={}
@@ -36,6 +37,7 @@ const mock=createServer((req,res)=>{
   }
   else if(u.pathname.endsWith('/local-archive'))body={items:[],partitions:[],manifest:'test'}
   else if(u.pathname.includes('/local-archive/')){
+    reportRequests++
     const f=u.pathname.endsWith(first.id)?first:second
     body={id:f.id,teams:[f.home_team,f.away_team].map(name=>({name,samples:Object.fromEntries(['all','home','away'].flatMap(v=>[5,10,20].map(n=>[v+'-'+n,sample])))})),
       analysis:f.id===first.id?{cards,notes:[],elo:[1500,1500],created_at:date+'T01:00:00Z',model_version:'TEST_ONLY'}:null}
@@ -71,6 +73,28 @@ try{
   await mkdir('reports/v72-odds',{recursive:true})
   for(const width of [390,768,1440]){
     await call('Emulation.setDeviceMetricsOverride',{width,height:950,deviceScaleFactor:1,mobile:false})
+    const beforeList=reportRequests
+    await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi/maclar'})
+    await wait('document.querySelectorAll("[data-fixture-id]").length===2')
+    assert.equal(await evaluate('document.querySelector("[data-v74-fixtures]").innerText.includes("Sentetik Ev") && document.querySelector("[data-v74-fixtures]").innerText.includes("Test Ev 2")'),true)
+    assert.equal(await evaluate('document.body.innerText.includes("Oran hareketi verisi yok")'),true)
+    assert.equal(await evaluate('document.querySelectorAll("[aria-label$=\\": piyasa verisi yok\\"]").length===6'),true)
+    assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'odds fixture overflow '+width+' '+JSON.stringify(await evaluate('({viewport:innerWidth,scroll:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll("main, main section, main div")].filter(e=>e.getBoundingClientRect().right>innerWidth+1 && getComputedStyle(e).overflowX==="visible").slice(0,8).map(e=>({tag:e.tagName,cls:e.className,width:e.getBoundingClientRect().width}))})')))
+    await click('Alt / Üst 2,5')
+    await wait('document.querySelectorAll("[aria-label$=\\": piyasa verisi yok\\"]").length===4')
+    await click('Karşılıklı Gol')
+    await wait('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="Karşılıklı Gol" && b.getAttribute("aria-pressed")==="true") && [...document.querySelectorAll("[data-v74-fixtures] [aria-label]")].filter(e=>e.getAttribute("aria-label")==="Var: piyasa verisi yok").length===2 && [...document.querySelectorAll("[data-v74-fixtures] [aria-label]")].filter(e=>e.getAttribute("aria-label")==="Yok: piyasa verisi yok").length===2')
+    await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent.includes("Yarın ·")).click()')
+    await wait('document.body.innerText.includes("Seçilen tarih ve ligde maç bulunamadı.")')
+    await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent.includes("Bugün ·")).click()')
+    await wait('document.querySelectorAll("[data-fixture-id]").length===2')
+    assert.equal(reportRequests,beforeList,'list triggered per-fixture analysis requests')
+    const listshot=await call('Page.captureScreenshot',{format:'png'})
+    await writeFile('reports/v72-odds/v74-list-'+width+'.png',Buffer.from(listshot.data,'base64'))
+    await evaluate('document.querySelector("[data-fixture-id=fixture-two] a").click()')
+    await wait('location.pathname==="/oran-analizi" && document.body.innerText.includes("Test Ev 2") && document.body.innerText.includes("Bu pazar için veri yok")')
+    await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi?mac=unknown-fixture'})
+    await wait('document.body.innerText.includes("Seçilen maç bulunamadı")')
     await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi'})
     await wait('document.body.innerText.includes("Sentetik Ev")&&document.body.innerText.includes("2,00")')
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'horizontal page overflow '+width)

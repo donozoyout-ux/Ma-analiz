@@ -11,7 +11,7 @@ const Legacy = dynamic(() => import('@/app/legacy'))
 export function Surface({ children }: { children: React.ReactNode }) {
   const path = usePathname()
   const platform = NAV_ITEMS.some((item) => item.href === path)
-  if (!platform && path !== '/' && path !== '/oran-analizi') return <Legacy>{children}</Legacy>
+  if (!platform && path !== '/' && path !== '/oran-analizi' && path !== '/oran-analizi/maclar') return <Legacy>{children}</Legacy>
   return (
     <ThemeProvider>
       {platform ? (
