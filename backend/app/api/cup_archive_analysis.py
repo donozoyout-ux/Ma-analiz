@@ -18,7 +18,7 @@ from app.archive.team_identity import VERIFIED_TEAM_IDS, resolve_verified_team_i
 
 def _identity(name):
     matches = {(league, pid) for (league, alias), pid in VERIFIED_TEAM_IDS.items()
-               if alias == team_key(name)}
+               if not league.startswith("uefa.") and alias == team_key(name)}
     return next(iter(matches)) if len(matches) == 1 else None
 
 

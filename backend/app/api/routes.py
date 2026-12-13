@@ -1,16 +1,22 @@
 from datetime import datetime, timedelta, timezone
 from os import getenv
+from functools import lru_cache
+from app.archive.versioned_archive import Archive
+from app.api import public_views
 from zoneinfo import ZoneInfo
 from typing import Any
 from uuid import UUID
 
 from app.analysis.groq import groq_health
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.api.connections import schema_report, r2_check
+from app.archive.bzzoiro_reader import read_r2_bzzoiro_archive
+from app.archive.team_identity import resolve_verified_team_id
+from app.analysis.h2h import h2h_history
 from app.db.session import engine, get_db
 from app.analysis.odds import project_odds_snapshots
 from app.analysis.scanning import (_r2_history, _run_analysis, _statistics_for_match, _verified_history, scan_upcoming_matches)
@@ -203,6 +209,151 @@ def fixture_status() -> dict:
         "count": len(leagues),
         "odds_blocked_note": "Goaloo /ajax/ odds endpoint remains robots-blocked (BLOCKED)",
     }
+
+
+_BZZO_SEASONS = ("2024-2025", "2025-2026", "2026-2027")
+_DOMESTIC_LEAGUES = ("de.bl1", "en.pl", "es.1", "it.1", "fr.1", "be.1", "tr.1")
+_EUROPEAN_CUP_LEAGUES = ("uefa.cl", "uefa.el", "uefa.ecl")
+
+
+class _R2ReadOnlyStore:
+    """Thin read-only R2 store for archive reads. No writes, local bucket only."""
+    def __init__(self) -> None:
+        from app.core.config import get_settings
+        import boto3
+        from botocore.config import Config
+        cfg = get_settings()
+        self._bucket = "sdfgdsgdg"  # Production read-only bucket
+        self._client = boto3.client(
+            "s3",
+            endpoint_url=cfg.r2_endpoint,
+            aws_access_key_id=cfg.r2_access_key_id,
+            aws_secret_access_key=cfg.r2_secret_access_key,
+            region_name=cfg.r2_region,
+            config=Config(retries={"max_attempts": 2}, connect_timeout=5, read_timeout=10),
+        )
+
+    def get_object(self, key: str) -> bytes:
+        resp = self._client.get_object(Bucket=self._bucket, Key=key)
+        with resp["Body"] as stream:
+            if resp["ContentLength"] > 16777216:
+                raise ValueError("ARCHIVE_SIZE")
+            return stream.read(16777217)
+
+
+_R2_STORE: _R2ReadOnlyStore | None = None
+
+
+def _get_r2_store() -> _R2ReadOnlyStore:
+    global _R2_STORE
+    if _R2_STORE is None:
+        _R2_STORE = _R2ReadOnlyStore()
+    return _R2_STORE
+
+
+
+
+
+@lru_cache(maxsize=1)
+def _archive(pin):
+    return Archive(_get_r2_store().get_object, pin)
+
+
+@lru_cache(maxsize=6)
+def _load_league_rows(league: str):
+    from app.archive.bzzoiro_reader import read_r2_bzzoiro_archive
+    rows = []
+    if league in _DOMESTIC_LEAGUES:
+        for season in _BZZO_SEASONS:
+            if league == "tr.1" and season == "2026-2027":
+                continue
+            result = read_r2_bzzoiro_archive(_get_r2_store(), league, season)
+            rows.extend(result.rows)
+    return rows
+
+
+@router.get("/h2h")
+def h2h_endpoint(
+    home_team: str = Query(..., min_length=1),
+    away_team: str = Query(..., min_length=1),
+    league: str = Query(..., min_length=1),
+    match_id: str | None = Query(None),
+    as_of: str | None = Query(None),
+    window: int | None = Query(None),
+    venue: str | None = Query(None),
+    competition: str | None = Query(None),
+    season: str | None = Query(None),
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
+) -> dict:
+    """Read-only head-to-head history between two verified teams before ``as_of``.
+
+    Teams are matched by verified provider_team_id (never fuzzy names). Missing
+    technical fields keep their real sample count - never zero-filled.
+    ``window`` is only sent when a concrete window (5/10/20) is requested;
+    ``venue`` is only sent when a concrete venue filter is active.
+    """
+    from datetime import datetime, timezone
+
+    if (league not in _DOMESTIC_LEAGUES + _EUROPEAN_CUP_LEAGUES or
+            window not in (None, 5, 10, 20) or venue not in (None, "home", "away") or
+            any(len(v or "") > 128 for v in (home_team,away_team,match_id,as_of,season,competition,date_from,date_to))):
+        raise HTTPException(422, detail="INVALID_H2H_FILTER")
+    now = datetime.now(timezone.utc)
+    try:
+        as_of_dt = datetime.fromisoformat(as_of.replace("Z", "+00:00")) if as_of else now
+        if not as_of_dt.tzinfo:
+            raise ValueError()
+        for date_filter in (date_from, date_to):
+            if date_filter:
+                datetime.strptime(date_filter, "%Y-%m-%d")
+    except ValueError:
+        raise HTTPException(400, detail="INVALID_AS_OF")
+    home_id = resolve_verified_team_id(league, home_team)
+    away_id = resolve_verified_team_id(league, away_team)
+    if public_views.enabled():
+        from app.api.local_archive import visible_archive_match
+        from app.jobs.v6610_daily import web_state
+        fixture = next((m for day, group in web_state()["days"].items() if public_views.in_week(day)
+                        for m in group if m["id"] == match_id and m["date"] == day and not m.get("schedule_conflict")), None)
+        if fixture:
+            kickoff = datetime.fromisoformat(fixture["kickoff_time"])
+            native = fixture["source_match_id"]
+            competition_key = fixture["league_id"]
+        else:
+            fixture = visible_archive_match(match_id)
+            kickoff = fixture["kickoff_utc"]
+            native = fixture["provider_match_id"]
+            competition_key = fixture["league"]
+        if (not as_of or as_of_dt != kickoff or
+                (competition_key, fixture["home_team"], fixture["away_team"]) != (league,home_team,away_team)):
+            raise HTTPException(422, detail="H2H_IDENTITY")
+        home_id, away_id = (fixture.get(s+"_provider_team_id") for s in ("home","away"))
+        match_id = str(native)
+    elif match_id and getenv("MA_ANALIZ_V6610") == "1":
+        from app.jobs.v6610_daily import web_state
+        fixture = next((m for day in web_state()["days"].values() for m in day if m["id"] == match_id), None)
+        if not fixture or (fixture["league_id"], fixture["home_team"], fixture["away_team"]) != (league,home_team,away_team):
+            raise HTTPException(422, detail="H2H_IDENTITY")
+        home_id, away_id = (fixture.get(s+"_provider_team_id") for s in ("home","away"))
+        as_of_dt = min(as_of_dt, datetime.fromisoformat(fixture["kickoff_time"]))
+        match_id = str(fixture["source_match_id"])
+    as_of_dt = min(as_of_dt, now)
+    pin = getenv("MA_ANALIZ_V72_MANIFEST_SHA")
+    try:
+        rows = [] if not home_id or not away_id or home_id == away_id else (
+            list(_archive(pin).history(home_id, away_id, season, competition)) if pin else _load_league_rows(league))
+    except Exception as exc:
+        raise HTTPException(503, detail="H2H_ARCHIVE_UNAVAILABLE") from exc
+    return h2h_history(
+        home_team, away_team, home_id, away_id, rows,
+        league=league, as_of=as_of_dt,
+        window=window if window in (5, 10, 20) else None,
+        venue=venue if venue in ("home", "away") else None,
+        competition=competition, season=season,
+        date_from=date_from, date_to=date_to,
+        exclude_match_id=match_id,
+    )
 
 
 @router.get("/match-center/pipeline-status")

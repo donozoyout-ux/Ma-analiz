@@ -10,6 +10,7 @@ import { StatusPill, Tag, type Tone } from '@/components/ds/status'
 
 import { EligibilityPill, MatchStatusLabel } from '@/components/match/match-parts'
 import { MatchPicker } from '@/components/analyst/match-picker'
+import { MatchH2HAnalysis } from '@/components/match-h2h-analysis'
 
 export default function AnalystPage({
   searchParams,
@@ -49,6 +50,19 @@ export default function AnalystPage({
     model:'—',probs:null,markets:{} as Record<string,number|null>
   }
   const { home, away } = match
+
+  // Adapt V0 Match (from useFeed/adapt) to the MatchH2HAnalysis expected shape:
+  // home_team/away_team strings, league_id key, start_time ISO string.
+  const m = match as { kickoff?: number; status?: string; home?: { name: string }; away?: { name: string }; league?: string };
+  const h2hMatch = fixture ? {
+    id: match.id,
+    start_time: m.kickoff ? new Date(m.kickoff).toISOString() : '',
+    league_name: m.league ?? null,
+    home_team: m.home?.name ?? '',
+    away_team: m.away?.name ?? '',
+    status: m.status ?? '',
+    league_id: fixture.leagueKey,
+  } : null;
   const samples = data?.teams.map((t) => t.samples[venue + '-' + size])
   const comparison = ['Atılan gol', 'Korner', 'Tüm kartlar', 'Galibiyet'].map((key, index) => {
     function value(side: number) {
@@ -288,16 +302,20 @@ export default function AnalystPage({
                 </tbody>
               </table>
             </Panel>
+            {h2hMatch && <MatchH2HAnalysis key={match.id} match={h2hMatch} />}
 
             <Panel aria-labelledby="live-title">
               <PanelHeader id="live-title" title="Maç yorumu" description={data?.analysis
                 ? 'Elo · ' + data.analysis.elo.map(x => x.toFixed(0)).join(' / ') : 'Maç öncesi analiz'} />
               <div className="space-y-3 p-4 text-sm">
+                {data?.manifest && <p className="break-words text-xs text-muted-foreground" title={data.manifest}>
+                  Güncel takım profili · {data.source} · {data.manifest.slice(0,12)}
+                </p>}
                 {data?.analysis?.notes.map(note => <p key={note}>{note}</p>)}
                 {data?.analysis?.model_version && <div className="break-words text-xs text-muted-foreground">
                   <p title={data.analysis.model_sha256}>Model · {data.analysis.model_version}</p>
                   <p title={data.analysis.original_manifest}>Orijinal veri · {data.analysis.original_manifest?.slice(0, 12)}</p>
-                  <p title={data.analysis.technical_manifest}>Teknik veri · R2 · {data.analysis.technical_manifest?.slice(0, 12)}</p>
+                  <p title={data.analysis.technical_manifest}>Dondurulmuş teknik analiz · R2 · {data.analysis.technical_manifest?.slice(0, 12)}</p>
                 </div>}
                 {data?.analysis ? <p className="text-xs text-muted-foreground">Kayıt · {new Date(data.analysis.created_at).toLocaleString('tr-TR', {timeZone:'Europe/Istanbul'})}</p>
                   : 'Ek maç öncesi kayıt bulunamadı.'}

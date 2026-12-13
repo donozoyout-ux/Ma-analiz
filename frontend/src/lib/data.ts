@@ -25,7 +25,7 @@ type Sample = {
   form: { matches: number; form?: string[]; wins?: number }
   metrics: Record<string, { average: number | null; sample_size: number }>
 }
-export type Report = { analysis?: {
+export type Report = { manifest?: string; source?: string; analysis?: {
   cards: { key: string; title: string; labels: string[]; values: number[] | null; prior?: number[]; samples: number[]; model: string }[]
   original_manifest?: string; technical_manifest?: string; model_version?: string; model_sha256?: string
   notes: string[]; elo: number[]; created_at: string
@@ -75,6 +75,7 @@ function adapt(row: Fixture, day: DayBucket) {
   const league = leagues.find((l) => l[0] === row.league_id)
   return {
     id: row.id,
+    leagueKey: row.league_id,
     experimental: false,
     rawOdds: [] as (number | null)[],
     kickoff: Date.parse(row.kickoff_time ?? row.kickoff_utc ?? ''),

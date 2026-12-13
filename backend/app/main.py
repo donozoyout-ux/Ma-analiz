@@ -24,6 +24,7 @@ from app.api.bundesliga_analysis import router as bundesliga_analysis_router
 from app.api.bundesliga_analysis import multi_router as league_performance_router
 from app.core.config import get_settings
 from app.api.v6_preview import router as v6_read_only_router
+from app.api import public_views
 
 @asynccontextmanager
 async def lifespan(app):
@@ -50,6 +51,8 @@ app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", 
 
 @app.middleware("http")
 async def read_only_web_process(request: Request, call_next):
+    if public_views.enabled():
+        return await public_views.serve(request, call_next)
     if (getenv("MA_ANALIZ_WEB_READ_ONLY") == "true" or getenv("MA_ANALIZ_STORAGE_MODE") == "r2_only") and request.method not in {"GET", "HEAD", "OPTIONS"}:
         return JSONResponse({"detail": "READ_ONLY_BETA"}, status_code=405, headers={"Allow": "GET, HEAD, OPTIONS"})
     return await call_next(request)
