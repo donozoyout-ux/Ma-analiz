@@ -14,6 +14,7 @@ from app.jobs.v6610_daily import read_file, checkpoint, exclusive, Quota, clock
 from app.jobs.v74_consensus_pilot import BASE, quota as provider_quota, match_identity, instant, require, MAX_BYTES
 from app.storage import v741_odds as archive
 from app.storage import v742_odds_summary as summary
+from app.storage.r2_daily import canonical
 
 MAX_DAILY_REQUESTS = 800
 SHARED_CEILING = 6000
@@ -80,6 +81,34 @@ def load(root,now):
     return state,folder,journal
 
 
+def stage_pending(folder,journal,now):
+    """Recover a checkpointed observation even if a prior staging step crashed."""
+    index_path=folder/"latest-pins.json"
+    index=read_file(index_path) if index_path.exists() else {}
+    require(isinstance(index,dict),"LOCAL_INDEX")
+    days={}
+    today=now.astimezone(archive.IST).date()
+    for p in journal.values():
+        i=p["identity"]
+        day=archive.date.fromisoformat(i["day"])
+        if p["rows"] and -2<=(today-day).days<=2:
+            days.setdefault(i["day"],[]).append((i,p["rows"]))
+    changed={}
+    for day,items in sorted(days.items()):
+        items.sort(key=lambda x:x[0]["match_id"])
+        fingerprint=archive.digest(canonical(items))
+        previous=index.get(day)
+        if previous and previous.get("journal_sha256")==fingerprint:
+            continue
+        pin,_=archive.stage_day(folder/"outbox",day,items,now)
+        sp=summary.stage(folder/"outbox",day,pin,items,now)
+        index[day]=dict(history_pin=pin,summary_pin=sp,journal_sha256=fingerprint)
+        changed[day]=index[day]
+    if changed:
+        checkpoint(index_path,index)
+    return changed
+
+
 def tick(root,*,execute=False,token=None,confirmed_remaining=None,limit=SHARED_CEILING,
          now_fn=clock,client_factory=httpx.Client,max_events=MAX_PER_TICK,automatic=False):
     require(type(max_events) is int and 1<=max_events<=MAX_PER_TICK,"EVENT_LIMIT")
@@ -112,14 +141,18 @@ def tick(root,*,execute=False,token=None,confirmed_remaining=None,limit=SHARED_C
         selected=candidates[:min(max_events,capacity)]
         result=dict(status="DRY_RUN",due=len(candidates),selected=len(selected),requests=0,
                     archived=0,shared=q,production_writes=0,day_pins={},summary_pins={})
-        if not execute or not selected:
+        if not execute:
+            return result
+        if not selected:
+            pending=stage_pending(folder,journal,now)
+            result.update(status="LOCAL_NOOP",day_pins={d:v["history_pin"] for d,v in pending.items()},
+                          summary_pins={d:v["summary_pin"] for d,v in pending.items()})
             return result
         folder.mkdir(parents=True,exist_ok=True)
         remaining=known_remaining if automatic else min(confirmed_remaining,known_remaining) if known_remaining is not None else confirmed_remaining
         # Only the first GET of an automatic UTC day may probe an unknown account balance.
         # Its response must establish the free policy before any further call.
         probe_available=automatic and receipt is None
-        touched=set()
         def save_receipt(value,blocked):
             checkpoint(receipt_path,dict(day=utc_day,remaining=value,blocked=blocked,shared_requests=shared.status()["requests"]))
         def fetch(client,i,suffix):
@@ -171,18 +204,14 @@ def tick(root,*,execute=False,token=None,confirmed_remaining=None,limit=SHARED_C
                     archive.validate_rows(i,rows,now_fn())
                     prior["rows"]=rows
                     checkpoint(folder/"journal.json",journal)
-                    touched.add(i["day"])
                     result["archived"]+=1
                 except (ValueError,TypeError,KeyError,RuntimeError,httpx.HTTPError) as exc:
                     msg=str(exc)
                     result["stop"]=msg if msg.isascii() and msg.replace("_","").isalnum() and len(msg)<80 else type(exc).__name__
                     break
-        # Re-stage complete local day snapshots, including existing observations.
-        for day in sorted(touched):
-            items=[(p["identity"],p["rows"]) for p in journal.values() if p["identity"]["day"]==day and p["rows"]]
-            pin,plan=archive.stage_day(folder/"outbox",day,items,now_fn())
-            result["day_pins"][day]=pin
-            result["summary_pins"][day]=summary.stage(folder/"outbox",day,pin,items,now_fn())
+        pending=stage_pending(folder,journal,now_fn())
+        result["day_pins"]={d:v["history_pin"] for d,v in pending.items()}
+        result["summary_pins"]={d:v["summary_pin"] for d,v in pending.items()}
         result.update(status="STOPPED" if result.get("stop") else "LOCAL_OK",shared=shared.status(),
                       provider_remaining=remaining)
         return result
