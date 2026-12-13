@@ -25,8 +25,14 @@ const mock=createServer((req,res)=>{
     const w={played:0,team_a_wins:0,team_b_wins:0,draws:0,over_15:0,over_25:0,over_35:0,
       btts:0,goals_for:0,goals_against:0,referee_samples:0,referees:[],
       corners:empty,first_half_corners:empty,yellow_cards:empty,red_cards:empty}
+    const populated=u.searchParams.get('match_id')===first.id&&u.searchParams.get('venue')!=='away'
+    const row={date:'2025-01-01',kickoff_utc:'2025-01-01T12:00:00Z',home_team:first.home_team,away_team:first.away_team,
+      home_score:2,away_score:1,venue:'home',competition:'de.bl1',season:'2024-2025',referee:null}
+    const stats={...w,played:1,team_a_wins:1,goals_for:2,goals_against:1,avg_goals_for:2,avg_goals_against:1,
+      over_15:1,over_25:1,btts:1,corners:{avg:0,total:0,samples:1}}
+    const selected=populated?stats:w
     body={team_a:{name:u.searchParams.get('home_team')},team_b:{name:u.searchParams.get('away_team')},
-      windows:{all:w,5:w,10:w,20:w},matches:[],total_h2h:0,note:'Sentetik test'}
+      windows:{all:selected,5:selected,10:selected,20:selected},matches:populated?[row]:[],total_h2h:populated?1:0,note:'Sentetik test'}
   }
   else if(u.pathname.endsWith('/local-archive'))body={items:[],partitions:[],manifest:'test'}
   else if(u.pathname.includes('/local-archive/')){
@@ -72,14 +78,31 @@ try{
     await evaluate('(()=>{const e=document.createElement("div");e.textContent="SENTETİK TEST — GERÇEK MAÇ DEĞİL";e.style.cssText="position:fixed;bottom:8px;right:8px;background:#111;color:#fff;padding:6px;z-index:9999";document.body.append(e)})()')
     const shot=await call('Page.captureScreenshot',{format:'png'})
     await writeFile('reports/v72-odds/'+width+'.png',Buffer.from(shot.data,'base64'))
-    await wait('document.body.innerText.includes("Filtreye uyan geçmiş karşılaşma bulunamadı")')
+    await wait('document.querySelector("[data-h2h-panel]")?.innerText.includes("Geçmiş karşılaşmalar (1)")')
+    const panel='document.querySelector("[data-h2h-panel]")'
+    assert.equal(await evaluate(panel+'.innerText.includes("Galibiyet") && '+panel+'.innerText.includes("%100")'),true)
+    assert.equal(await evaluate(panel+'.innerText.includes("Korner ort.") && '+panel+'.innerText.includes("0")'),true)
+    const selectH2H=async(label,value)=>evaluate('(()=>{const s=document.querySelector('+JSON.stringify('select[aria-label="'+label+'"]')+');s.value='+JSON.stringify(value)+';s.dispatchEvent(new Event("change",{bubbles:true}))})()')
+    await selectH2H('H2H saha','away')
+    await wait(panel+'?.innerText.includes("Filtreye uyan geçmiş karşılaşma bulunamadı")')
+    assert.equal(await evaluate('document.querySelector(\'select[aria-label="H2H sezon"]\').options.length===2'),true,'filter options lost')
+    await selectH2H('H2H saha','all')
+    await selectH2H('H2H zaman aralığı','5')
+    await wait(panel+'?.innerText.includes("Son 5 · 1 karşılaşma")')
     await click('Gol');await wait('document.body.innerText.includes("Gol · 2,5")')
     await click('Korner');await wait('document.body.innerText.includes("Model verisi yetersiz")')
     await click('Muhtemel Skor');await wait('document.body.innerText.includes("tek bir skor oranı değildir")')
     await evaluate('(()=>{const s=[...document.querySelectorAll("select")].find(x=>[...x.options].some(o=>o.value==="fixture-two"));s.value="fixture-two";s.dispatchEvent(new Event("change",{bubbles:true}))})()')
     await wait('document.body.innerText.includes("Test Ev 2")&&document.body.innerText.includes("Bu pazar için veri yok")')
     assert.equal(await evaluate('!document.body.innerText.includes("tek bir skor oranı değildir")'),true,'stale model after match change')
-    console.log('V72_BROWSER_PASS',width)
+    await call('Page.navigate',{url:'http://127.0.0.1:3106/mac-analisti'})
+    await wait('document.querySelector("[data-h2h-panel]")?.innerText.includes("Geçmiş karşılaşmalar (1)")')
+    assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'H2H page overflow '+width)
+    await evaluate('document.querySelector("[data-h2h-panel]").scrollIntoView({block:"start"})')
+    await sleep(500)
+    const h2h=await call('Page.captureScreenshot',{format:'png'})
+    await writeFile('reports/v72-odds/h2h-'+width+'.png',Buffer.from(h2h.data,'base64'))
+    console.log('V723_H2H_BROWSER_PASS',width)
   }
   assert.deepEqual(errors,[],'browser exceptions')
 }finally{socket?.close();chrome?.kill();app.kill();mock.close();await rm(profile,{recursive:true,force:true}).catch(()=>{})}
