@@ -142,13 +142,13 @@ def record(result, now, root, *, capture=False):
     return saved
 
 
-def resolve(row, saved, rows, manifest, *, capture=False):
+def resolve(row, saved, rows, manifest, *, capture=False, directory=None):
     if not saved or row["status"] in {"POSTPONED", "UNCONFIRMED", "CANCELLED", "REPLACED"}:
         return None
     result = analyse(row, saved, rows, manifest)
     if not result:
         return None
-    root = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "MacAnaliz" / "v67"
+    root = directory or (Path(os.environ.get("LOCALAPPDATA", Path.home())) / "MacAnaliz" / "v67")
     stored = record(result, datetime.now(timezone.utc), root, capture=capture and
                   row["status"] in {"NOT_STARTED", "SCHEDULED"} and row.get("score") is None)
 

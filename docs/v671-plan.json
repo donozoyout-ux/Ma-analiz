@@ -1,0 +1,28 @@
+{
+  "plan": [
+    {
+      "bucket": "sdfgdsgdg",
+      "key": "v671/daily/2026-12-12/ec8c14ac010cc0bc5dda993228f38e21246b95d3fe2cc9049700d658ef58ca21.json",
+      "bytes": 40380,
+      "sha256": "ec8c14ac010cc0bc5dda993228f38e21246b95d3fe2cc9049700d658ef58ca21",
+      "day": "2026-12-12"
+    },
+    {
+      "bucket": "sdfgdsgdg",
+      "key": "v671/daily/2026-12-13/65eb63bc8f456f61fb8f27a9e2f9784429bf6cf31eac14478f16fe8502ed493a.json",
+      "bytes": 130954,
+      "sha256": "65eb63bc8f456f61fb8f27a9e2f9784429bf6cf31eac14478f16fe8502ed493a",
+      "day": "2026-12-13"
+    },
+    {
+      "bucket": "sdfgdsgdg",
+      "key": "v671/daily/2026-12-14/25aaac2b65e511fe2ddee284722f1d7f5657feb0cd4bd80cfa1ea90a986144ac.json",
+      "bytes": 25672,
+      "sha256": "25aaac2b65e511fe2ddee284722f1d7f5657feb0cd4bd80cfa1ea90a986144ac",
+      "day": "2026-12-14"
+    }
+  ],
+  "plan_sha256": "e7c83c3692d7a0d941e7399dc76e2f2134d88475add561953983d4440e37877e",
+  "missing": 3,
+  "writes": 0
+}

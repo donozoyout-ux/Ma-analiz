@@ -196,7 +196,19 @@ def local_archive_match(match_id: str, day: date | None = Query(None)):
         if v6610.enabled():
             from app.analysis.complete import resolve
             from app.jobs.v6610_daily import web_state
-            analysis = resolve(fixture, web_state()["predictions"].get(match_id), matches.values(), manifest)
+            state = web_state()
+            saved = state["predictions"].get(match_id)
+            analysis = state.get("analyses", {}).get(match_id)
+            if analysis and (analysis["kickoff"] != fixture["kickoff_time"] or
+                             fixture["status"] in {"POSTPONED", "UNCONFIRMED", "CANCELLED", "REPLACED"}):
+                analysis = None
+            if "analyses" not in state and getenv("MA_ANALIZ_WORKER_STATE"):
+                analysis = resolve(fixture, saved, matches.values(), manifest)
+            if analysis:
+                forecast = saved["payload"]["forecast"]
+                analysis = dict(analysis, original_manifest=forecast["archive_sha256"],
+                                model_version=forecast["model"], model_sha256=forecast["model_sha256"],
+                                technical_manifest=manifest)
     return {"analysis": analysis, "id": match_id, "day": target["date"], "source": source, "manifest": manifest,
             "analysis_kind": "RETROSPECTIVE_STATISTICS_NOT_PREMATCH_PUBLICATION",
             "teams": [profile(matches.values(), target, side, now) for side in ("home", "away")]}

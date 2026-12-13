@@ -24,6 +24,30 @@ def observed(row):
     return actual
 
 
+def card_result(card, outcome):
+    key = card["key"]
+    h, a = outcome["score"]
+    if key == "scores":
+        score = f"{h}–{a}"
+        return card["labels"].index(score) if score in card["labels"] else len(card["labels"])-1
+    goals = {"1x2": 0 if h > a else 1 if h == a else 2,
+             "asian": int(h-a < 2), "btts": int(min(h, a) > 0),
+             **{f"o{n}5": int(h+a > n) for n in (1, 2, 3)}}
+    if key in goals:
+        return goals[key]
+    field, index, line = {
+        "cornersNone": ("corners", None, 9), "corners0": ("corners", 0, 4),
+        "corners1": ("corners", 1, 4), "first_half_cornersNone": ("first_half_corners", None, 4),
+        "yellow_cardsNone": ("yellow_cards", None, 3), "red_cardsNone": ("red_cards", None, 0)
+    }[key]
+    pair = outcome.get(field)
+    receipts = outcome["source_receipts"]
+    if (pair and len(pair) == 2 and all(type(x) is int and x >= 0 for x in pair)
+            and len(receipts) == 2 and all(r.get(field) == pair for r in receipts)):
+        return int((sum(pair) if index is None else pair[index]) > line)
+    return None
+
+
 def evaluate(state, now, days):
     if days not in (7, 30, 90) or now.utcoffset() is None:
         raise ValueError("REPORT_WINDOW")
@@ -31,6 +55,7 @@ def evaluate(state, now, days):
     rows = {r["id"]: r for group in state["days"].values() for r in group}
     groups = defaultdict(list)
     details = {}
+    extended = defaultdict(list)
     for mid, saved in state["predictions"].items():
         p = saved["payload"]
         stamp = instant(p["created_at"])
@@ -57,6 +82,20 @@ def evaluate(state, now, days):
                 verified = s["actual"]
                 if any(actual.get(k) != v for k, v in verified.items()):
                     raise ValueError("RESULT_CONFLICT")
+        analysis = state.get("analyses", {}).get(mid)
+        if analysis and instant(analysis["created_at"]) <= now:
+            outcome = state.get("outcomes", {}).get(mid) if verified and not changed else None
+            for card in analysis["cards"]:
+                values = card["values"]
+                label = card_result(card, outcome) if outcome else None
+                if changed or not values:
+                    status = "insufficient"
+                elif label is None:
+                    status = "pending"
+                else:
+                    pick = max(range(len(values)), key=values.__getitem__)
+                    status = "correct" if pick == label else "incorrect"
+                extended[card["key"]].append((status, values, label))
         forecast = p["forecast"]
         validate_probabilities(forecast["output"])
         details[mid] = {}
@@ -79,7 +118,8 @@ def evaluate(state, now, days):
     models = defaultdict(dict)
     for (model, league, market), values in groups.items():
         models[model, league][market] = metrics(values)
-    return dict(days=days, predictions=len(details), records=details, publishable=False,
+    return dict(analysis_markets={k: metrics(v) for k, v in extended.items()},
+                days=days, predictions=len(details), records=details, publishable=False,
                 models=[dict(model=m, league=l, markets=v, publishable=False)
                         for (m, l), v in sorted(models.items())],
                 weights_changed=False, source="EXPERIMENTAL", promotion="NO_GO")
@@ -96,7 +136,7 @@ def metrics(values):
         loss -= log(max(1e-15, probs[y]))
         brier += sum((p-int(i == y))**2 for i, p in enumerate(probs)) / (2 if len(probs) == 2 else 1)
         # Top-label reliability for 1X2, positive-class reliability for binary markets.
-        confidence, hit = (max(probs), int(status == "correct")) if len(probs) == 3 else (probs[1], y)
+        confidence, hit = (max(probs), int(status == "correct")) if len(probs) > 2 else (probs[1], y)
         bins[min(9, int(confidence*10))].append((confidence, hit))
     n = counts["correct"] + counts["incorrect"]
     calibration = [dict(bin=k, count=len(v), predicted=sum(p for p, _ in v)/len(v),

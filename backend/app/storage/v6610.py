@@ -88,7 +88,10 @@ def load_batch(client):
 def _cold_start():
     with closing(open_client()) as client:
         from app.storage.daily_packages import extend
-        return extend(client, load_batch(client), json.loads(os.getenv("MA_ANALIZ_DAILY_PINS", "{}")))
+        from app.storage.v671 import restore_versions
+        base = extend(client, load_batch(client), json.loads(os.getenv("MA_ANALIZ_DAILY_PINS", "{}")))
+        pins = json.loads(os.getenv("MA_ANALIZ_V671_PINS", "{}"))
+        return restore_versions(client, base, pins) if pins else base
 
 
 def batch():

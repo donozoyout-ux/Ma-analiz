@@ -294,6 +294,11 @@ export default function AnalystPage({
                 ? 'Elo · ' + data.analysis.elo.map(x => x.toFixed(0)).join(' / ') : 'Maç öncesi analiz'} />
               <div className="space-y-3 p-4 text-sm">
                 {data?.analysis?.notes.map(note => <p key={note}>{note}</p>)}
+                {data?.analysis?.model_version && <div className="break-words text-xs text-muted-foreground">
+                  <p title={data.analysis.model_sha256}>Model · {data.analysis.model_version}</p>
+                  <p title={data.analysis.original_manifest}>Orijinal veri · {data.analysis.original_manifest?.slice(0, 12)}</p>
+                  <p title={data.analysis.technical_manifest}>Teknik veri · R2 · {data.analysis.technical_manifest?.slice(0, 12)}</p>
+                </div>}
                 {data?.analysis ? <p className="text-xs text-muted-foreground">Kayıt · {new Date(data.analysis.created_at).toLocaleString('tr-TR', {timeZone:'Europe/Istanbul'})}</p>
                   : 'Ek maç öncesi kayıt bulunamadı.'}
               </div>
