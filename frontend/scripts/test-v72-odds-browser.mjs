@@ -51,9 +51,9 @@ try{
   let ready=false
   for(let i=0;i<100;i++){try{ready=(await fetch('http://127.0.0.1:3106/oran-analizi')).ok;if(ready)break}catch{}await sleep(200)}
   assert.ok(ready,'local standalone did not start')
-  chrome=spawn(process.env.CHROME_PATH||'google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'})
+  chrome=spawn(process.env.CHROME_PATH||'google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:['ignore','ignore','inherit']})
   let port
-  for(let i=0;i<100;i++){try{port=Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break}catch{}await sleep(100)}
+  for(let i=0;i<300;i++){try{port=Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break}catch{}await sleep(100)}
   assert.ok(port,'browser did not start')
   const list=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json()
   socket=new WebSocket(list.find(t=>t.type==='page').webSocketDebuggerUrl)
@@ -64,8 +64,8 @@ try{
     if(m.id&&pending.has(m.id)){const {r,j,t}=pending.get(m.id);clearTimeout(t);pending.delete(m.id);m.error?j(Error(m.error.message)):r(m.result)}
   })
   const call=(method,params={})=>new Promise((r,j)=>{const i=++id;const t=setTimeout(()=>{pending.delete(i);j(Error(method+' timed out'))},15000);pending.set(i,{r,j,t});socket.send(JSON.stringify({id:i,method,params}))})
-  const evaluate=async expression=>{const v=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(v.exceptionDetails)throw Error(v.exceptionDetails.text);return v.result.value}
-  const wait=async expression=>{for(let i=0;i<120;i++){if(await evaluate('Boolean('+expression+')'))return;await sleep(100)}throw Error('Expected '+expression)}
+  const evaluate=async expression=>{const v=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(v.exceptionDetails)throw Error(v.exceptionDetails.exception?.description||v.exceptionDetails.text);return v.result.value}
+  const wait=async expression=>{for(let i=0;i<180;i++){try{if(await evaluate('Boolean(document.body && ('+expression+'))'))return}catch(e){if(!/Execution context was destroyed|Cannot find context|Cannot find default execution context/i.test(String(e)))throw e}await sleep(100)}throw Error('Expected '+expression)}
   const click=async label=>evaluate('[...document.querySelectorAll("button")].find(x=>x.textContent.trim()==='+JSON.stringify(label)+').click()')
   await call('Page.enable');await call('Runtime.enable')
   await mkdir('reports/v72-odds',{recursive:true})
