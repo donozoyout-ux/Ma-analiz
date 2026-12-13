@@ -1,9 +1,11 @@
 'use client'
 
 import { useEffect, useState, type ReactNode } from 'react'
+import { ConsensusHistory } from '@/components/match/consensus-history'
+import { observations, marketSnapshot, type OddsObservation } from '@/lib/odds-history'
 import { MatchH2HAnalysis } from '@/components/match-h2h-analysis'
 import Link from 'next/link'
-import { ArrowLeft, ArrowRight, Clock, Info, RefreshCw, TrendingUp } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Clock, Info, RefreshCw } from 'lucide-react'
 import { Brand } from '@/components/shell/brand'
 import { ThemeToggle } from '@/components/shell/theme-toggle'
 import { Panel, PanelHeader } from '@/components/ds/panel'
@@ -89,8 +91,9 @@ function ScoreGrid({card,p}: {card:Card;p:number[]}) {
     </div>
   </figure>
 }
-function MarketTable({card,updated}: {card:Card;updated?:string}) {
+function MarketTable({card,updated,rows}: {card:Card;updated?:string;rows:OddsObservation[]}) {
   const p=probabilities(card)
+  const quote=marketSnapshot(rows,card.key,card.labels)
   return <section className="flex flex-col gap-3">
     <div className="flex flex-wrap justify-between gap-2"><h3 className="text-sm font-semibold">{card.title}</h3>
       <span className="text-xs text-muted-foreground">{card.model} · Ev/Dep örnek: {card.samples.join(' / ')}</span></div>
@@ -101,7 +104,7 @@ function MarketTable({card,updated}: {card:Card;updated?:string}) {
           <table className="w-full min-w-[640px] text-sm">
             <caption className="sr-only">{card.title} model ve piyasa karşılaştırması</caption>
             <thead><tr className="border-b text-[10px] uppercase tracking-wide text-muted-foreground">
-              {['Seçim','Model olasılığı','Model oranı','Açılış','Güncel','Marjsız piyasa','Fark (puan)'].map((label,i)=>
+              {['Seçim','Model olasılığı','Model oranı','İlk gözlem','Son gözlem','Normalize piyasa','Fark (puan)'].map((label,i)=>
                 <th scope="col" key={label} className={'px-2 py-2 font-medium '+(i<2?'text-left':'text-right')}>{label}</th>)}
             </tr></thead>
             <tbody>{card.labels.map((label,i)=><tr key={i} className="border-b last:border-0">
@@ -109,12 +112,12 @@ function MarketTable({card,updated}: {card:Card;updated?:string}) {
               <td className="px-2 py-2.5"><div className="flex items-center gap-2"><div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
                 <div className="h-full rounded-full bg-primary" style={{width:p[i]*100+'%'}}/></div><span className="font-mono tabular-nums">{pct(p[i])}</span></div></td>
               <td className="px-2 py-2.5 text-right font-mono text-primary">{card.key==='scores' && label==='Diğer' ? '—' : fmt(theoretical(p[i]))}</td>
-              {[0,1,2,3].map(n=><td key={n} className="px-2 py-2.5 text-right text-muted-foreground">—</td>)}
+              <td className="px-2 py-2.5 text-right font-mono">{fmt(quote?.first[i]??null)}</td><td className="px-2 py-2.5 text-right font-mono">{fmt(quote?.current[i]??null)}</td><td className="px-2 py-2.5 text-right font-mono">{pct(quote?.normalized?.[i]??null)}</td><td className="px-2 py-2.5 text-right font-mono">{fmt(quote?.normalized ? (p[i]-quote.normalized[i])*100 : null,1)}</td>
             </tr>)}</tbody>
           </table>
         </div>
         <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border bg-border text-xs md:grid-cols-4">
-          {[['Piyasa marjı','—'],['Açılış verisi','Kaydedilmedi'],['Model kaynağı',card.model],['Model kayıt zamanı',stamp(updated)]].map(([label,value])=>
+          {[['Ters oran toplamı',quote?.sum!=null?pct(quote.sum):'—'],['Son piyasa gözlemi',stamp(quote?.observedAt)],['Model kaynağı',card.model],['Model kayıt zamanı',stamp(updated)]].map(([label,value])=>
             <div key={label} className="min-w-0 bg-surface px-3 py-2"><dt className="text-[10px] uppercase text-muted-foreground">{label}</dt><dd className="mt-1 break-words">{value}</dd></div>)}
         </dl>
       </>}
@@ -147,6 +150,7 @@ export default function OddsPage() {
   },[fixture?.id,fixture?.iso,attempt])
   const data=fixture && report?.id===fixture.id ? report : undefined
   const analysis=data?.analysis
+  const oddsRows=observations(data?.odds_history,fixture?.kickoff??NaN)
   // Use the existing adapter only with its required sample windows.
   const match=fixture && data && data.teams.every(t=>t.samples['all-5']?.form && t.samples['all-5']?.metrics) ? withReport(fixture,data) : fixture
   const cards=analysis?.cards??[]
@@ -164,7 +168,7 @@ export default function OddsPage() {
       <nav aria-label="Oran modülü" className="flex flex-wrap gap-2 text-xs"><Link href="/oran-analizi/maclar" className="rounded-md border px-3 py-2 text-muted-foreground">Maç Listesi</Link><Link href="/oran-analizi" aria-current="page" className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 font-semibold text-primary">Oran Analizi</Link></nav>
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div><p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Analiz / Oranlar</p><h1 className="text-xl font-semibold md:text-2xl">Oran Analizi</h1></div>
-        <p className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs leading-relaxed md:max-w-md"><Info className="mt-0.5 size-3.5 shrink-0 text-primary"/>Deneysel, kayıtlı model verileri. Otomatik piyasa oranı bağlı değil. Olasılık sonuç garantisi değildir.</p>
+        <p className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs leading-relaxed md:max-w-md"><Info className="mt-0.5 size-3.5 shrink-0 text-primary"/>Deneysel, kayıtlı model verileri. Piyasa gözlemleri varsa ayrıca gösterilir. Olasılık sonuç garantisi değildir.</p>
       </div>
       <Panel className="flex flex-col gap-4 p-4">
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr]">
@@ -198,27 +202,23 @@ export default function OddsPage() {
               <div className="flex flex-1 flex-col gap-5 p-3 md:p-4">
                 {error?<div role="alert" className="text-sm">Analiz alınamadı. <button className="inline-flex items-center gap-1 underline" onClick={()=>retry(n=>n+1)}><RefreshCw className="size-3"/>Tekrar dene</button></div>:
                   pending?<p role="status" className="text-sm text-muted-foreground">Model verisi yükleniyor…</p>:
-                  shown.length?shown.map(c=><MarketTable key={c.key} card={c} updated={analysis?.created_at}/>):
+                  shown.length?shown.map(c=><MarketTable key={c.key} card={c} updated={analysis?.created_at} rows={oddsRows}/>):
                   <Empty title="Bu pazar için veri yok" description={market==='iy'?'İlk yarı gol modeli henüz bağlı değil. İlk yarı korner kaydı varsa burada gösterilir.':'Bu maçın ilgili kayıtlı model çıktısı bulunamadı.'}/>}
               </div>
             </Panel>
             <Panel className="flex min-w-0 flex-col xl:col-span-5">
-              <PanelHeader title="Oran değişimi · Maç sonucu" description="Açılıştan son doğrulanmış kayda kadar"/>
+              <PanelHeader title="Oran değişimi · Maç sonucu" description="İlk gözlemden son doğrulanmış gözleme"/>
               <div className="flex flex-1 flex-col gap-4 p-4">
                 <div role="group" aria-label="Oran geçmişi zaman aralığı" className="flex flex-wrap gap-1 rounded-md border bg-surface p-1 self-start">{[['6','6 saat'],['12','12 saat'],['24','24 saat'],['all','Tümü']].map(([key,label])=><button key={key} type="button" aria-pressed={historyRange===key} onClick={()=>setHistoryRange(key)} className={'rounded px-2 py-1.5 text-xs '+(historyRange===key?'bg-primary/10 text-primary':'text-muted-foreground')}>{label}</button>)}</div>
-                <div className="flex flex-wrap gap-2">{['Ev sahibi','Beraberlik','Deplasman'].map((label,i)=>
-                  <span key={label} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs"><span className={'h-0.5 w-3 '+['bg-primary','bg-muted-foreground','bg-destructive'][i]}/>{label} <span className="font-mono">—</span></span>)}</div>
-                <div className="flex min-h-52 flex-1 items-center justify-center rounded-md border border-dashed p-4">
-                  <div className="flex flex-col items-center gap-2 text-center"><TrendingUp className="size-8 text-muted-foreground"/><p className="text-sm font-medium">Oran geçmişi mevcut değil</p><p className="max-w-xs text-xs text-muted-foreground">Doğrulanmış zaman damgalı piyasa kayıtları olmadan grafik çizilmez.</p></div>
-                </div>
-                <p className="text-xs text-muted-foreground">Model oranı, piyasa hareketi değildir. Veri kaynağı: bağlı değil. Seçili aralık: {historyRange==='all'?'Tümü':historyRange+' saat'}</p>
+                <ConsensusHistory key={fixture.id} rows={oddsRows} range={historyRange}/>
+                <p className="text-xs text-muted-foreground">Model oranı, piyasa hareketi değildir. Zaman aralığı son gözleme göredir. Kesin açılış/kapanış verisi bağlı değil.</p>
               </div>
             </Panel>
           </div>
           <Panel>
             <PanelHeader title="İstatistiksel değerlendirme" action={<StatusPill tone="neutral">Deneysel</StatusPill>}/>
             <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
-              <Block title="Model · piyasa uyumu"><span className="font-mono text-2xl">—</span><p className="text-xs text-muted-foreground">Eşdeğer piyasa verisi olmadığından hesaplanmadı.</p></Block>
+              <Block title="Model · piyasa karşılaştırması">{(()=>{const p=selected?probabilities(selected):null;const q=selected?marketSnapshot(oddsRows,selected.key,selected.labels):null;return p&&q?.normalized?<><span className="font-mono text-2xl">{fmt(p.reduce((sum,v,i)=>sum+Math.abs(v-q.normalized![i]),0)/2*100,1)} puan</span><p className="text-xs text-muted-foreground">Toplam olasılık farkının yarısı. Aynı pazarın normalize edilmiş konsensüs oranları ile kayıtlı model karşılaştırılır; başarı veya kâr tahmini değildir.</p></>:<><span className="font-mono text-2xl">—</span><p className="text-xs text-muted-foreground">Eşdeğer piyasa verisi olmadığından hesaplanmadı.</p></>})()}</Block>
               <Block title="Geçmiş örnek sayısı"><span className="font-mono text-2xl">{selected?selected.samples.join(' / '):'—'}</span><p className="text-xs text-muted-foreground">{shown.length>1?'Birden fazla pazar var; örnek sayıları her tablonun başlığında ayrı gösterilir.':'Seçili pazar · Ev / Dep. Her pazarın kendi örnek sayısı kullanılır.'}</p></Block>
               <Block title="Veri yeterliliği">
                 {cards.length>0?<><div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{width:available.length/cards.length*100+'%'}}/></div><p className="text-xs">{available.length} / {cards.length} model pazarı geçerli</p><p className="text-xs text-muted-foreground">Pazar kapsamıdır; arşiv eksiksizliği veya model doğruluğu değildir.</p></>:<p className="text-sm text-muted-foreground">Veri yok</p>}
