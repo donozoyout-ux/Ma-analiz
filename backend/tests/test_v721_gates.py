@@ -35,9 +35,10 @@ def test_daily_candidate_profile_keeps_signed_forecast(monkeypatch):
     monkeypatch.setattr(api,"_candidate",lambda:SimpleNamespace(pin="current"))
     monkeypatch.setattr(api,"archive_data",lambda:pytest.fail("legacy path"))
     monkeypatch.setattr(api.v72_views,"related",lambda a,t:[a.pin])
-    monkeypatch.setattr(api,"profile",lambda rows,*_:list(rows))
+    monkeypatch.setattr(api,"profile",lambda rows,target,side,now:{"name":target[side+"_team"],"sample_rows":list(rows)})
     result = api.local_archive_match("m",day)
-    assert result["teams"] == [["current"],["current"]]
+    assert result["teams"] == [{"name":"A","sample_rows":["current"],"logo_url":"https://sports.bzzoiro.com/img/team/1/"},
+                               {"name":"B","sample_rows":["current"],"logo_url":"https://sports.bzzoiro.com/img/team/2/"}]
     assert result["manifest"] == "current"
     assert result["analysis"]["technical_manifest"] == api.v6610.HISTORY_SHA
     assert result["analysis"]["original_manifest"] == "original"

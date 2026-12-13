@@ -1,19 +1,30 @@
+'use client'
+
+import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import type { FormResult } from '@/lib/data'
 
-export function TeamBadge({ name, short, size = 'md' }: { name: string; short: string; size?: 'sm' | 'md' | 'lg' }) {
+export function TeamBadge({ name, short, size = 'md', logoUrl }: { name: string; short: string; size?: 'sm' | 'md' | 'lg'; logoUrl?: string }) {
+  const safe = logoUrl && /^https:\/\/sports\.bzzoiro\.com\/img\/team\/[1-9][0-9]{0,9}\/$/.test(logoUrl) ? logoUrl : undefined
+  return <BadgeImage key={safe ?? 'initials'} name={name} short={short} size={size} src={safe} />
+}
+
+function BadgeImage({name, short, size, src}: {name:string; short:string; size:'sm'|'md'|'lg';src?:string}) {
+  const [failed, setFailed] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   return (
     <span
       aria-hidden="true"
       title={name}
       className={cn(
-        'grid shrink-0 place-items-center rounded-lg border bg-muted font-mono font-semibold tracking-tight text-foreground',
+        'relative grid shrink-0 place-items-center overflow-hidden rounded-lg border bg-muted font-mono font-semibold tracking-tight text-foreground',
         size === 'sm' && 'size-6 text-[9px]',
         size === 'md' && 'size-8 text-[10px]',
         size === 'lg' && 'size-12 text-sm',
       )}
     >
-      {short}
+      {(!loaded || failed) && short}
+      {src && !failed && <img src={src} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onLoad={e=>{if(e.currentTarget.naturalWidth<=1||e.currentTarget.naturalHeight<=1)setFailed(true);else setLoaded(true)}} onError={()=>setFailed(true)} className={cn('absolute inset-0 size-full object-contain p-1', !loaded && 'opacity-0')}/>}
     </span>
   )
 }

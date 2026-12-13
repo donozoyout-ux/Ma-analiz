@@ -504,9 +504,16 @@ def nearby_fixtures(day, now, *, reads=None):
 
 
 @fixture_router.get("/daily")
-def daily_fixture_feed(day: date):
+def daily_fixture_feed(day: date, odds: bool = False):
     now = datetime.now(ISTANBUL)
-    return with_active_fixtures(nearby_fixtures(day, now), day, now)
+    report = with_active_fixtures(nearby_fixtures(day, now), day, now)
+    if not odds:
+        return report
+    if day not in (now.date(),now.date()+timedelta(days=1)):
+        raise HTTPException(422,detail="ODDS_LIST_DAY_SCOPE")
+    from app.api.v742_odds_list import view
+    status, summaries = view(day.isoformat(),report["matches"])
+    return {**report,"odds_status":status,"matches":[{**r,"odds_summary":summaries.get(r["id"])} for r in report["matches"]]}
 
 
 @feed_router.get("/daily")

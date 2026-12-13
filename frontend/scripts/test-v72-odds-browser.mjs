@@ -15,11 +15,22 @@ const cards=[card('1x2','Maç sonucu',['1','X','2'],[0.5,0.25,0.25]),
   card('o25','Gol · 2,5',['Alt','Üst'],[0.4,0.6]),
   card('cornersNone','Toplam korner · 9,5',['Alt','Üst'],null),
   card('scores','Muhtemel skorlar',['1–0','Diğer'],[0.2,0.8])]
+let reportRequests=0
+let marketEnabled=false
+let listEnabled=false
+let summaryRequests=0
 const mock=createServer((req,res)=>{
   const u=new URL(req.url,'http://127.0.0.1')
   let body={}
   if(req.method!=='GET' && req.method!=='HEAD'){res.writeHead(405).end();return}
-  if(u.pathname.endsWith('/fixtures/daily'))body={matches:u.searchParams.get('day')===date?[first,second]:[]}
+  if(u.pathname.endsWith('/fixtures/daily')){
+    const show=u.searchParams.get('odds')==='true'
+    if(show)summaryRequests++
+    const t0=new Date(Date.parse(first.kickoff_time)-36*3600000).toISOString(),t1=new Date(Date.parse(first.kickoff_time)-24*3600000).toISOString()
+    const p0={observed_at:t0,provider_last_polled_at:t0,odds:{home_win:2,draw:3.5,away_win:4,under_25_goals:1.9,over_25_goals:2.1,btts_yes:1.9,btts_no:2}}
+    const p1={observed_at:t1,provider_last_polled_at:t1,odds:{home_win:1.8,draw:3.5,away_win:4.4,under_25_goals:1.8,over_25_goals:2.2,btts_yes:null,btts_no:2.2}}
+    body={matches:u.searchParams.get('day')===date?(show&&listEnabled?[{...first,odds_summary:{first:p0,latest:p1,observations:2,distinct_polls:2}},{...second,odds_summary:{first:p0,latest:p0,observations:1,distinct_polls:1}}]:[first,second]):[],...(show?{odds_status:listEnabled?'AVAILABLE':'NO_PIN'}:{})}
+  }
   else if(u.pathname.endsWith('/h2h')){
     const empty={avg:null,total:null,samples:0}
     const w={played:0,team_a_wins:0,team_b_wins:0,draws:0,over_15:0,over_25:0,over_35:0,
@@ -36,9 +47,11 @@ const mock=createServer((req,res)=>{
   }
   else if(u.pathname.endsWith('/local-archive'))body={items:[],partitions:[],manifest:'test'}
   else if(u.pathname.includes('/local-archive/')){
+    reportRequests++
     const f=u.pathname.endsWith(first.id)?first:second
     body={id:f.id,teams:[f.home_team,f.away_team].map(name=>({name,samples:Object.fromEntries(['all','home','away'].flatMap(v=>[5,10,20].map(n=>[v+'-'+n,sample])))})),
       analysis:f.id===first.id?{cards,notes:[],elo:[1500,1500],created_at:date+'T01:00:00Z',model_version:'TEST_ONLY'}:null}
+    if(marketEnabled&&f.id===first.id){const times=[new Date(Date.parse(first.kickoff_time)-36*3600000).toISOString(),new Date(Date.parse(first.kickoff_time)-24*3600000).toISOString()];body.odds_history={status:'AVAILABLE',source:'bzzoiro_consensus',kickoff:first.kickoff_time,observations:times.map((t,i)=>({observed_at:t,provider_last_polled_at:t,odds:{home_win:i?1.8:2,draw:3.5,away_win:4,under_25_goals:1.9,over_25_goals:2.1}}))}}
   } else if(u.pathname.endsWith('/predictions'))body={predictions:[],status:'EXPERIMENTAL'}
   else if(u.pathname.endsWith('/health'))body={status:'ok'}
   res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(body))
@@ -71,6 +84,30 @@ try{
   await mkdir('reports/v72-odds',{recursive:true})
   for(const width of [390,768,1440]){
     await call('Emulation.setDeviceMetricsOverride',{width,height:950,deviceScaleFactor:1,mobile:false})
+    marketEnabled=false
+    listEnabled=false
+    const beforeList=reportRequests
+    await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi/maclar'})
+    await wait('document.querySelectorAll("[data-fixture-id]").length===2')
+    assert.equal(await evaluate('document.querySelector("[data-v74-fixtures]").innerText.includes("Sentetik Ev") && document.querySelector("[data-v74-fixtures]").innerText.includes("Test Ev 2")'),true)
+    assert.equal(await evaluate('document.body.innerText.includes("Oran hareketi verisi yok")'),true)
+    assert.equal(await evaluate('document.querySelectorAll("[aria-label$=\\": piyasa verisi yok\\"]").length===6'),true)
+    assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'odds fixture overflow '+width+' '+JSON.stringify(await evaluate('({viewport:innerWidth,scroll:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll("main, main section, main div")].filter(e=>e.getBoundingClientRect().right>innerWidth+1 && getComputedStyle(e).overflowX==="visible").slice(0,8).map(e=>({tag:e.tagName,cls:e.className,width:e.getBoundingClientRect().width}))})')))
+    await click('Alt / Üst 2,5')
+    await wait('document.querySelectorAll("[aria-label$=\\": piyasa verisi yok\\"]").length===4')
+    await click('Karşılıklı Gol')
+    await wait('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="Karşılıklı Gol" && b.getAttribute("aria-pressed")==="true") && [...document.querySelectorAll("[data-v74-fixtures] [aria-label]")].filter(e=>e.getAttribute("aria-label")==="Var: piyasa verisi yok").length===2 && [...document.querySelectorAll("[data-v74-fixtures] [aria-label]")].filter(e=>e.getAttribute("aria-label")==="Yok: piyasa verisi yok").length===2')
+    await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent.includes("Yarın ·")).click()')
+    await wait('document.body.innerText.includes("Seçilen tarih ve ligde maç bulunamadı.")')
+    await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent.includes("Bugün ·")).click()')
+    await wait('document.querySelectorAll("[data-fixture-id]").length===2')
+    assert.equal(reportRequests,beforeList,'list triggered per-fixture analysis requests')
+    const listshot=await call('Page.captureScreenshot',{format:'png'})
+    await writeFile('reports/v72-odds/v74-list-'+width+'.png',Buffer.from(listshot.data,'base64'))
+    await evaluate('document.querySelector("[data-fixture-id=fixture-two] a").click()')
+    await wait('location.pathname==="/oran-analizi" && document.body.innerText.includes("Test Ev 2") && document.body.innerText.includes("Bu pazar için veri yok")')
+    await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi?mac=unknown-fixture'})
+    await wait('document.body.innerText.includes("Seçilen maç bulunamadı")')
     await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi'})
     await wait('document.body.innerText.includes("Sentetik Ev")&&document.body.innerText.includes("2,00")')
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'horizontal page overflow '+width)
@@ -104,6 +141,36 @@ try{
     await sleep(500)
     const h2h=await call('Page.captureScreenshot',{format:'png'})
     await writeFile('reports/v72-odds/h2h-'+width+'.png',Buffer.from(h2h.data,'base64'))
+    marketEnabled=true
+    await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi?mac=fixture-one'})
+    await wait('document.querySelector("[data-consensus-history]")?.innerText.includes("2 gözlem")')
+    assert.equal(await evaluate('document.querySelector("[data-consensus-history] svg")?.querySelectorAll("circle").length===6'),true)
+    assert.equal(await evaluate('[...document.querySelectorAll("th")].some(e=>e.textContent.trim()==="Normalize piyasa")'),true,'normalized market column missing')
+    assert.equal(await evaluate('[...document.querySelectorAll("td")].some(e=>e.textContent.trim()==="1,80")'),true,'last observed quote missing')
+    assert.equal(await evaluate('[...document.querySelectorAll("td")].some(e=>e.textContent.trim()==="%50,9")'),true,'normalized home probability missing')
+    assert.equal(await evaluate('document.body.textContent.includes("Toplam olasılık farkının yarısı")'),true,'same-market comparison missing')
+    await click('6 saat')
+    await wait('document.querySelector("[data-consensus-history]")?.innerText.includes("1 gözlem")')
+    assert.equal(await evaluate('document.querySelector("[data-consensus-history] svg")?.querySelectorAll("circle").length===3'),true)
+    assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'consensus chart overflow '+width)
+    const chart=await call('Page.captureScreenshot',{format:'png'})
+    await writeFile('reports/v72-odds/v741-chart-'+width+'.png',Buffer.from(chart.data,'base64'))
+    listEnabled=true
+    const beforeSummary=summaryRequests,beforeReports=reportRequests
+    await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi/maclar'})
+    await wait('document.querySelector("[data-fixture-id=fixture-one]")?.innerText.includes("1,80") && document.querySelectorAll("[data-odds-movers] a").length===2')
+    assert.equal(await evaluate('document.querySelector("[data-fixture-id=fixture-two]").innerText.includes("1 gözlem")'),true)
+    assert.equal(await evaluate('document.querySelector("[data-odds-movers=\\"En çok düşen oranlar\\"]").innerText.includes("-10,00%")'),true)
+    assert.equal(await evaluate('document.querySelector("[data-odds-movers=\\"En çok yükselen oranlar\\"]").innerText.includes("+10,00%")'),true)
+    await click('Karşılıklı Gol')
+    await wait('document.querySelectorAll("[data-odds-movers] a").length===1')
+    assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'populated list overflow '+width)
+    assert.equal(reportRequests,beforeReports,'list must not load reports')
+    assert.ok(summaryRequests-beforeSummary<=2,'summary requests exceeded two days')
+    const moversShot=await call('Page.captureScreenshot',{format:'png'})
+    await writeFile('reports/v72-odds/v742-movers-'+width+'.png',Buffer.from(moversShot.data,'base64'))
+    console.log('V742_LIST_BROWSER_PASS',width)
+    console.log('V741_ODDS_BROWSER_PASS',width)
     console.log('V723_H2H_BROWSER_PASS',width)
   }
   assert.deepEqual(errors,[],'browser exceptions')
