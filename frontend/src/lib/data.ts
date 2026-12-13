@@ -3,6 +3,7 @@
 import { publishedMatch, usePublications } from './v0-predictions'
 import { useEffect, useState } from 'react'
 import type { OddsHistory } from './odds-history'
+import type { OddsSummary } from './odds-list'
 
 export type FormResult = 'G' | 'B' | 'M'
 export type DayBucket = 'bugun' | 'yarin' | 'hafta' | 'arsiv'
@@ -21,6 +22,7 @@ type Fixture = {
   away_team: string
   source_observed_at?: string
   schedule_conflict?: boolean
+  odds_summary?: OddsSummary
 }
 type Sample = {
   form: { matches: number; form?: string[]; wins?: number }
@@ -76,6 +78,7 @@ function adapt(row: Fixture, day: DayBucket) {
   const league = leagues.find((l) => l[0] === row.league_id)
   return {
     id: row.id,
+    ...(row.odds_summary ? {oddsSummary:row.odds_summary} : {}),
     leagueKey: row.league_id,
     experimental: false,
     rawOdds: [] as (number | null)[],
@@ -162,18 +165,21 @@ export function useFeed(detail = false, week = false) {
   const [reports, setReports] = useState<Record<string, Report>>({})
   const [failed, setFailed] = useState(false)
   const [tomorrowFailed, setTomorrowFailed] = useState(false)
+  const [oddsStatuses,setOddsStatuses]=useState<Record<number,string>>({})
   useEffect(() => {
     let active = true
     const full = detail && !['/mac-analisti', '/oran-analizi', '/oran-analizi/maclar'].includes(location.pathname)
     for (const offset of week ? [0, 1, 2, 3, 4, 5, 6] : detail ? [0, 1] : [0]) {
       const day = dayKey(offset)
-      read<{ matches: Fixture[] }>('fixtures/daily?day=' + day)
+      const odds=location.pathname==='/oran-analizi/maclar'&&offset<=1
+      read<{ matches: Fixture[];odds_status?:string }>('fixtures/daily?day=' + day + (odds?'&odds=true':''))
         .then(async (body) => {
           const rows = body.matches
             .filter((m) => m.date === day && !m.schedule_conflict)
             .sort((a, b) => (a.kickoff_time ?? 'Z').localeCompare(b.kickoff_time ?? 'Z'))
           if (!active) return
           setDays((prev) => ({ ...prev, [offset]: rows }))
+          if(odds)setOddsStatuses(prev=>({...prev,[offset]:body.odds_status??'NO_PIN'}))
           if (!full || offset > 1) return
           for (const row of rows) {
             if (!active) return
@@ -243,6 +249,7 @@ export function useFeed(detail = false, week = false) {
     loaded: !!days[0],
     tomorrowLoaded: !!days[1],
     tomorrowFailed,
+    oddsStatuses,
     failed,
     updated,
     services,
