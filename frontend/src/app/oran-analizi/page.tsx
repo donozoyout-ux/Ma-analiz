@@ -130,6 +130,7 @@ export default function OddsPage() {
   const {today,tomorrow,loaded,failed}=useFeed(true)
   const [date,setDate]=useState('all'), [league,setLeague]=useState('all'), [id,setId]=useState('')
   const [market,setMarket]=useState<Tab>('ms')
+  const [historyRange,setHistoryRange]=useState('all')
   const [report,setReport]=useState<Report>(), [error,setError]=useState(false), [attempt,retry]=useState(0)
   const matches=[...today,...tomorrow]
   const dates=[...new Set(matches.map(m=>m.iso))].sort()
@@ -202,14 +203,15 @@ export default function OddsPage() {
               </div>
             </Panel>
             <Panel className="flex min-w-0 flex-col xl:col-span-5">
-              <PanelHeader title="Oran değişimi · Maç sonucu" description="Açılıştan son kayda kadar"/>
+              <PanelHeader title="Oran değişimi · Maç sonucu" description="Açılıştan son doğrulanmış kayda kadar"/>
               <div className="flex flex-1 flex-col gap-4 p-4">
+                <div role="group" aria-label="Oran geçmişi zaman aralığı" className="flex flex-wrap gap-1 rounded-md border bg-surface p-1 self-start">{[['6','6 saat'],['12','12 saat'],['24','24 saat'],['all','Tümü']].map(([key,label])=><button key={key} type="button" aria-pressed={historyRange===key} onClick={()=>setHistoryRange(key)} className={'rounded px-2 py-1.5 text-xs '+(historyRange===key?'bg-primary/10 text-primary':'text-muted-foreground')}>{label}</button>)}</div>
                 <div className="flex flex-wrap gap-2">{['Ev sahibi','Beraberlik','Deplasman'].map((label,i)=>
                   <span key={label} className="flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs"><span className={'h-0.5 w-3 '+['bg-primary','bg-muted-foreground','bg-destructive'][i]}/>{label} <span className="font-mono">—</span></span>)}</div>
                 <div className="flex min-h-52 flex-1 items-center justify-center rounded-md border border-dashed p-4">
                   <div className="flex flex-col items-center gap-2 text-center"><TrendingUp className="size-8 text-muted-foreground"/><p className="text-sm font-medium">Oran geçmişi mevcut değil</p><p className="max-w-xs text-xs text-muted-foreground">Doğrulanmış zaman damgalı piyasa kayıtları olmadan grafik çizilmez.</p></div>
                 </div>
-                <p className="text-xs text-muted-foreground">Model oranı, piyasa hareketi değildir. Veri kaynağı: bağlı değil.</p>
+                <p className="text-xs text-muted-foreground">Model oranı, piyasa hareketi değildir. Veri kaynağı: bağlı değil. Seçili aralık: {historyRange==='all'?'Tümü':historyRange+' saat'}</p>
               </div>
             </Panel>
           </div>
