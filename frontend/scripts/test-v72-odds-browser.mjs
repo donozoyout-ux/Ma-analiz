@@ -9,7 +9,7 @@ const sleep = ms => new Promise(r=>setTimeout(r,ms))
 const date = new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Istanbul'})
 const first={id:'fixture-one',date,league_id:'de.bl1',league_name:'Bundesliga',status:'SCHEDULED',kickoff_time:date+'T20:00:00Z',home_team:'Sentetik Ev',away_team:'Sentetik Dep'}
 const second={...first,id:'fixture-two',home_team:'Test Ev 2',away_team:'Test Dep 2'}
-const sample={form:{matches:5,form:['W','D','L','W','W'],wins:3},metrics:{}}
+const sample={form:{matches:5,form:['W','D','L','W','W'],wins:3},metrics:{'Atılan gol':{average:2,sample_size:5},'Yenilen gol':{average:1,sample_size:5},'Korner':{average:0,sample_size:5}}}
 const card=(key,title,labels,values)=>({key,title,labels,values,samples:[20,19],model:'Sentetik test modeli'})
 const cards=[card('1x2','Maç sonucu',['1','X','2'],[0.5,0.25,0.25]),
   card('o25','Gol · 2,5',['Alt','Üst'],[0.4,0.6]),
@@ -97,6 +97,8 @@ try{
     assert.equal(await evaluate('!document.body.innerText.includes("tek bir skor oranı değildir")'),true,'stale model after match change')
     await call('Page.navigate',{url:'http://127.0.0.1:3106/mac-analisti'})
     await wait('document.querySelector("[data-h2h-panel]")?.innerText.includes("Geçmiş karşılaşmalar (1)")')
+    await wait('document.querySelector("[data-v73-insights]")?.innerText.includes("Son 5 maçta 3 galibiyet")')
+    assert.equal(await evaluate('document.querySelector("[data-v73-insights]").innerText.includes("Kayıtlı rakip gücü") && document.querySelector("[data-v73-insights]").innerText.includes("İlk yarı korner · Yetersiz veri")'),true)
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'H2H page overflow '+width)
     await evaluate('document.querySelector("[data-h2h-panel]").scrollIntoView({block:"start"})')
     await sleep(500)
