@@ -70,7 +70,6 @@ const team = (name: string) => ({
     .slice(0, 3)
     .toUpperCase(),
   form: [] as FormResult[],
-  logoUrl: undefined as string | undefined,
 })
 function adapt(row: Fixture, day: DayBucket) {
   const league = leagues.find((l) => l[0] === row.league_id)
@@ -147,8 +146,8 @@ export function withReport(match: Match, data: Report): Match {
     (samples[index].form.form ?? []).map((v) => ({ W: 'G', D: 'B', L: 'M' })[v] as FormResult).filter(Boolean)
   return {
     ...match,
-    home: { ...match.home, form: form(0), logoUrl: data.teams[0].logo_url },
-    away: { ...match.away, form: form(1), logoUrl: data.teams[1].logo_url },
+    home: { ...match.home, form: form(0) },
+    away: { ...match.away, form: form(1) },
     eligibility: samples.every((s) => s.form.matches >= 5) ? 'uygun' : 'yetersiz',
     corners: samples.map((s) => s.metrics.Korner?.average ?? null),
     note: 'Bzzoiro · Maç gününden önceki sonuçlar. İstatistikler güncel arşivden hesaplandı.',
