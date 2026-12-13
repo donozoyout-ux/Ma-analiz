@@ -62,9 +62,10 @@ function MatchTable({league,matches,market}:{league:string;matches:Match[];marke
   </section>
 }
 export default function OddsFixturesPage(){
-  const {today,tomorrow,loaded,failed}=useFeed(true)
+  const {today,tomorrow,loaded,failed,tomorrowLoaded,tomorrowFailed}=useFeed(true)
   const [date,setDate]=useState('today'), [league,setLeague]=useState('all'), [market,setMarket]=useState<Market>('ms')
   const matches=date==='today'?today:tomorrow
+  const dayLoaded=date==='today'?loaded:tomorrowLoaded, dayFailed=date==='today'?failed:tomorrowFailed
   const leagues=Array.from(new Set(matches.map(m=>m.league))).sort((a,b)=>a.localeCompare(b,'tr'))
   const selected=matches.filter(m=>league==='all'||m.league===league)
   const groups=useMemo(()=>{
@@ -96,7 +97,7 @@ export default function OddsFixturesPage(){
       <div className="grid min-w-0 gap-4 xl:grid-cols-12">
         <div className="flex min-w-0 flex-col gap-4 xl:col-span-9" data-v74-fixtures="">
           {groups.length?groups.map(([lg,ms])=><MatchTable key={lg} league={lg} matches={ms} market={market}/>):
-            <Panel className="p-6 text-center text-sm text-muted-foreground">{failed?'Günlük bülten alınamadı.':!loaded?'Maç bülteni yükleniyor…':date==='tomorrow'?'Yarın için maç verisi henüz mevcut değil.':'Seçilen tarih ve ligde maç bulunamadı.'}</Panel>}
+            <Panel className="p-6 text-center text-sm text-muted-foreground">{dayFailed?'Günlük bülten alınamadı.':!dayLoaded?'Maç bülteni yükleniyor…':'Seçilen tarih ve ligde maç bulunamadı.'}</Panel>}
           <p className="text-xs leading-relaxed text-muted-foreground">Üst değer açılış, alt değer doğrulanmış son kayıt içindir. Kapanış yalnızca maç öncesi son fiyat olduğu doğrulanırsa gösterilecektir. Şimdilik piyasa alanları boş.</p>
         </div>
         <Panel className="min-w-0 self-start xl:col-span-3"><PanelHeader title="En çok düşen oranlar" description="Aynı piyasa ve kaynak karşılaştırması"/>
