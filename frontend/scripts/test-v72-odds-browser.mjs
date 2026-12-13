@@ -83,7 +83,7 @@ try{
     await click('Alt / Üst 2,5')
     await wait('document.querySelectorAll("[aria-label$=\\": piyasa verisi yok\\"]").length===4')
     await click('Karşılıklı Gol')
-    await wait('document.querySelector("[data-v74-fixtures] th[scope=col]:nth-child(3)")?.innerText.includes("Var")')
+    await wait('[...document.querySelectorAll("button")].some(b=>b.textContent.trim()==="Karşılıklı Gol" && b.getAttribute("aria-pressed")==="true") && [...document.querySelectorAll("[data-v74-fixtures] [aria-label]")].filter(e=>e.getAttribute("aria-label")==="Var: piyasa verisi yok").length===2 && [...document.querySelectorAll("[data-v74-fixtures] [aria-label]")].filter(e=>e.getAttribute("aria-label")==="Yok: piyasa verisi yok").length===2')
     await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent.includes("Yarın ·")).click()')
     await wait('document.body.innerText.includes("Seçilen tarih ve ligde maç bulunamadı.")')
     await evaluate('[...document.querySelectorAll("button")].find(b=>b.textContent.includes("Bugün ·")).click()')
