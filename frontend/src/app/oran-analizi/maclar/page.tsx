@@ -2,12 +2,13 @@
 
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, ChevronRight, Info, TrendingDown, CalendarDays } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Info, TrendingDown, TrendingUp, CalendarDays } from 'lucide-react'
 import { Brand } from '@/components/shell/brand'
 import { ThemeToggle } from '@/components/shell/theme-toggle'
 import { Panel, PanelHeader } from '@/components/ds/panel'
 import { TeamBadge } from '@/components/ds/football'
 import { dayKey, useFeed, type Match } from '@/lib/data'
+import { LIST_FIELDS, validSummary, quote, movers, type OddsSummary } from '@/lib/odds-list'
 
 const markets = [
   {id:'ms', label:'Maç Sonucu', columns:['1','X','2']},
@@ -23,14 +24,21 @@ function State({match}:{match:Match}) {
   return <div className="flex flex-col gap-1"><span className="font-mono text-xs tabular-nums">{match.time}</span>
     <span className={'text-[10px] '+(match.status==='canli'?'text-primary':'text-muted-foreground')}>{label}</span></div>
 }
-function EmptyQuote({selection}:{selection:string}) {
-  return <div className="flex flex-col items-end gap-0.5 font-mono tabular-nums text-muted-foreground" aria-label={selection+': piyasa verisi yok'}>
-    <span className="text-[11px]" title="Açılış kaydı yok">—</span>
-    <span className="text-sm" title="Güncel / kapanış kaydı yok">—</span>
+const fmt=(v:number|null)=>v===null?'—':v.toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})
+const stamp=(s:string)=>new Date(s).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul',day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})
+const delta=(v:number)=> (v>0?'+':'')+v.toLocaleString('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:2})+'%'
+function QuoteCell({selection,field,summary}:{selection:string;field:string;summary:OddsSummary|null}) {
+  const q=quote(summary,field)
+  const empty=q.first===null&&q.latest===null
+  return <div className="flex flex-col items-end gap-0.5 font-mono tabular-nums text-muted-foreground" aria-label={selection+(empty?': piyasa verisi yok':': piyasa gözlemi')}>
+    <span className="text-[11px]" title={summary?'İlk gözlem '+stamp(summary.first.observed_at):'İlk gözlem yok'}>{fmt(q.first)}</span>
+    <span className={'text-sm '+(q.change!==null&&q.change<0?'text-primary':q.change!==null&&q.change>0?'text-destructive':'text-foreground')} title={summary?'Son gözlem '+stamp(summary.latest.observed_at):'Son gözlem yok'}>{fmt(q.latest)}</span>
+    {q.change!==null&&Math.abs(q.change)>=0.005&&<span className={'text-[9px] '+(q.change<0?'text-primary':'text-destructive')}>{delta(q.change)}</span>}
   </div>
 }
 function MatchTable({league,matches,market}:{league:string;matches:Match[];market:Market}) {
   const columns = markets.find(m=>m.id===market)!.columns
+  const fields=LIST_FIELDS[market]
   return <section className="min-w-0 overflow-hidden rounded-lg border bg-card" aria-label={league}>
     <header className="flex items-center justify-between gap-2 border-b bg-surface px-4 py-2.5">
       <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider"><span className="size-1.5 rounded-full bg-primary"/>{league}</h2>
@@ -41,10 +49,10 @@ function MatchTable({league,matches,market}:{league:string;matches:Match[];marke
         <thead className="hidden md:table-header-group"><tr className="border-b text-[10px] uppercase tracking-wider text-muted-foreground">
           <th scope="col" className="w-20 px-3 py-2 text-left font-normal">Saat</th>
           <th scope="col" className="px-2 py-2 text-left font-normal">Maç</th>
-          {columns.map(c=><th key={c} scope="col" className="w-24 px-3 py-2 text-right font-normal"><span className="block text-foreground">{c}</span><span className="block whitespace-nowrap normal-case tracking-normal">Açılış / Son</span></th>)}
+          {columns.map(c=><th key={c} scope="col" className="w-24 px-3 py-2 text-right font-normal"><span className="block text-foreground">{c}</span><span className="block whitespace-nowrap normal-case tracking-normal">İlk / Son</span></th>)}
           <th scope="col" className="px-3 py-2 text-right font-normal">Analiz</th>
         </tr></thead>
-        <tbody className="block min-w-0 md:table-row-group">{matches.map(m=><tr key={m.id} data-fixture-id={m.id} className="grid min-w-0 grid-cols-6 gap-x-1 border-b last:border-0 hover:bg-muted/20 md:table-row">
+        <tbody className="block min-w-0 md:table-row-group">{matches.map(m=>{const summary=validSummary(m.oddsSummary,m.kickoff);return <tr key={m.id} data-fixture-id={m.id} className="grid min-w-0 grid-cols-6 gap-x-1 border-b last:border-0 hover:bg-muted/20 md:table-row">
           <td className="col-span-2 min-w-0 px-3 py-2 md:py-3"><State match={m}/></td>
           <th scope="row" className="col-span-4 min-w-0 px-2 py-2 text-left font-normal md:py-3">
             <div className="flex min-w-0 flex-col gap-1.5">
@@ -54,21 +62,25 @@ function MatchTable({league,matches,market}:{league:string;matches:Match[];marke
                 {Array.isArray(m.score)&&m.score.length===2&&m.score.every(x=>Number.isInteger(x)&&x>=0)&&<span className="font-mono text-xs font-semibold tabular-nums">{m.score[i]}</span>}
               </div>)}
             </div>
+            {summary&&<p className="mt-1 text-[10px] text-muted-foreground">{summary.observations} gözlem · son {stamp(summary.latest.observed_at)}</p>}
           </th>
-          {columns.map(c=><td key={c} className="col-span-1 min-w-0 px-1 py-2 md:px-3 md:py-3"><span className="block text-right text-[10px] text-muted-foreground md:hidden">{c}</span><EmptyQuote selection={c}/></td>)}
+          {columns.map((c,i)=><td key={c} className="col-span-1 min-w-0 px-1 py-2 md:px-3 md:py-3"><span className="block text-right text-[10px] text-muted-foreground md:hidden">{c}</span><QuoteCell selection={c} field={fields[i]} summary={summary}/></td>)}
           <td className="col-span-3 col-start-4 min-w-0 px-2 py-2 text-right md:px-3 md:py-3"><Link href={'/oran-analizi?mac='+encodeURIComponent(m.id)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-primary/40 px-2 py-1.5 text-xs text-primary hover:bg-primary/10">Analiz <ChevronRight className="size-3"/><span className="sr-only">{m.home.name+' – '+m.away.name}</span></Link></td>
-        </tr>)}</tbody>
+        </tr>})}</tbody>
       </table>
     </div>
   </section>
 }
 export default function OddsFixturesPage(){
-  const {today,tomorrow,loaded,failed,tomorrowLoaded,tomorrowFailed}=useFeed(true)
+  const {today,tomorrow,loaded,failed,tomorrowLoaded,tomorrowFailed,oddsStatuses}=useFeed(true)
   const [date,setDate]=useState('today'), [league,setLeague]=useState('all'), [market,setMarket]=useState<Market>('ms')
   const matches=date==='today'?today:tomorrow
   const dayLoaded=date==='today'?loaded:tomorrowLoaded, dayFailed=date==='today'?failed:tomorrowFailed
   const leagues=Array.from(new Set(matches.map(m=>m.league))).sort((a,b)=>a.localeCompare(b,'tr'))
   const selected=matches.filter(m=>league==='all'||m.league===league)
+  const ranked=movers(selected,market)
+  const count=selected.filter(m=>validSummary(m.oddsSummary,m.kickoff)).length
+  const oddsStatus=oddsStatuses[date==='today'?0:1]
   const groups=useMemo(()=>{
     const result=new Map<string,Match[]>()
     for(const m of [...selected].sort((a,b)=>a.league.localeCompare(b.league,'tr')||(Number.isFinite(a.kickoff)?a.kickoff:Infinity)-(Number.isFinite(b.kickoff)?b.kickoff:Infinity)))result.set(m.league,[...(result.get(m.league)??[]),m])
@@ -84,7 +96,7 @@ export default function OddsFixturesPage(){
       <nav aria-label="Oran modülü" className="flex flex-wrap gap-2 text-xs"><Link href="/oran-analizi/maclar" aria-current="page" className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 font-semibold text-primary">Maç Listesi</Link><Link href="/oran-analizi" className="rounded-md border px-3 py-2 text-muted-foreground">Oran Analizi</Link></nav>
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div><p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Fikstür / Oranlar</p><h1 className="text-xl font-semibold md:text-2xl">Maç Listesi</h1><p className="mt-1 text-xs text-muted-foreground">Gerçek günlük bülten · {selected.length} maç</p></div>
-        <p className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs leading-relaxed md:max-w-md"><Info className="mt-0.5 size-4 shrink-0 text-primary"/>Piyasa sağlayıcısı henüz doğrulanmadı. Model oranları piyasa oranı olarak gösterilmez.</p>
+        <p className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs leading-relaxed md:max-w-md"><Info className="mt-0.5 size-4 shrink-0 text-primary"/>Bzzoiro konsensüs · {count}/{selected.length} maçta doğrulanmış gözlem. Model oranları piyasa oranı olarak gösterilmez.</p>
       </div>
       <Panel className="flex flex-col gap-3 p-3 lg:flex-row lg:items-end lg:justify-between">
         <div role="group" aria-label="Tarih" className="flex flex-wrap gap-1.5">
@@ -99,11 +111,19 @@ export default function OddsFixturesPage(){
         <div className="flex w-full min-w-0 max-w-full flex-col gap-4 xl:col-span-9" data-v74-fixtures="">
           {groups.length?groups.map(([lg,ms])=><MatchTable key={lg} league={lg} matches={ms} market={market}/>):
             <Panel className="p-6 text-center text-sm text-muted-foreground">{dayFailed?'Günlük bülten alınamadı.':!dayLoaded?'Maç bülteni yükleniyor…':'Seçilen tarih ve ligde maç bulunamadı.'}</Panel>}
-          <p className="text-xs leading-relaxed text-muted-foreground">Üst değer açılış, alt değer doğrulanmış son kayıt içindir. Kapanış yalnızca maç öncesi son fiyat olduğu doğrulanırsa gösterilecektir. Şimdilik piyasa alanları boş.</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">Üst değer ilk, alt değer son doğrulanmış gözlemdir. Kesin açılış/kapanış değildir. Eksik veriler boş kalır. {oddsStatus==='ARCHIVE_UNAVAILABLE'?'Oran arşivi doğrulanamadı.':!count?'Bu seçimde doğrulanmış oran kaydı yok.':''}</p>
         </div>
-        <Panel className="min-w-0 self-start xl:col-span-3"><PanelHeader title="En çok düşen oranlar" description="Aynı piyasa ve kaynak karşılaştırması"/>
-          <div className="flex flex-col gap-3 p-4"><div className="flex min-h-36 flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-4 text-center"><TrendingDown className="size-7 text-muted-foreground"/><p className="text-sm font-medium">Oran hareketi verisi yok</p><p className="text-xs text-muted-foreground">Doğrulanmış açılış ve son kayıt bulunmadığından sıralama yapılmadı.</p></div><p className="text-xs text-muted-foreground">Veri olmaması, hiç oran değişimi olmadığı anlamına gelmez.</p></div>
-        </Panel>
+        <aside className="flex min-w-0 flex-col gap-4 self-start xl:col-span-3">
+          {([{title:'En çok düşen oranlar',items:ranked.down,Icon:TrendingDown,tone:'text-primary'},{title:'En çok yükselen oranlar',items:ranked.up,Icon:TrendingUp,tone:'text-destructive'}]).map(({title,items,Icon,tone})=><Panel key={title} className="min-w-0"><PanelHeader title={title} description="Seçilen pazar · ilk ve son gözlem"/>
+            <div className="flex flex-col gap-2 p-3" data-odds-movers={title}>
+              {items.length?items.map(item=><Link key={item.match.id+item.field} href={'/oran-analizi?mac='+encodeURIComponent(item.match.id)} className="rounded-md border p-2 hover:bg-muted/20">
+                <div className="flex items-center justify-between gap-2"><span className="min-w-0 break-words text-xs font-medium">{item.match.home.name} – {item.match.away.name}</span><span className={'shrink-0 font-mono text-xs '+tone}>{delta(item.change)}</span></div>
+                <p className="mt-1 text-[11px] text-muted-foreground">{markets.find(m=>m.id===market)!.columns[item.index]} · {fmt(item.first)} → {fmt(item.latest)}</p>
+              </Link>):<div className="flex min-h-24 flex-col items-center justify-center gap-2 rounded-lg border border-dashed p-3 text-center"><Icon className="size-6 text-muted-foreground"/><p className="text-sm font-medium">Oran hareketi verisi yok</p><p className="text-xs text-muted-foreground">Bu yönde doğrulanmış değişim bulunamadı.</p></div>}
+              <p className="text-[10px] text-muted-foreground">En az iki farklı sağlayıcı sorgulama zamanı ve iki geçerli oran gerekir. Göreli değişim, sonuç tahmini değildir.</p>
+            </div>
+          </Panel>)}
+        </aside>
       </div>
     </main>
   </div>
