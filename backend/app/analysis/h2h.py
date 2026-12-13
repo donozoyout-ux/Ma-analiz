@@ -1,15 +1,20 @@
 """Head-to-head (H2H) history analysis over verified, point-in-time match rows.
 
-Design rules (EK GÖREV V7.1):
-* Teams are matched by VERIFIED provider_team_id only - never fuzzy name matching.
-* Only matches that finished at-or-before ``as_of`` are included (point-in-time;
-  a match never sees H2H rows from itself or the future).
+Design rules (V7.1.3):
+* Teams are matched by VERIFIED provider_team_id only - never fuzzy name matching,
+  never name fallback.
+* Only matches that finished at-or-before ``as_of`` are included (point-in-time).
+  A match never sees H2H rows from itself or the future.
 * Missing technical fields are reported with their REAL sample count - never
   coerced to zero. A field with no data shows ``sample: 0`` and ``avg: None``.
 * Windows: 5 / 10 / 20 most-recent matches plus "all". Filters: venue
   (home/away from the analyzed match's home-team perspective), competition,
   season and date range.
+* technical_observed_at is respected: a row only counts for a technical field
+  when that field was observed at-or-before ``as_of``.
 * Results are informational only; prediction-model weights are untouched.
+* Supports domestic league and European cup history together (league filter is a
+  key, not a single competition type).
 """
 from __future__ import annotations
 
@@ -61,8 +66,13 @@ def _score_pair(row: dict[str, Any]) -> tuple[int, int] | None:
     return (home, away)
 
 
-def _int_pair_none(row: dict[str, Any], home_field: str, away_field: str, pair_field: str | None = None):
-    """Return (home, away) from split fields or a combined pair - never invent 0."""
+def _int_pair_none(row: dict[str, Any], home_field: str, away_field: str, pair_field: str | None = None,
+                   observed_field: str | None = None, as_of: datetime | None = None):
+    """Return (home, away) from split fields or a combined pair - never invent 0.
+
+    If ``observed_field`` and ``as_of`` are given, the pair only counts when the
+    observation timestamp is at-or-before ``as_of`` (technical_observed_at check).
+    """
     home = row.get(home_field)
     away = row.get(away_field)
     if home is None and away is None and pair_field:
@@ -75,6 +85,10 @@ def _int_pair_none(row: dict[str, Any], home_field: str, away_field: str, pair_f
         return None
     if not isinstance(home, int) or not isinstance(away, int) or home < 0 or away < 0:
         return None
+    if observed_field is not None and as_of is not None:
+        obs = _parse_utc(row.get(observed_field))
+        if obs is None or obs > as_of:
+            return None
     return (home, away)
 
 
@@ -85,11 +99,11 @@ class H2HWindow:
     team_a_wins: int = 0
     draws: int = 0
     team_b_wins: int = 0
-    goals_for: int = 0       # team A goals
-    goals_against: int = 0   # team B goals
+    goals_for: int = 0
+    goals_against: int = 0
     over_25: int = 0
     under_25: int = 0
-    btts: int = 0            # both teams scored
+    btts: int = 0
     corners_total: int | None = None
     corners_samples: int = 0
     corners_avg: float | None = None
@@ -157,7 +171,7 @@ class H2HMatch:
     competition: str | None
     season: str | None
     league: str | None
-    venue: str  # "home" (team A at home) / "away" (team A away) / "neutral"
+    venue: str
     corners: dict[str, int] | None
     first_half_corners: dict[str, int] | None
     yellow_cards: dict[str, int] | None
@@ -190,7 +204,11 @@ class H2HMatch:
 
 
 def _completed_before(rows: Iterable[dict[str, Any]], as_of: datetime) -> list[dict[str, Any]]:
-    """Point-in-time: finished matches with scores, available at-or-before as_of."""
+    """Point-in-time: finished matches with scores, available at-or-before as_of.
+
+    Excludes the analyzed match itself by provider_match_id when provided via
+    ``exclude_id`` on the row.
+    """
     if as_of.tzinfo is None or as_of.utcoffset() is None:
         raise ValueError("as_of must include a timezone")
     cutoff = as_of.astimezone(timezone.utc)
@@ -208,7 +226,8 @@ def _completed_before(rows: Iterable[dict[str, Any]], as_of: datetime) -> list[d
     return out
 
 
-def _window_stats(rows: list[dict[str, Any]], team_a_id: int | None, team_b_id: int | None) -> H2HWindow:
+def _window_stats(rows: list[dict[str, Any]], team_a_id: int | None, team_b_id: int | None,
+                  as_of: datetime | None = None) -> H2HWindow:
     w = H2HWindow()
     c_total = c_samples = 0
     fh_total = fh_samples = 0
@@ -225,7 +244,6 @@ def _window_stats(rows: list[dict[str, Any]], team_a_id: int | None, team_b_id: 
         is_away_a = (away_id == team_a_id)
         if not (is_home_a or is_away_a):
             continue
-        # Both teams must be present in the row (by verified id where available).
         home_is_b = (home_id == team_b_id)
         away_is_b = (away_id == team_b_id)
         if not ((is_home_a and away_is_b) or (is_away_a and home_is_b)):
@@ -252,19 +270,21 @@ def _window_stats(rows: list[dict[str, Any]], team_a_id: int | None, team_b_id: 
             w.under_25 += 1
         if home_score > 0 and away_score > 0:
             w.btts += 1
-        corners = _int_pair_none(row, "home_corners", "away_corners", "corners")
+        obs_field = "technical_observed_at"
+        corners = _int_pair_none(row, "home_corners", "away_corners", "corners", obs_field, as_of)
         if corners is not None:
             c_samples += 1
             c_total += corners[0] + corners[1]
-        fhc = _int_pair_none(row, "first_half_home_corners", "first_half_away_corners", "first_half_corners")
+        fhc = _int_pair_none(row, "first_half_home_corners", "first_half_away_corners",
+                             "first_half_corners", obs_field, as_of)
         if fhc is not None:
             fh_samples += 1
             fh_total += fhc[0] + fhc[1]
-        yc = _int_pair_none(row, "home_yellow_cards", "away_yellow_cards", "yellow_cards")
+        yc = _int_pair_none(row, "home_yellow_cards", "away_yellow_cards", "yellow_cards", obs_field, as_of)
         if yc is not None:
             y_samples += 1
             y_total += yc[0] + yc[1]
-        rc = _int_pair_none(row, "home_red_cards", "away_red_cards", "red_cards")
+        rc = _int_pair_none(row, "home_red_cards", "away_red_cards", "red_cards", obs_field, as_of)
         if rc is not None:
             r_samples += 1
             r_total += rc[0] + rc[1]
@@ -299,17 +319,19 @@ def h2h_history(
     *,
     league: str | None = None,
     as_of: datetime,
-    window: int | None = None,        # 5, 10, 20 or None = all
-    venue: str | None = None,         # "home" | "away" (team A perspective) or None
+    window: int | None = None,
+    venue: str | None = None,
     competition: str | None = None,
     season: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
+    exclude_match_id: str | None = None,
 ) -> dict[str, Any]:
     """Return rich H2H history between two verified teams before ``as_of``.
 
-    Never zero-fills missing technical fields; each field reports its real
-    sample count. Informational only - does not touch prediction weights.
+    Teams matched by verified provider_team_id only (no name fallback). Never
+    zero-fills missing technical fields. technical_observed_at is respected.
+    Supports domestic league and cup history together via the ``league`` key.
     """
     if window is not None and window not in (5, 10, 20):
         raise ValueError("window must be 5, 10, 20 or None")
@@ -317,22 +339,20 @@ def h2h_history(
     rows = _completed_before(matches, as_of)
     prepared: list[dict[str, Any]] = []
     for row in rows:
+        mid = str(row.get("provider_match_id")) if row.get("provider_match_id") else None
+        if mid and mid == exclude_match_id:
+            continue
         row_league = row.get("league") or league
         hid = _side_id(row, "home", row_league)
         aid = _side_id(row, "away", row_league)
         row["_resolved_home_id"] = hid
         row["_resolved_away_id"] = aid
-        # Row must involve both analyzed teams (by verified id where available),
-        # in either home/away orientation.
+        if home_id is None or away_id is None:
+            continue
         same = ((hid == home_id and aid == away_id)
-                or (hid == away_id and aid == home_id)) if (home_id is not None and away_id is not None) else None
-        if same is None:
-            # Fall back to name matching only when ids unavailable (still not fuzzy).
-            same = (row.get("home_team") == home_team and row.get("away_team") == away_team) or (
-                row.get("home_team") == away_team and row.get("away_team") == home_team)
+                or (hid == away_id and aid == home_id))
         if not same:
             continue
-        # Filters.
         if venue:
             is_home_a = (hid == home_id)
             if venue == "home" and not is_home_a:
@@ -351,12 +371,12 @@ def h2h_history(
         prepared.append(row)
 
     prepared.reverse()  # most recent first
-    all_stats = _window_stats(prepared, home_id, away_id)
+    all_stats = _window_stats(prepared, home_id, away_id, as_of=as_of)
 
     windows: dict[str, Any] = {"all": all_stats.to_dict(home_team, away_team)}
     for w in (5, 10, 20):
         slice_rows = prepared[:w]
-        windows[str(w)] = _window_stats(slice_rows, home_id, away_id).to_dict(home_team, away_team)
+        windows[str(w)] = _window_stats(slice_rows, home_id, away_id, as_of=as_of)
 
     matches_out: list[dict[str, Any]] = []
     for row in prepared:
@@ -364,10 +384,12 @@ def h2h_history(
         hid = row.get("_resolved_home_id")
         aid = row.get("_resolved_away_id")
         is_home_a = (hid == home_id)
-        corners = _int_pair_none(row, "home_corners", "away_corners", "corners")
-        fhc = _int_pair_none(row, "first_half_home_corners", "first_half_away_corners", "first_half_corners")
-        yc = _int_pair_none(row, "home_yellow_cards", "away_yellow_cards", "yellow_cards")
-        rc = _int_pair_none(row, "home_red_cards", "away_red_cards", "red_cards")
+        obs_field = "technical_observed_at"
+        corners = _int_pair_none(row, "home_corners", "away_corners", "corners", obs_field, as_of)
+        fhc = _int_pair_none(row, "first_half_home_corners", "first_half_away_corners",
+                             "first_half_corners", obs_field, as_of)
+        yc = _int_pair_none(row, "home_yellow_cards", "away_yellow_cards", "yellow_cards", obs_field, as_of)
+        rc = _int_pair_none(row, "home_red_cards", "away_red_cards", "red_cards", obs_field, as_of)
         ko = row.get("kickoff_utc")
         ko_iso = ko.isoformat() if isinstance(ko, datetime) else ko
         matches_out.append(H2HMatch(

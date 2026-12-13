@@ -268,6 +268,7 @@ def h2h_endpoint(
     home_team: str = Query(..., min_length=1),
     away_team: str = Query(..., min_length=1),
     league: str = Query(..., min_length=1),
+    match_id: str | None = Query(None),
     as_of: str | None = Query(None),
     window: int | None = Query(None),
     venue: str | None = Query(None),
@@ -280,6 +281,8 @@ def h2h_endpoint(
 
     Teams are matched by verified provider_team_id (never fuzzy names). Missing
     technical fields keep their real sample count - never zero-filled.
+    ``window`` is only sent when a concrete window (5/10/20) is requested;
+    ``venue`` is only sent when a concrete venue filter is active.
     """
     from datetime import datetime, timezone
 
@@ -295,8 +298,12 @@ def h2h_endpoint(
     rows = _load_league_rows(league)
     return h2h_history(
         home_team, away_team, home_id, away_id, rows,
-        league=league, as_of=as_of_dt, window=window, venue=venue,
-        competition=competition, season=season, date_from=date_from, date_to=date_to,
+        league=league, as_of=as_of_dt,
+        window=window if window in (5, 10, 20) else None,
+        venue=venue if venue in ("home", "away") else None,
+        competition=competition, season=season,
+        date_from=date_from, date_to=date_to,
+        exclude_match_id=match_id,
     )
 
 

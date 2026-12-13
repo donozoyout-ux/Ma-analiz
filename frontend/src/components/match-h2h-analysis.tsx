@@ -85,7 +85,10 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
       "Avrupa Ligi": "uefa.el",
       "Konferans Ligi": "uefa.ecl",
     };
-    const name = match.league ?? "";
+    // match.league_id is the verified key (e.g. "en.pl"); fall back to league_name map.
+    const key = (match as { league_id?: string | null; league_name?: string | null }).league_id ?? "";
+    if (key) return key;
+    const name = (match as { league_name?: string | null }).league_name ?? "";
     return LEAGUE_NAME_TO_KEY[name] || name;
   })();
 
