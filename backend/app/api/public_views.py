@@ -72,6 +72,10 @@ def display(path, body):
         return result
     if MATCH.fullmatch(path):
         result = pick(body, "id day manifest source analysis_kind teams")
+        history = body.get("odds_history")
+        if history:
+            result["odds_history"] = pick(history, "status source kickoff")
+            result["odds_history"]["observations"] = [pick(r, "observed_at provider_last_polled_at odds") for r in history.get("observations", [])[:256]]
         analysis = body.get("analysis")
         result["analysis"] = pick(analysis, "cards created_at elo notes model_version model_sha256 "
                                   "technical_manifest original_manifest publishable") if analysis else None
