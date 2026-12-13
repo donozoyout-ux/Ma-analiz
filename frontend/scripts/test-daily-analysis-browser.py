@@ -276,7 +276,8 @@ def exercise_home(browser, width, *, empty):
             route.fulfill(status=503, json={"detail": "OFFLINE_SMOKE"})
     page.route("**/api/v1/**", intercept)
     try:
-        page.goto(BASE)
+        # FootballHome is still mounted in the Stitch preview, not the split landing.
+        page.goto(f"{BASE}/stitch-preview")
         tab = page.get_by_role("tab", name="AI Tahminleri", exact=False)
         expect(tab).to_have_attribute("aria-selected", "true")
         panel = page.get_by_role("tabpanel", name="AI Tahminleri", exact=False)
@@ -314,7 +315,7 @@ def exercise_recorded_home(browser, width, path):
     page.route("**/api/v1/predictions/daily", lambda route: route.fulfill(json=data))
     page.route("**/api/v1/matches?*", lambda route: route.fulfill(json=[]))
     try:
-        page.goto(BASE)
+        page.goto(f"{BASE}/stitch-preview")
         expect(page.get_by_role("tab", name="AI Tahminleri", exact=False)).to_have_attribute("aria-selected", "true")
         panel = page.get_by_role("region", name="İstatistiksel analizler")
         card = panel.locator("article").first
@@ -325,6 +326,57 @@ def exercise_recorded_home(browser, width, path):
         assert parse_qs(urlsplit(href).query)["match_id"] == ["fixture:" + first["match_id"]]
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         print(f"Chromium {width}px real read-only API cards PASS")
+    finally:
+        context.close()
+
+
+def exercise_split_landing(browser, width, *, empty):
+    """Check the actual current root; keep the separate legacy card assertions."""
+    context = browser.new_context(viewport={"width": width, "height": 900},
+                                  is_mobile=width == 390, has_touch=width == 390)
+    page = context.new_page()
+    requests = []
+    def intercept(route):
+        request = urlsplit(route.request.url)
+        requests.append((route.request.method, request.path))
+        if request.path == "/api/v1/fixtures/daily":
+            day = parse_qs(request.query).get("day", [""])[0]
+            row = {"id": MATCH, "date": day, "league_id": LEAGUE, "league_name": "Bundesliga",
+                   "status": "SCHEDULED", "kickoff_time": f"{day}T20:30:00+03:00",
+                   "home_team": HOME, "away_team": AWAY}
+            route.fulfill(json={"matches": [] if empty else [row], "odds_status": "NO_PIN"})
+        elif request.path == "/api/v1/v6/daily/predictions":
+            route.fulfill(json={"predictions": [], "status": "EXPERIMENTAL"})
+        elif request.path == "/api/v1/health":
+            route.fulfill(json={"status": "ok"})
+        elif request.path == "/api/v1/local-archive":
+            route.fulfill(json={"items": [], "partitions": [], "manifest": "synthetic"})
+        else:
+            route.fulfill(status=503, json={"detail": "OFFLINE_SMOKE"})
+    page.route("**/api/v1/**", intercept)
+    try:
+        page.goto(BASE)
+        matches = page.get_by_role("link", name="Maç Analizleri platformuna gir")
+        odds = page.get_by_role("link", name="Oran Analizi modülünü incele")
+        expect(matches).to_have_attribute("href", "/genel-bakis")
+        expect(odds).to_have_attribute("href", "/oran-analizi")
+        expect(matches.get_by_text(f"Canlı 0 · bugün {0 if empty else 1} maç", exact=True)).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        odds.click()
+        expect(page).to_have_url(f"{BASE}/oran-analizi")
+        page.get_by_role("link", name="Maç Listesi", exact=True).click()
+        expect(page).to_have_url(f"{BASE}/oran-analizi/maclar")
+        if empty:
+            expect(page.get_by_text("Seçilen tarih ve ligde maç bulunamadı.")).to_be_visible()
+        else:
+            row = page.locator(f'[data-fixture-id="{MATCH}"]')
+            expect(row.get_by_text(HOME, exact=True)).to_be_visible()
+            expect(row.get_by_text(AWAY, exact=True)).to_be_visible()
+            expect(row.locator('[aria-label$=": piyasa verisi yok"]')).to_have_count(3)
+        assert any(path == "/api/v1/fixtures/daily" for _, path in requests)
+        assert all(method in ("GET", "HEAD") for method, _ in requests)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
+        print(f"Chromium {width}px split landing {'EMPTY' if empty else 'FIXTURES'} PASS")
     finally:
         context.close()
 
@@ -355,6 +407,7 @@ def main():
                             exercise(browser, width, delivery)
                         for empty in (False, True):
                             exercise_home(browser, width, empty=empty)
+                            exercise_split_landing(browser, width, empty=empty)
                         if path := os.getenv("MA_REAL_DAILY_FEED"):
                             exercise_recorded_home(browser, width, path)
                     for outcome in ("error", "timeout", "cancel"):
