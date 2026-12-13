@@ -79,7 +79,7 @@ try{
     assert.equal(await evaluate('document.querySelector("[data-v74-fixtures]").innerText.includes("Sentetik Ev") && document.querySelector("[data-v74-fixtures]").innerText.includes("Test Ev 2")'),true)
     assert.equal(await evaluate('document.body.innerText.includes("Oran hareketi verisi yok")'),true)
     assert.equal(await evaluate('document.querySelectorAll("[aria-label$=\\": piyasa verisi yok\\"]").length===6'),true)
-    assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'odds fixture overflow '+width)
+    assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'odds fixture overflow '+width+' '+JSON.stringify(await evaluate('({viewport:innerWidth,scroll:document.documentElement.scrollWidth,overflow:[...document.querySelectorAll("main, main section, main div")].filter(e=>e.getBoundingClientRect().right>innerWidth+1 && getComputedStyle(e).overflowX==="visible").slice(0,8).map(e=>({tag:e.tagName,cls:e.className,width:e.getBoundingClientRect().width}))})')))
     await click('Alt / Üst 2,5')
     await wait('document.querySelectorAll("[aria-label$=\\": piyasa verisi yok\\"]").length===4')
     await click('Karşılıklı Gol')
