@@ -195,6 +195,15 @@ def visible_archive_match(match_id):
     return archive_data()[0][match_id]
 
 
+def _display_profile(rows, target, side, now, *, bzzoiro=False):
+    """Attach only the selected team's identification media, never a bulk ID list."""
+    result = profile(rows, target, side, now)
+    pid = target.get(side + "_provider_team_id")
+    if bzzoiro and type(pid) is int and 0 < pid <= 2**31 - 1:
+        result["logo_url"] = f"https://sports.bzzoiro.com/img/team/{pid}/"
+    return result
+
+
 @router.get("/local-archive/{match_id}")
 def local_archive_match(match_id: str, day: date | None = Query(None)):
     now = datetime.now(ISTANBUL)
@@ -210,7 +219,7 @@ def local_archive_match(match_id: str, day: date | None = Query(None)):
         rows = list(v72_views.related(a,target))
         return dict(analysis=None,id=match_id,day=target["date"],source="BZZOIRO_V72",manifest=a.pin,
                     analysis_kind="RETROSPECTIVE_STATISTICS_NOT_PREMATCH_PUBLICATION",
-                    teams=[profile(rows,target,s,now) for s in ("home","away")])
+                    teams=[_display_profile(rows,target,s,now,bzzoiro=True) for s in ("home","away")])
     if a:
         matches, manifest, source = {}, a.pin, "BZZOIRO_V72"
     else:
@@ -271,4 +280,4 @@ def local_archive_match(match_id: str, day: date | None = Query(None)):
     rows = list(v72_views.related(a, target)) if a else matches.values()
     return {"analysis": analysis, "id": match_id, "day": target["date"], "source": source, "manifest": manifest,
             "analysis_kind": "RETROSPECTIVE_STATISTICS_NOT_PREMATCH_PUBLICATION",
-            "teams": [profile(rows, target, side, now) for side in ("home", "away")]}
+            "teams": [_display_profile(rows, target, side, now, bzzoiro=bool(a)) for side in ("home", "away")]}
