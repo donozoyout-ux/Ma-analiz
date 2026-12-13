@@ -160,6 +160,7 @@ export function useFeed(detail = false, week = false) {
   const [health, setHealth] = useState<Health>()
   const [reports, setReports] = useState<Record<string, Report>>({})
   const [failed, setFailed] = useState(false)
+  const [tomorrowFailed, setTomorrowFailed] = useState(false)
   useEffect(() => {
     let active = true
     const full = detail && !['/mac-analisti', '/oran-analizi', '/oran-analizi/maclar'].includes(location.pathname)
@@ -185,9 +186,10 @@ export function useFeed(detail = false, week = false) {
         })
         .catch(() => {
           if (active && !offset) setFailed(true)
+          if (active && offset === 1) setTomorrowFailed(true)
         })
     }
-    if (detail || location.pathname === '/arsiv' || location.pathname === '/mac-analisti')
+    if ((detail && location.pathname !== '/oran-analizi/maclar') || location.pathname === '/arsiv' || location.pathname === '/mac-analisti')
       read<Archive>('local-archive')
         .then((a) => {
           if (active) setArchive(a)
@@ -238,6 +240,8 @@ export function useFeed(detail = false, week = false) {
     today,
     tomorrow,
     loaded: !!days[0],
+    tomorrowLoaded: !!days[1],
+    tomorrowFailed,
     failed,
     updated,
     services,
