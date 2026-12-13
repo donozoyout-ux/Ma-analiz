@@ -162,7 +162,7 @@ export function useFeed(detail = false, week = false) {
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     let active = true
-    const full = detail && !['/mac-analisti', '/oran-analizi'].includes(location.pathname)
+    const full = detail && !['/mac-analisti', '/oran-analizi', '/oran-analizi/maclar'].includes(location.pathname)
     for (const offset of week ? [0, 1, 2, 3, 4, 5, 6] : detail ? [0, 1] : [0]) {
       const day = dayKey(offset)
       read<{ matches: Fixture[] }>('fixtures/daily?day=' + day)
