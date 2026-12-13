@@ -113,7 +113,7 @@ function Half({
       onFocus={() => onHover(side)}
       onBlur={() => onHover(null)}
       data-hovered={isHovered || undefined}
-      aria-label={side === 'matches' ? 'Maç Analizleri platformuna gir' : 'Oran Analizi modülünü incele (yakında)'}
+      aria-label={side === 'matches' ? 'Maç Analizleri platformuna gir' : 'Oran Analizi modülünü incele'}
       className={cn(
         'group relative flex min-h-0 basis-0 grow overflow-hidden outline-none',
         'transition-[flex-grow,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]',
@@ -213,7 +213,7 @@ function OddsContent() {
     <div className="flex w-full max-w-md flex-col gap-5">
       <div className="landing-rise flex" style={{ '--d': '300ms' } as React.CSSProperties}>
         <StatusPill tone="warning">
-          <span className="soft-pulse">Yakında</span>
+          <span className="soft-pulse">Deneysel</span>
         </StatusPill>
       </div>
 
@@ -228,8 +228,7 @@ function OddsContent() {
           className="landing-rise max-w-sm text-sm leading-relaxed text-pretty text-muted-foreground md:text-base"
           style={{ '--d': '460ms' } as React.CSSProperties}
         >
-          Piyasa oranlarından türetilen olasılıkları model çıktılarıyla karşılaştıran, hareketleri zaman içinde izleyen
-          modül.
+          Maç öncesi tahminlerden hesaplanan teorik oranlar. Piyasa verisi mevcut değil.
         </p>
       </div>
 
@@ -242,7 +241,7 @@ function OddsContent() {
           <span>Maç · market</span>
           <span className="flex gap-6">
             <span>Piyasa</span>
-            <span>Model</span>
+            <span>Teorik</span>
           </span>
         </div>
         <div className="ticker-mask h-36 overflow-hidden">
@@ -278,7 +277,7 @@ function OddsContent() {
         className="landing-rise inline-flex w-fit items-center gap-2 rounded-lg border bg-background px-4 py-2.5 text-sm font-semibold transition-colors group-hover:border-warning/50"
         style={{ '--d': '620ms' } as React.CSSProperties}
       >
-        Neler geliyor
+        Oranları incele
         <ArrowRight className="size-4 transition-transform duration-300 group-hover:translate-x-1" aria-hidden="true" />
       </span>
     </div>

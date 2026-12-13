@@ -25,10 +25,17 @@ const pythonCommand = process.env.PYTHON_EXECUTABLE || (process.platform === "wi
 const runtimeEnv = {
   ...process.env,
   NODE_ENV: "production",
+  MA_ANALIZ_STORAGE_MODE: "r2_only",
+  MA_ANALIZ_R2_READ_ONLY: "1",
+  MA_ANALIZ_V6610: "1",
+  DATABASE_URL: "",
   MA_ANALIZ_WEB_READ_ONLY: "true",
   AUTO_RETENTION_DELETE_ENABLED: "false",
   OPERATIONAL_DELETE_ENABLED: "false",
 };
+for (const name of ["MA_ANALIZ_WORKER_STATE", "MA_ANALIZ_LOCAL_ARCHIVE_ROOT", "MA_ANALIZ_INDEX_PRIVATE_KEY"]) delete runtimeEnv[name];
+const webEnv = Object.fromEntries(Object.entries(runtimeEnv).filter(([key]) =>
+  /^(PATH|SYSTEMROOT|WINDIR|TEMP|TMP|HOME|NODE_ENV|NEXT_TELEMETRY_DISABLED)$/i.test(key)));
 const children = [];
 const shutdownGraceMs = 25_000;
 let shutdownPromise;
@@ -133,7 +140,7 @@ async function main() {
       process.execPath,
       [path.join(frontendRoot, ".next", "standalone", "server.js")],
       frontendRoot,
-      { ...runtimeEnv, HOSTNAME: "0.0.0.0", PORT: String(renderPort) },
+      { ...webEnv, HOSTNAME: "0.0.0.0", PORT: String(renderPort) },
     );
   } catch (error) {
     console.error(`Single-service startup failed: ${error.message}`);

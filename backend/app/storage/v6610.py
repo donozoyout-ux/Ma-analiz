@@ -24,8 +24,9 @@ def enabled():
 
 
 def open_client():
-    store = R2ObjectStore(client_config=Config(connect_timeout=4, read_timeout=10,
-                          retries={"total_max_attempts": 1}, s3={"addressing_style": "path"}))
+    web = os.getenv("MA_ANALIZ_R2_READ_ONLY") == "1"
+    store = R2ObjectStore(client_config=Config(connect_timeout=20 if web else 4, read_timeout=30 if web else 10,
+                          retries={"total_max_attempts": 2 if web else 1}, s3={"addressing_style": "path"}))
     if store.bucket != BUCKET:
         store.client.close()
         raise ValueError("R2_BUCKET_MISMATCH")
@@ -58,7 +59,7 @@ def load_batch(client):
             raise ValueError("MISSING_REMOTE_FILE")
         return obj.path, body
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=1 if os.getenv("MA_ANALIZ_R2_READ_ONLY") == "1" else 6) as pool:
         files = dict(pool.map(fetch, objects))
     days, predictions = {}, {}
     for path, body in files.items():
@@ -94,10 +95,20 @@ def _cold_start():
         return restore_versions(client, base, pins) if pins else base
 
 
+_reader = None
+
 def batch():
     # Immutable, content-addressed data. One verified cold read per server process.
+    global _reader
     with _lock:
-        return _cold_start()
+        base = _cold_start()
+        public = os.getenv("MA_ANALIZ_INDEX_PUBLIC_KEY")
+        if not public or os.getenv("MA_ANALIZ_WORKER_STATE"):
+            return base
+        from app.storage.v68 import Reader
+        if _reader is None or _reader.base is not base:
+            _reader = Reader(base, public)
+        return _reader.refresh(open_client)
 
 
 class ArchiveReader:
@@ -121,7 +132,7 @@ class ArchiveReader:
 
 def load_history(client, scopes, usage=None):
     reader = ArchiveReader(client)
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=1 if os.getenv("MA_ANALIZ_R2_READ_ONLY") == "1" else 6) as pool:
         result = dict(zip(scopes, pool.map(lambda pair: read_r2_bzzoiro_archive(reader, *pair), scopes)))
     if usage is not None:
         usage["get"] += len(reader.sizes)

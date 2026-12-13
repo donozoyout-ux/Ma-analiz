@@ -107,10 +107,12 @@ def fetch(client, day, pin):
     return validate(raw, day, pin), size
 
 
-def restore_versions(client, seed, pins):
+def restore_versions(client, seed, pins, *, check=None):
     state = deepcopy(seed)
     for day, pin in sorted(pins.items()):
         doc, size = fetch(client, day, pin)
+        if check:
+            check(doc)
         for field in ("predictions", "analyses", "settlements", "outcomes", "evidence", "schedule_changes"):
             target = state.setdefault(field, {})
             for mid, saved in doc[field].items():

@@ -69,6 +69,10 @@ export function publishedMatch(match: Match, items: Publication[]): Match {
   const markets = Object.fromEntries(Object.keys(keys).map((k) => [k, probabilities(p, k)?.at(-1) ?? null]))
   return {
     ...match,
+    rawOdds: ['1x2', 'o25', 'btts'].map(key => {
+      const probability = probabilities(p, key) && p.output?.[keys[key]][key === '1x2' ? 0 : 1]
+      return probability && probability > 0 ? Number((1 / probability).toFixed(2)) : null
+    }),
     model: p.model,
     experimental: p.experimental === true,
     note: p.experimental ? 'Deneysel · Maç başlamadan kaydedilen olasılıklar.' : match.note,

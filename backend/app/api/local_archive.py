@@ -1,5 +1,6 @@
 """Read-only, SQL-free V0 archive and match analysis contract."""
 from datetime import date, datetime
+from threading import Lock
 from hashlib import sha256
 from os import getenv
 from pathlib import Path
@@ -41,7 +42,8 @@ def _r2_archive(usage=None):
     if not settings.r2_configured:
         raise HTTPException(503, "R2_NOT_CONFIGURED")
     store = R2ObjectStore(settings=settings, client_config=Config(
-        connect_timeout=3, read_timeout=5, retries={"total_max_attempts": 1}))
+        connect_timeout=20 if getenv("MA_ANALIZ_R2_READ_ONLY") == "1" else 3,
+        read_timeout=30 if getenv("MA_ANALIZ_R2_READ_ONLY") == "1" else 5, retries={"total_max_attempts": 2 if getenv("MA_ANALIZ_R2_READ_ONLY") == "1" else 1}))
     try:
         if store.bucket != BUCKET:
             raise ValueError("R2_BUCKET_MISMATCH")
@@ -89,7 +91,18 @@ def _r2_archive(usage=None):
         store.client.close()
 
 
+_archive_lock = Lock()
+_pinned = None
+
+
 def _load():
+    global _pinned
+    # The production manifest hash is fixed for this release. Handlers only read it.
+    if v6610.enabled() and getenv("MA_ANALIZ_R2_READ_ONLY") == "1":
+        with _archive_lock:
+            if _pinned is None:
+                _pinned = _r2_archive()
+            return _pinned
     if v6610.enabled():
         return _CACHE.get(("v6610",), _r2_archive)
     root = getenv("MA_ANALIZ_LOCAL_ARCHIVE_ROOT")

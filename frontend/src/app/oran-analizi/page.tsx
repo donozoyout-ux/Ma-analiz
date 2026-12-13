@@ -1,6 +1,6 @@
 'use client'
-import { oddsRows, useFeed } from '@/lib/data'
-import type { Metadata } from 'next'
+import { reportFor, useFeed, type Report } from '@/lib/data'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, ArrowRight, GitCompareArrows, Percent, TrendingUp } from 'lucide-react'
 import { Brand } from '@/components/shell/brand'
@@ -11,25 +11,31 @@ import { StatusPill } from '@/components/ds/status'
 
 
 const FEATURES = [
-  {
-    icon: GitCompareArrows,
-    title: 'Model ve piyasa karşılaştırması',
-    body: 'Her market için piyasa oranından türetilen olasılık ile model olasılığı yan yana; fark güven aralığıyla birlikte.',
-  },
-  {
-    icon: TrendingUp,
-    title: 'Oran hareketi takibi',
-    body: 'Açılıştan maç başlangıcına kadar olasılık değişimi zaman çizelgesinde. Ani hareketler ayrıca işaretlenir.',
-  },
-  {
-    icon: Percent,
-    title: 'Marj ve normalizasyon',
-    body: 'Ham oranlardaki marj ayrıştırılır, olasılıklar normalize edilir. Hesaplama yöntemi her satırda görünür.',
-  },
+  { icon: GitCompareArrows, title: 'Model olasılığı', body: 'Seçilen maçın deneysel maç öncesi analizinden alınır.' },
+  { icon: TrendingUp, title: 'Teorik model oranı', body: 'Ondalık oran, 1 / olasılık formülüyle marjsız hesaplanır.' },
+  { icon: Percent, title: 'Bahis şirketi oranı', body: 'Piyasa verisi mevcut değil' },
 ]
 
-export default function OddsComingSoonPage() {
-  const PREVIEW = oddsRows(useFeed().today,4)
+export default function OddsPage() {
+  const {today, tomorrow, loaded, failed} = useFeed(true)
+  const matches = [...today, ...tomorrow]
+  const [id, select] = useState('')
+  const match = matches.find(m => m.id === id) ?? matches[0]
+  const [report, setReport] = useState<Report>()
+  const [error, setError] = useState(false)
+  useEffect(() => {
+    if (!match) return
+    let active = true
+    setError(false)
+    reportFor(match).then(r => { if (active) setReport(r) })
+      .catch(() => { if (active) setError(true) })
+    return () => {active = false}
+  }, [match?.id])
+  const cards = report && report.id === match?.id ? report.analysis?.cards : undefined
+  const fmt = (x: number) => x.toLocaleString('tr-TR', {minimumFractionDigits: 2, maximumFractionDigits: 2})
+  const rows = cards?.flatMap(c => c.labels.map((label,i) => ({
+    market: c.title, label, p: c.values?.[i]
+  })))
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="border-b bg-background/85 backdrop-blur">
@@ -51,10 +57,10 @@ export default function OddsComingSoonPage() {
       <main className="page-stagger mx-auto w-full max-w-[1440px] flex-1 px-4 py-5 md:px-6 lg:px-8 lg:py-6">
         <div className="flex flex-col gap-5">
           <PageHeader
-            eyebrow="Oran Analizi · Geliştirme aşamasında"
-            title="Piyasa ne düşünüyor, model ne diyor?"
-            description="Oran Analizi, piyasa oranlarını olasılığa çevirip platformdaki model çıktılarıyla karşılaştıracak. Amaç yönlendirme değil, iki bağımsız tahmin kaynağını şeffaf biçimde yan yana koymak."
-            aside={<StatusPill tone="warning">Yakında</StatusPill>}
+            eyebrow="Oran Analizi · Deneysel"
+            title="Teorik model oranları"
+            description="Bu değerler model olasılıklarından hesaplanır. Bahis şirketi fiyatı içermez."
+            aside={<StatusPill tone="neutral">Model verisi</StatusPill>}
           />
 
           <div className="grid gap-3 md:grid-cols-3">
@@ -74,41 +80,26 @@ export default function OddsComingSoonPage() {
           <section className="overflow-hidden rounded-xl border bg-card">
             <div className="flex flex-col gap-2 border-b px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-col">
-                <h2 className="text-sm font-semibold">Önizleme</h2>
-                <p className="text-xs text-muted-foreground">Piyasa ve model verileri bekleniyor</p>
+                <select aria-label="Maç" className="w-full max-w-full rounded-lg border bg-card p-2 text-sm" value={match?.id ?? ''} onChange={e=>select(e.target.value)}>
+                  {matches.map(m => <option key={m.id} value={m.id}>{m.date} · {m.home.name} – {m.away.name}</option>)}
+                </select>
               </div>
-              <StatusPill tone="neutral">Yakında</StatusPill>
+              <StatusPill tone="neutral">{cards?.length ?? 0} pazar</StatusPill>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[560px] text-sm">
-                <thead>
-                  <tr className="border-b text-left text-[11px] tracking-wider text-muted-foreground uppercase">
-                    <th className="px-5 py-2.5 font-medium">Maç</th>
-                    <th className="px-5 py-2.5 font-medium">Market</th>
-                    <th className="px-5 py-2.5 text-right font-medium">Piyasa</th>
-                    <th className="px-5 py-2.5 text-right font-medium">Model</th>
-                    <th className="px-5 py-2.5 text-right font-medium">Fark</th>
-                  </tr>
-                </thead>
+              <table className="w-full text-sm">
+                <thead><tr className="border-b text-left text-xs text-muted-foreground">
+                  {['Pazar', 'Sonuç', 'Olasılık', 'Teorik oran', 'Piyasa'].map(h=><th className="px-3 py-3" key={h}>{h}</th>)}
+                </tr></thead>
                 <tbody>
-                  {PREVIEW.map((r,i) => {
-                    const diff = r.model_p!=null && r.market_p!=null ? r.model_p-r.market_p : null
-                    return (
-                      <tr key={i} className="border-b last:border-b-0">
-                        <td className="px-5 py-3 font-medium">{r.match}</td>
-                        <td className="px-5 py-3 text-muted-foreground">{r.market}</td>
-                        <td className="px-5 py-3 text-right font-mono tabular-nums text-muted-foreground">
-                          {r.market_p ?? '—'}
-                        </td>
-                        <td className="px-5 py-3 text-right font-mono tabular-nums">{r.model_p ?? '—'}</td>
-                        <td
-                          className={`px-5 py-3 text-right font-mono tabular-nums ${diff!==null && diff > 0 ? 'text-primary' : 'text-warning'}`}
-                        >
-                          {diff==null?'—':diff>0?`+${diff}`:diff}
-                        </td>
-                      </tr>
-                    )
-                  })}
+                  {rows?.map(({market,label,p}) => <tr key={market+label} className="border-b last:border-b-0">
+                    <td className="px-3 py-3">{market}</td><td className="px-3">{label}</td>
+                    <td className="px-3 tabular-nums">{p == null ? '—' : '%'+fmt(p*100)}</td>
+                    <td className="px-3 font-mono">{p && p > 0 ? fmt(1/p) : '—'}</td>
+                    <td className="px-3 text-muted-foreground">—</td>
+                  </tr>)}
+                  {!rows?.length && <tr><td colSpan={5} className="p-4">{failed || error ? 'Analiz alınamadı' :
+                    !loaded || (match && report?.id !== match.id) ? 'Yükleniyor…' : 'Maç öncesi veri yetersiz'}</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -116,10 +107,10 @@ export default function OddsComingSoonPage() {
 
           <div className="flex flex-col gap-3 rounded-xl border bg-card px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm text-muted-foreground">
-              Modül yayına girdiğinde Genel Bakış ekranında duyurulacak. O zamana kadar maç analizleri kullanımda.
+              Piyasa verisi mevcut değil
             </p>
             <Link
-              href="/genel-bakis"
+              href={match ? "/mac-analisti?mac="+match.id : "/mac-merkezi"}
               className="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90"
             >
               Maç Analizlerine geç

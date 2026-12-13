@@ -124,7 +124,10 @@ try {
   if (!home.ok) throw new Error(`Next.js root returned HTTP ${home.status}.`);
   const html = await home.text();
   if (!html.toLowerCase().includes("<!doctype html")) throw new Error("Next.js root did not return an HTML document.");
-  for (const text of ["Genel Bakış", "Eklenen 7 lig", "AI Tahminleri", "BUGÜN SQL MAÇLARI", "MODEL İSABETİ"]) {
+  const expectedHome = html.includes("Maç Analizleri")
+    ? ["Maç Analizleri", "Platforma gir", "Oran Analizi", "Piyasa verisi mevcut değil"]
+    : ["Genel Bakış", "Eklenen 7 lig", "AI Tahminleri", "BUGÜN SQL MAÇLARI", "MODEL İSABETİ"];
+  for (const text of expectedHome) {
     if (!html.includes(text)) throw new Error(`Home is missing football content: ${text}`);
   }
   for (const text of ["Altyapı sağlığı", "Aktivite ve veri büyümesi", "System Health", "PostgreSQL kullanımı"]) {
@@ -182,7 +185,7 @@ try {
   if (!("database" in diagnostics) || !("provider" in diagnostics) || !diagnostics.services) {
     throw new Error("The API rewrite did not return the FastAPI diagnostics schema.");
   }
-  if (diagnostics.database !== "NOT_CONFIGURED") {
+  if (diagnostics.database !== "DISABLED_R2_ONLY" || diagnostics.storage_mode !== "R2_ONLY") {
     throw new Error("Smoke test did not isolate the database configuration as intended.");
   }
   const systemResponse = await fetch(new URL("/system", origin));
@@ -195,6 +198,20 @@ try {
   for (const key of ["inventory", "current_revisions", "expected_revisions", "target_fingerprint", "error_family", "error_category"]) {
     if (JSON.stringify(diagnostics).includes(`"${key}"`)) throw new Error("Public health leaked diagnostic details.");
   }
+  const odds = await fetch(new URL("/odds", origin), {redirect: "manual"});
+  if (odds.status === 307) {
+    for (const [source, target] of Object.entries({
+      odds: "/oran-analizi", performance: "/performans", matches: "/mac-merkezi",
+      analysis: "/mac-analisti", archive: "/arsiv", system: "/sistem", lessons: "/model",
+    })) {
+      const response = await fetch(new URL("/" + source, origin), {redirect: "manual"});
+      if (response.status !== 307 || response.headers.get("location") !== target)
+        throw Error("Invalid V0 redirect for " + source);
+      const view = await fetch(new URL(target, origin));
+      if (!view.ok || !(await view.text()).includes("MAÇ ANALİSTİ")) throw Error("Invalid V0 page " + target);
+    }
+    console.log("PASS: R2-only V0 views and redirects.");
+  } else {
   // Exercise real production route rendering and permanent legacy redirects.
   for (const [source, destination] of Object.entries({
     odds: "/matches?tab=odds", coupons: "/predictions?tab=coupons", performance: "/analysis",
@@ -225,6 +242,7 @@ try {
     if ((navigation?.match(/<a /g) ?? []).length !== 5) throw new Error("Primary menu must contain exactly five destinations.");
   }
   console.log("PASS: Seven legacy redirects, twelve section views, and five primary navigation entries.");
+  }
   const shutdownNote = process.platform === "win32"
     ? "Windows signal-handler semantics NOT_TESTED"
     : "SIGTERM graceful shutdown verified";

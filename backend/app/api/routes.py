@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from os import getenv
+from zoneinfo import ZoneInfo
 from typing import Any
 from uuid import UUID
 
@@ -84,16 +85,25 @@ def health() -> dict[str, Any]:
     sportmonks_status = provider_component if selected_provider == "sportmonks" else _component_status(sportmonks_configured)
 
     # Public response exposes only an allowlisted status, never diagnostic details.
-    r2_status = {"ACCESSIBLE": "CONNECTED", "NOT_CONFIGURED": "NOT_CONFIGURED",
-                 "INVALID_CONFIGURATION": "ERROR"}.get(r2_check(settings)["status"], "UNAVAILABLE")
+    preloaded = r2_only and getenv("MA_ANALIZ_PRELOAD_R2") == "1"
+    if preloaded:
+        from app.storage.v6610 import batch
+        snapshot = batch()
+        archive = "VERIFIED_AT_STARTUP"
+        r2_status = "VERIFIED_SNAPSHOT"
+        current = datetime.now(ZoneInfo("Europe/Istanbul")).date().isoformat() in snapshot["days"]
+    else:
+        r2_status = {"ACCESSIBLE": "CONNECTED", "NOT_CONFIGURED": "NOT_CONFIGURED",
+                     "INVALID_CONFIGURATION": "ERROR"}.get(r2_check(settings)["status"], "UNAVAILABLE")
 
     groq_status, groq_reason = groq_health(settings)
 
     telegram_configured = bool(settings.telegram_bot_token and settings.telegram_chat_id)
     return {
-        "status": "ok" if not r2_only and database == "CONNECTED" and database_schema == "READY" else "degraded",
+        "status": "ok" if ((preloaded and current) or
+                           (not r2_only and database == "CONNECTED" and database_schema == "READY")) else "degraded",
         "storage_mode": "R2_ONLY" if r2_only else "LEGACY",
-        "storage_readiness": "PARTIAL" if r2_only else database_schema,
+        "storage_readiness": ("VERIFIED_SNAPSHOT" if preloaded and current else "PARTIAL") if r2_only else database_schema,
         "provider": provider_info["status"],
         "provider_status": provider_component,
         "provider_health": provider_info,
@@ -112,7 +122,7 @@ def health() -> dict[str, Any]:
                      "r2": r2_status, "postgres": database, "groq": groq_status,
                      "telegram": _component_status(telegram_configured),
                      "scanner": "NOT_CONFIGURED" if not provider_configured else "CONFIGURED",
-                     "historical_data": "NOT_VERIFIED" if r2_only else ("CONNECTED" if r2_status == "CONNECTED" else r2_status),
+                     "historical_data": archive if preloaded else "NOT_VERIFIED" if r2_only else ("CONNECTED" if r2_status == "CONNECTED" else r2_status),
                      "provider": provider_component,
                      "odds": "CONNECTED" if provider_connected else provider_component,
                      "ai": groq_status},

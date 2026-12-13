@@ -97,11 +97,20 @@ class R2ObjectStore(ParquetObjectStoreMixin):
         cfg = settings or get_settings()
         if not cfg.r2_configured:
             raise R2NotConfigured("R2_NOT_CONFIGURED")
+        import os
         self.bucket = cfg.r2_bucket or ""
+        readonly = os.getenv("MA_ANALIZ_R2_READ_ONLY") == "1"
+        if readonly and self.bucket != "sdfgdsgdg":
+            raise ValueError("UNEXPECTED_BUCKET")
         self.client = boto3.client("s3", endpoint_url=cfg.r2_endpoint,
             aws_access_key_id=cfg.r2_access_key_id,
             aws_secret_access_key=cfg.r2_secret_access_key, region_name=cfg.r2_region,
             **({"config": client_config} if client_config is not None else {}))
+        if readonly:
+            def guard(model, **kwargs):
+                if model.name not in {"HeadBucket", "HeadObject", "ListObjectsV2", "GetObject"}:
+                    raise PermissionError("READ_ONLY_WEB")
+            self.client.meta.events.register_first("before-call.s3.*", guard)
 
     def put_object(self, key: str, body: bytes, *, content_type: str, metadata: dict[str, str] | None = None) -> None:
         self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type, Metadata=metadata or {})

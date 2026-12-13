@@ -76,6 +76,7 @@ function adapt(row: Fixture, day: DayBucket) {
   return {
     id: row.id,
     experimental: false,
+    rawOdds: [] as (number | null)[],
     kickoff: Date.parse(row.kickoff_time ?? row.kickoff_utc ?? ''),
     model: '—',
     markets: {} as Record<string, number | null>,
@@ -160,7 +161,7 @@ export function useFeed(detail = false, week = false) {
   const [failed, setFailed] = useState(false)
   useEffect(() => {
     let active = true
-    const full = detail && location.pathname !== '/mac-analisti'
+    const full = detail && !['/mac-analisti', '/oran-analizi'].includes(location.pathname)
     for (const offset of week ? [0, 1, 2, 3, 4, 5, 6] : detail ? [0, 1] : [0]) {
       const day = dayKey(offset)
       read<{ matches: Fixture[] }>('fixtures/daily?day=' + day)
@@ -260,7 +261,7 @@ export function useFeed(detail = false, week = false) {
   }
 }
 function serviceState(value?: string): 'saglikli' | 'uyari' | 'hata' | 'bilinmiyor' {
-  if (['READY', 'OK', 'CONNECTED', 'HEALTHY'].includes(value?.toUpperCase() ?? '')) return 'saglikli'
+  if (['READY', 'OK', 'CONNECTED', 'HEALTHY', 'VERIFIED_SNAPSHOT'].includes(value?.toUpperCase() ?? '')) return 'saglikli'
   if (value === 'ERROR') return 'hata'
   if (value?.toUpperCase() === 'DEGRADED') return 'uyari'
   return 'bilinmiyor'
@@ -276,7 +277,7 @@ export function oddsRows(matches: Match[], length: number, short = false) {
         : 'Veri bekleniyor',
       market: ['1X2 · Ev', 'Over 2.5', 'KG Var'][i % 3],
       market_p: null as number | null,
-      model_p: null as number | null,
+      model_p: m?.rawOdds[i % 3] ?? null,
     }
   })
 }

@@ -1,4 +1,5 @@
 from os import getenv
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,7 +25,24 @@ from app.api.bundesliga_analysis import multi_router as league_performance_route
 from app.core.config import get_settings
 from app.api.v6_preview import router as v6_read_only_router
 
-app = FastAPI(title="Maç Analiz API", version="0.1.0")
+@asynccontextmanager
+async def lifespan(app):
+    if getenv("MA_ANALIZ_PRELOAD_R2") == "1":
+        from app.storage.v6610 import batch, enabled
+        from app.api.local_archive import archive_data
+        if not enabled() or getenv("MA_ANALIZ_R2_READ_ONLY") != "1":
+            raise RuntimeError("READ_ONLY_R2_REQUIRED")
+        try:
+            state = batch()
+            if not state.get("analyses"):
+                raise RuntimeError("R2_ANALYSES_REQUIRED")
+            archive_data()
+        except Exception as exc:
+            raise RuntimeError(f"R2_PRELOAD_FAILED ({type(exc).__name__})") from None
+    yield
+
+
+app = FastAPI(title="Maç Analiz API", version="0.1.0", lifespan=lifespan)
 origins = [s.strip() for s in get_settings().cors_origins.split(",") if s.strip()]
 origins = [origin if "://" in origin else f"https://{origin}" for origin in origins]
 app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["*"])
