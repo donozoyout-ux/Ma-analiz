@@ -95,7 +95,7 @@ function MarketTable({card,updated}: {card:Card;updated?:string}) {
       <span className="text-xs text-muted-foreground">{card.model} · Ev/Dep örnek: {card.samples.join(' / ')}</span></div>
     {!p ? <Empty title="Model verisi yetersiz" description="Bu pazar için geçerli olasılık kaydı bulunamadı."/> :
       <>
-        {card.key==='scores' && <ScoreGrid card={card} p={p}/>}
+        {card.key==='scores' && <><ScoreGrid card={card} p={p}/><p className="text-xs text-muted-foreground">Diğer, birden fazla skorun toplam olasılığıdır; tek bir skor oranı değildir.</p></>}
         <div className="-mx-3 overflow-x-auto px-3">
           <table className="w-full min-w-[640px] text-sm">
             <caption className="sr-only">{card.title} model ve piyasa karşılaştırması</caption>
@@ -107,7 +107,7 @@ function MarketTable({card,updated}: {card:Card;updated?:string}) {
               <th scope="row" className="px-2 py-2.5 text-left font-medium">{label}</th>
               <td className="px-2 py-2.5"><div className="flex items-center gap-2"><div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
                 <div className="h-full rounded-full bg-primary" style={{width:p[i]*100+'%'}}/></div><span className="font-mono tabular-nums">{pct(p[i])}</span></div></td>
-              <td className="px-2 py-2.5 text-right font-mono text-primary">{fmt(theoretical(p[i]))}</td>
+              <td className="px-2 py-2.5 text-right font-mono text-primary">{card.key==='scores' && label==='Diğer' ? '—' : fmt(theoretical(p[i]))}</td>
               {[0,1,2,3].map(n=><td key={n} className="px-2 py-2.5 text-right text-muted-foreground">—</td>)}
             </tr>)}</tbody>
           </table>
@@ -145,11 +145,11 @@ export default function OddsPage() {
   const data=fixture && report?.id===fixture.id ? report : undefined
   const analysis=data?.analysis
   // Use the existing adapter only with its required sample windows.
-  const match=fixture && data?.teams.every(t=>t.samples['all-5']?.form) ? withReport(fixture,data) : fixture
+  const match=fixture && data && data.teams.every(t=>t.samples['all-5']?.form && t.samples['all-5']?.metrics) ? withReport(fixture,data) : fixture
   const cards=analysis?.cards??[]
   const shown=cards.filter(c=>group(c)===market)
   const available=cards.filter(c=>probabilities(c)!==null)
-  const selected=shown[0]
+  const selected=shown.length===1 ? shown[0] : undefined
   const pending=!!fixture&&!data&&!error
   return <div className="flex min-h-dvh flex-col">
     <header className="border-b bg-background/85 backdrop-blur">
@@ -157,7 +157,7 @@ export default function OddsPage() {
         <Brand/><div className="flex items-center gap-2"><Link href="/" className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium"><ArrowLeft className="size-3.5"/>Ana sayfa</Link><ThemeToggle/></div>
       </div>
     </header>
-    <main className="page-stagger mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-4 px-4 py-5 md:px-6 lg:px-8">
+    <main className="page-stagger mx-auto flex w-full min-w-0 max-w-[1440px] flex-1 flex-col gap-4 px-4 py-5 md:px-6 lg:px-8">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div><p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Analiz / Oranlar</p><h1 className="text-xl font-semibold md:text-2xl">Oran Analizi</h1></div>
         <p className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs leading-relaxed md:max-w-md"><Info className="mt-0.5 size-3.5 shrink-0 text-primary"/>Deneysel, kayıtlı model verileri. Otomatik piyasa oranı bağlı değil. Olasılık sonuç garantisi değildir.</p>
@@ -168,7 +168,7 @@ export default function OddsPage() {
           <Field label="Lig" value={league} onChange={v=>{setLeague(v);setId('')}}><option value="all">Tüm ligler</option>{leagues.map(l=><option key={l}>{l}</option>)}</Field>
           <Field label="Maç" value={fixture?.id??''} onChange={setId}>{!fixture&&<option value="">Maç bulunamadı</option>}{filtered.map(m=><option key={m.id} value={m.id}>{m.date} · {m.time} · {m.home.name} – {m.away.name}</option>)}</Field>
         </div>
-        {match&&<div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-t pt-4 md:gap-6">
+        {match&&<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,88px)_minmax(0,1fr)] items-center gap-2 border-t pt-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-6">
           <HeaderTeam team={match.home}/>
           <div className="flex flex-col items-center gap-2 text-center"><span className="text-xs text-muted-foreground">{match.league}</span>
             <span className="flex items-center gap-1 font-mono text-lg font-semibold"><Clock className="size-3.5"/>{match.time}</span>
@@ -214,7 +214,7 @@ export default function OddsPage() {
             <PanelHeader title="İstatistiksel değerlendirme" action={<StatusPill tone="neutral">Deneysel</StatusPill>}/>
             <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
               <Block title="Model · piyasa uyumu"><span className="font-mono text-2xl">—</span><p className="text-xs text-muted-foreground">Eşdeğer piyasa verisi olmadığından hesaplanmadı.</p></Block>
-              <Block title="Geçmiş örnek sayısı"><span className="font-mono text-2xl">{selected?selected.samples.join(' / '):'—'}</span><p className="text-xs text-muted-foreground">Seçili pazar · Ev / Dep. Her pazarın kendi örnek sayısı kullanılır.</p></Block>
+              <Block title="Geçmiş örnek sayısı"><span className="font-mono text-2xl">{selected?selected.samples.join(' / '):'—'}</span><p className="text-xs text-muted-foreground">{shown.length>1?'Birden fazla pazar var; örnek sayıları her tablonun başlığında ayrı gösterilir.':'Seçili pazar · Ev / Dep. Her pazarın kendi örnek sayısı kullanılır.'}</p></Block>
               <Block title="Veri yeterliliği">
                 {cards.length>0?<><div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{width:available.length/cards.length*100+'%'}}/></div><p className="text-xs">{available.length} / {cards.length} model pazarı geçerli</p><p className="text-xs text-muted-foreground">Pazar kapsamıdır; arşiv eksiksizliği veya model doğruluğu değildir.</p></>:<p className="text-sm text-muted-foreground">Veri yok</p>}
               </Block>
