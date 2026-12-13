@@ -13,6 +13,7 @@ import httpx
 from app.jobs.v6610_daily import read_file, checkpoint, exclusive, Quota, clock
 from app.jobs.v74_consensus_pilot import BASE, quota as provider_quota, match_identity, instant, require, MAX_BYTES
 from app.storage import v741_odds as archive
+from app.storage import v742_odds_summary as summary
 
 MAX_DAILY_REQUESTS = 800
 SHARED_CEILING = 6000
@@ -110,7 +111,7 @@ def tick(root,*,execute=False,token=None,confirmed_remaining=None,limit=SHARED_C
                  shared.limit-q["requests"]))//2
         selected=candidates[:min(max_events,capacity)]
         result=dict(status="DRY_RUN",due=len(candidates),selected=len(selected),requests=0,
-                    archived=0,shared=q,production_writes=0,day_pins={})
+                    archived=0,shared=q,production_writes=0,day_pins={},summary_pins={})
         if not execute or not selected:
             return result
         folder.mkdir(parents=True,exist_ok=True)
@@ -181,6 +182,7 @@ def tick(root,*,execute=False,token=None,confirmed_remaining=None,limit=SHARED_C
             items=[(p["identity"],p["rows"]) for p in journal.values() if p["identity"]["day"]==day and p["rows"]]
             pin,plan=archive.stage_day(folder/"outbox",day,items,now_fn())
             result["day_pins"][day]=pin
+            result["summary_pins"][day]=summary.stage(folder/"outbox",day,pin,items,now_fn())
         result.update(status="STOPPED" if result.get("stop") else "LOCAL_OK",shared=shared.status(),
                       provider_remaining=remaining)
         return result
