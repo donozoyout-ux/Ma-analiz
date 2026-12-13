@@ -29,7 +29,7 @@ export type Report = { manifest?: string; source?: string; analysis?: {
   cards: { key: string; title: string; labels: string[]; values: number[] | null; prior?: number[]; samples: number[]; model: string }[]
   original_manifest?: string; technical_manifest?: string; model_version?: string; model_sha256?: string
   notes: string[]; elo: number[]; created_at: string
-} | null; id: string; teams: { name: string; samples: Record<string, Sample> }[] }
+} | null; id: string; teams: { name: string; logo_url?: string; samples: Record<string, Sample> }[] }
 type Partition = {
   league: string
   season: string
