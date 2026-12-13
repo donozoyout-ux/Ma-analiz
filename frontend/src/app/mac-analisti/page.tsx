@@ -7,7 +7,7 @@ import { ANALYSIS_MARKETS, useFeed, reportFor, withReport, type Report } from '@
 import { Panel, PanelHeader } from '@/components/ds/panel'
 import { FormStrip, Meter, ProbabilityBar, TeamBadge } from '@/components/ds/football'
 import { StatusPill, Tag, type Tone } from '@/components/ds/status'
-import { LoadingPanel } from '@/components/ds/states'
+
 import { EligibilityPill, MatchStatusLabel } from '@/components/match/match-parts'
 import { MatchPicker } from '@/components/analyst/match-picker'
 
@@ -66,7 +66,7 @@ export default function AnalystPage({
 
   return (
     <AnalysisProgress
-      pending={!!fixture && !!selected && !data && !error}
+      pending={!!selected && (!!fixture || !loaded) && !data && !error && !failed}
       complete={!!data}
       error={selected ? error : undefined}
       onCancel={() => router.push('/mac-merkezi')}
@@ -134,7 +134,32 @@ export default function AnalystPage({
               </p>
             </div>
             <div className="grid gap-3 md:grid-cols-2">
-              {ANALYSIS_MARKETS.map((m) => {
+              {data?.analysis ? data.analysis.cards.map((card) => (
+                <article key={card.key} data-market={card.key} className="flex flex-col gap-3 rounded-xl border bg-card/80 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <h3 className="text-sm font-semibold">{card.title}</h3>
+                    <StatusPill tone={card.values ? 'neutral' : 'warning'}>{card.values ? 'Deneysel' : 'Yetersiz'}</StatusPill>
+                  </div>
+                  {card.prior && <p className="text-xs text-muted-foreground">
+                    Orijinal alt / üst · {card.prior.map(p => '%' + (p*100).toFixed(2).replace('.', ',')).join(' / ')}
+                    <br />Orijinal örnek sayısı kayıtlı değil. Aşağıdaki hesap R2 arşivinden.
+                  </p>}
+                  {card.values ? card.labels.map((label, i) => {
+                    const pct = card.values![i] * 100
+                    return <div key={label} className="flex flex-col gap-1">
+                      <div className="flex justify-between text-xs">
+                        <span>{label}</span><strong className="tabular font-mono">%{pct.toFixed(2).replace('.', ',')}</strong>
+                      </div>
+                      <Meter value={pct} tone="primary" label={label} />
+                    </div>
+                  }) : <p className="text-xs">Her takım için en az 5 doğrulanmış gözlem gerekiyor.</p>}
+                  <div className="mt-auto flex flex-wrap gap-1.5 border-t pt-3">
+                    <Tag>{card.model}</Tag>
+                    <Tag>Ev / Dep · {card.samples.join(' / ')} maç</Tag>
+                    <Tag>{!card.values ? 'Yetersiz' : Math.min(...card.samples) < 20 ? 'Sınırlı' : 'Tam örneklem'}</Tag>
+                  </div>
+                </article>
+              )) : ANALYSIS_MARKETS.map((m) => {
                 const value = match.markets[m.key] ?? null
                 if (value === null) return m
                 return {
@@ -265,13 +290,13 @@ export default function AnalystPage({
             </Panel>
 
             <Panel aria-labelledby="live-title">
-              <PanelHeader id="live-title" title="Canlı yorum akışı" description="Maç başladığında açılır" />
-              <LoadingPanel
-                title="Yorum motoru bekliyor"
-                steps={['Kadro bildirimi', 'İlk düdük', 'Dakika bazlı olaylar']}
-                activeStep={0}
-                className="py-6"
-              />
+              <PanelHeader id="live-title" title="Maç yorumu" description={data?.analysis
+                ? 'Elo · ' + data.analysis.elo.map(x => x.toFixed(0)).join(' / ') : 'Maç öncesi analiz'} />
+              <div className="space-y-3 p-4 text-sm">
+                {data?.analysis?.notes.map(note => <p key={note}>{note}</p>)}
+                {data?.analysis ? <p className="text-xs text-muted-foreground">Kayıt · {new Date(data.analysis.created_at).toLocaleString('tr-TR', {timeZone:'Europe/Istanbul'})}</p>
+                  : 'Ek maç öncesi kayıt bulunamadı.'}
+              </div>
             </Panel>
           </div>
         </div>

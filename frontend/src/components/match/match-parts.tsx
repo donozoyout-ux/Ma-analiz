@@ -41,7 +41,10 @@ function TeamLine({ name, short, form, score }: { name: string; short: string; f
 
 export function MatchCard({ match }: { match: Match }) {
   return (
-    <article className="flex flex-col gap-3 rounded-xl border bg-card/80 p-4 transition-colors hover:border-primary/30">
+    <article className="cursor-pointer flex flex-col gap-3 rounded-xl border bg-card/80 p-4 transition-colors hover:border-primary/30"
+                    onClick={(event) => {
+                      if (!(event.target as HTMLElement).closest('a,button')) event.currentTarget.querySelector('a')?.click()
+                    }}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <MatchStatusLabel match={match} />

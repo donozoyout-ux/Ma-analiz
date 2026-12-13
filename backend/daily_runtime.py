@@ -9,7 +9,7 @@ from dotenv import dotenv_values
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["web", "tick", "refresh", "backtest", "training-preview", "report"])
+    parser.add_argument("action", choices=["web", "tick", "refresh", "backtest", "training-preview", "capture-analysis", "report"])
     parser.add_argument("--env", type=Path)
     parser.add_argument("--state", type=Path)
     parser.add_argument("--port", type=int, default=8000)
@@ -34,7 +34,21 @@ def main():
         return
     from app.jobs.v6610_daily import tick, web_state, clock
     from app.analysis.v6610_learning import chronological, evaluate
-    if args.action in ("backtest", "training-preview"):
+    if args.action == "capture-analysis":
+        from app.api.local_archive import _r2_archive, DOMESTIC_LEAGUES
+        from app.analysis.complete import resolve
+        from app.storage.r2_daily import IST
+        from datetime import timedelta
+        history, _, manifest, _ = _r2_archive()
+        state = web_state()
+        today = clock().astimezone(IST).date()
+        result = {}
+        for day in (today, today+timedelta(days=1)):
+            for row in state["days"].get(str(day), []):
+                if row["league_id"] in DOMESTIC_LEAGUES:
+                    data = resolve(row, state["predictions"].get(row["id"]), history.values(), manifest, capture=True)
+                    result[row["id"]] = sum(bool(c["values"]) for c in data["cards"]) if data else 0
+    elif args.action in ("backtest", "training-preview"):
         from app.api.local_archive import _r2_archive
         history = list(_r2_archive()[0].values())
         if args.action == "training-preview":

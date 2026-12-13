@@ -158,6 +158,7 @@ def local_archive_league(league_id: str, day: date | None = None):
 def local_archive_match(match_id: str, day: date | None = Query(None)):
     matches, _, manifest, source = archive_data()
     now = datetime.now(ISTANBUL)
+    analysis = None
     if day is None:
         target = matches.get(match_id)
         if target is None:
@@ -175,6 +176,11 @@ def local_archive_match(match_id: str, day: date | None = Query(None)):
         target = {"league": league, "date": day.isoformat()}
         for side in ("home", "away"):
             name = fixture[side + "_team"]
+            native = fixture.get(side+"_provider_team_id")
+            if v6610.enabled() and fixture.get("source") == "bzzoiro" and native:
+                target[side+"_provider_team_id"] = native
+                target[side+"_team"] = name
+                continue
             verified = resolve_verified_team_id(league, name)
             ids = {r[pos + "_provider_team_id"] for r in matches.values()
                    for pos in ("home", "away") if r["league"] == league
@@ -187,6 +193,10 @@ def local_archive_match(match_id: str, day: date | None = Query(None)):
             target[side + "_team"] = name
         if target["home_provider_team_id"] == target["away_provider_team_id"]:
             raise HTTPException(409, "AMBIGUOUS_TEAM")
-    return {"id": match_id, "day": target["date"], "source": source, "manifest": manifest,
+        if v6610.enabled():
+            from app.analysis.complete import resolve
+            from app.jobs.v6610_daily import web_state
+            analysis = resolve(fixture, web_state()["predictions"].get(match_id), matches.values(), manifest)
+    return {"analysis": analysis, "id": match_id, "day": target["date"], "source": source, "manifest": manifest,
             "analysis_kind": "RETROSPECTIVE_STATISTICS_NOT_PREMATCH_PUBLICATION",
             "teams": [profile(matches.values(), target, side, now) for side in ("home", "away")]}
