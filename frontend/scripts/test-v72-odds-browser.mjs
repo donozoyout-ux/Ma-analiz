@@ -1,0 +1,76 @@
+// Synthetic, localhost-only V7.2 regression. Never accesses production R2.
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { spawn } from 'node:child_process'
+import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+const sleep = ms => new Promise(r=>setTimeout(r,ms))
+const date = new Date().toLocaleDateString('sv-SE',{timeZone:'Europe/Istanbul'})
+const first={id:'fixture-one',date,league_id:'de.bl1',league_name:'Bundesliga',status:'SCHEDULED',kickoff_time:date+'T20:00:00Z',home_team:'Sentetik Ev',away_team:'Sentetik Dep'}
+const second={...first,id:'fixture-two',home_team:'Test Ev 2',away_team:'Test Dep 2'}
+const sample={form:{matches:5,form:['W','D','L','W','W'],wins:3},metrics:{}}
+const card=(key,title,labels,values)=>({key,title,labels,values,samples:[20,19],model:'Sentetik test modeli'})
+const cards=[card('1x2','Maç sonucu',['1','X','2'],[0.5,0.25,0.25]),
+  card('o25','Gol · 2,5',['Alt','Üst'],[0.4,0.6]),
+  card('cornersNone','Toplam korner · 9,5',['Alt','Üst'],null),
+  card('scores','Muhtemel skorlar',['1–0','Diğer'],[0.2,0.8])]
+const mock=createServer((req,res)=>{
+  const u=new URL(req.url,'http://127.0.0.1')
+  let body={}
+  if(req.method!=='GET' && req.method!=='HEAD'){res.writeHead(405).end();return}
+  if(u.pathname.endsWith('/fixtures/daily'))body={matches:u.searchParams.get('day')===date?[first,second]:[]}
+  else if(u.pathname.endsWith('/local-archive'))body={items:[],partitions:[],manifest:'test'}
+  else if(u.pathname.includes('/local-archive/')){
+    const f=u.pathname.endsWith(first.id)?first:second
+    body={id:f.id,teams:[f.home_team,f.away_team].map(name=>({name,samples:{'all-5':sample}})),
+      analysis:f.id===first.id?{cards,notes:[],elo:[1500,1500],created_at:date+'T01:00:00Z',model_version:'TEST_ONLY'}:null}
+  } else if(u.pathname.endsWith('/predictions'))body={predictions:[],status:'EXPERIMENTAL'}
+  else if(u.pathname.endsWith('/health'))body={status:'ok'}
+  res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(body))
+})
+await new Promise((r,j)=>{mock.once('error',j);mock.listen(8000,'127.0.0.1',r)})
+const app=spawn(process.execPath,['.next/standalone/server.js'],{env:{...process.env,HOSTNAME:'127.0.0.1',PORT:'3106'},stdio:'inherit'})
+const profile=await mkdtemp(join(tmpdir(),'v72-odds-'))
+let chrome,socket
+try{
+  let ready=false
+  for(let i=0;i<100;i++){try{ready=(await fetch('http://127.0.0.1:3106/oran-analizi')).ok;if(ready)break}catch{}await sleep(200)}
+  assert.ok(ready,'local standalone did not start')
+  chrome=spawn(process.env.CHROME_PATH||'google-chrome',['--headless=new','--no-sandbox','--disable-dev-shm-usage','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore'})
+  let port
+  for(let i=0;i<100;i++){try{port=Number((await readFile(join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]);break}catch{}await sleep(100)}
+  assert.ok(port,'browser did not start')
+  const list=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json()
+  socket=new WebSocket(list.find(t=>t.type==='page').webSocketDebuggerUrl)
+  await new Promise((r,j)=>{socket.addEventListener('open',r,{once:true});socket.addEventListener('error',j,{once:true})})
+  const pending=new Map();let id=0;const errors=[]
+  socket.addEventListener('message',e=>{const m=JSON.parse(e.data)
+    if(m.method==='Runtime.exceptionThrown')errors.push(m.params.exceptionDetails.text)
+    if(m.id&&pending.has(m.id)){const {r,j,t}=pending.get(m.id);clearTimeout(t);pending.delete(m.id);m.error?j(Error(m.error.message)):r(m.result)}
+  })
+  const call=(method,params={})=>new Promise((r,j)=>{const i=++id;const t=setTimeout(()=>{pending.delete(i);j(Error(method+' timed out'))},15000);pending.set(i,{r,j,t});socket.send(JSON.stringify({id:i,method,params}))})
+  const evaluate=async expression=>{const v=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(v.exceptionDetails)throw Error(v.exceptionDetails.text);return v.result.value}
+  const wait=async expression=>{for(let i=0;i<120;i++){if(await evaluate('Boolean('+expression+')'))return;await sleep(100)}throw Error('Expected '+expression)}
+  const click=async label=>evaluate('[...document.querySelectorAll("button")].find(x=>x.textContent.trim()==='+JSON.stringify(label)+').click()')
+  await call('Page.enable');await call('Runtime.enable')
+  await mkdir('reports/v72-odds',{recursive:true})
+  for(const width of [390,768,1440]){
+    await call('Emulation.setDeviceMetricsOverride',{width,height:950,deviceScaleFactor:1,mobile:false})
+    await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi'})
+    await wait('document.body.innerText.includes("Sentetik Ev")&&document.body.innerText.includes("2,00")')
+    assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'horizontal page overflow '+width)
+    assert.equal(await evaluate('document.body.innerText.includes("Oran geçmişi mevcut değil")&&document.body.innerText.includes("Eşdeğer piyasa verisi olmadığından")'),true)
+    await evaluate('(()=>{const e=document.createElement("div");e.textContent="SENTETİK TEST — GERÇEK MAÇ DEĞİL";e.style.cssText="position:fixed;bottom:8px;right:8px;background:#111;color:#fff;padding:6px;z-index:9999";document.body.append(e)})()')
+    const shot=await call('Page.captureScreenshot',{format:'png'})
+    await writeFile('reports/v72-odds/'+width+'.png',Buffer.from(shot.data,'base64'))
+    await click('Gol');await wait('document.body.innerText.includes("Gol · 2,5")')
+    await click('Korner');await wait('document.body.innerText.includes("Model verisi yetersiz")')
+    await click('Muhtemel Skor');await wait('document.body.innerText.includes("tek bir skor oranı değildir")')
+    await evaluate('(()=>{const s=[...document.querySelectorAll("select")].find(x=>[...x.options].some(o=>o.value==="fixture-two"));s.value="fixture-two";s.dispatchEvent(new Event("change",{bubbles:true}))})()')
+    await wait('document.body.innerText.includes("Test Ev 2")&&document.body.innerText.includes("Bu pazar için veri yok")')
+    assert.equal(await evaluate('!document.body.innerText.includes("tek bir skor oranı değildir")'),true,'stale model after match change')
+    console.log('V72_BROWSER_PASS',width)
+  }
+  assert.deepEqual(errors,[],'browser exceptions')
+}finally{socket?.close();chrome?.kill();app.kill();mock.close();await rm(profile,{recursive:true,force:true}).catch(()=>{})}
