@@ -37,16 +37,16 @@ function MatchTable({league,matches,market}:{league:string;matches:Match[];marke
       <span className="font-mono text-[10px] text-muted-foreground">{matches.length} maç</span>
     </header>
     <div className="w-full min-w-0 max-w-full overflow-x-auto">
-      <table className="w-full min-w-[570px] text-sm">
-        <thead><tr className="border-b text-[10px] uppercase tracking-wider text-muted-foreground">
+      <table className="block w-full min-w-0 text-sm md:table md:min-w-[570px]">
+        <thead className="hidden md:table-header-group"><tr className="border-b text-[10px] uppercase tracking-wider text-muted-foreground">
           <th scope="col" className="w-20 px-3 py-2 text-left font-normal">Saat</th>
           <th scope="col" className="px-2 py-2 text-left font-normal">Maç</th>
           {columns.map(c=><th key={c} scope="col" className="w-24 px-3 py-2 text-right font-normal"><span className="block text-foreground">{c}</span><span className="block whitespace-nowrap normal-case tracking-normal">Açılış / Son</span></th>)}
           <th scope="col" className="px-3 py-2 text-right font-normal">Analiz</th>
         </tr></thead>
-        <tbody>{matches.map(m=><tr key={m.id} data-fixture-id={m.id} className="border-b last:border-0 hover:bg-muted/20">
-          <td className="px-3 py-3"><State match={m}/></td>
-          <th scope="row" className="px-2 py-3 text-left font-normal">
+        <tbody className="block min-w-0 md:table-row-group">{matches.map(m=><tr key={m.id} data-fixture-id={m.id} className="grid min-w-0 grid-cols-6 gap-x-1 border-b last:border-0 hover:bg-muted/20 md:table-row">
+          <td className="col-span-2 min-w-0 px-3 py-2 md:py-3"><State match={m}/></td>
+          <th scope="row" className="col-span-4 min-w-0 px-2 py-2 text-left font-normal md:py-3">
             <div className="flex min-w-0 flex-col gap-1.5">
               {([m.home,m.away] as const).map((t,i)=><div key={i} className="flex items-center gap-2">
                 <TeamBadge name={t.name} short={t.short} size="sm"/>
@@ -55,8 +55,8 @@ function MatchTable({league,matches,market}:{league:string;matches:Match[];marke
               </div>)}
             </div>
           </th>
-          {columns.map(c=><td key={c} className="px-3 py-3"><EmptyQuote selection={c}/></td>)}
-          <td className="px-3 py-3 text-right"><Link href={'/oran-analizi?mac='+encodeURIComponent(m.id)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-primary/40 px-2 py-1.5 text-xs text-primary hover:bg-primary/10">Analiz <ChevronRight className="size-3"/><span className="sr-only">{m.home.name+' – '+m.away.name}</span></Link></td>
+          {columns.map(c=><td key={c} className="col-span-1 min-w-0 px-1 py-2 md:px-3 md:py-3"><span className="block text-right text-[10px] text-muted-foreground md:hidden">{c}</span><EmptyQuote selection={c}/></td>)}
+          <td className="col-span-3 col-start-4 min-w-0 px-2 py-2 text-right md:px-3 md:py-3"><Link href={'/oran-analizi?mac='+encodeURIComponent(m.id)} className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-primary/40 px-2 py-1.5 text-xs text-primary hover:bg-primary/10">Analiz <ChevronRight className="size-3"/><span className="sr-only">{m.home.name+' – '+m.away.name}</span></Link></td>
         </tr>)}</tbody>
       </table>
     </div>
