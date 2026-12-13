@@ -136,7 +136,8 @@ export default function OddsPage() {
   const byDate=matches.filter(m=>date==='all'||m.iso===date)
   const leagues=[...new Set(byDate.map(m=>m.league))].sort()
   const filtered=byDate.filter(m=>league==='all'||m.league===league)
-  const fixture=filtered.find(m=>m.id===id)??filtered[0]
+  const fixture=id ? filtered.find(m=>m.id===id) : filtered[0]
+  useEffect(()=>{const requested=new URLSearchParams(window.location.search).get('mac');if(requested)setId(requested)},[])
   useEffect(()=>{
     let active=true
     setReport(undefined);setError(false)
@@ -159,6 +160,7 @@ export default function OddsPage() {
       </div>
     </header>
     <main className="page-stagger mx-auto flex w-full min-w-0 max-w-[1440px] flex-1 flex-col gap-4 px-4 py-5 md:px-6 lg:px-8">
+      <nav aria-label="Oran modülü" className="flex flex-wrap gap-2 text-xs"><Link href="/oran-analizi/maclar" className="rounded-md border px-3 py-2 text-muted-foreground">Maç Listesi</Link><Link href="/oran-analizi" aria-current="page" className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 font-semibold text-primary">Oran Analizi</Link></nav>
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div><p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Analiz / Oranlar</p><h1 className="text-xl font-semibold md:text-2xl">Oran Analizi</h1></div>
         <p className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs leading-relaxed md:max-w-md"><Info className="mt-0.5 size-3.5 shrink-0 text-primary"/>Deneysel, kayıtlı model verileri. Otomatik piyasa oranı bağlı değil. Olasılık sonuç garantisi değildir.</p>
@@ -167,7 +169,7 @@ export default function OddsPage() {
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr]">
           <Field label="Tarih" value={date} onChange={v=>{setDate(v);setLeague('all');setId('')}}><option value="all">Bugün ve yarın</option>{dates.map(d=><option key={d} value={d}>{d.split('-').reverse().join('.')}</option>)}</Field>
           <Field label="Lig" value={league} onChange={v=>{setLeague(v);setId('')}}><option value="all">Tüm ligler</option>{leagues.map(l=><option key={l}>{l}</option>)}</Field>
-          <Field label="Maç" value={fixture?.id??''} onChange={setId}>{!fixture&&<option value="">Maç bulunamadı</option>}{filtered.map(m=><option key={m.id} value={m.id}>{m.date} · {m.time} · {m.home.name} – {m.away.name}</option>)}</Field>
+          <Field label="Maç" value={fixture?.id??''} onChange={setId}>{!fixture&&<option value="">Maç seçin</option>}{filtered.map(m=><option key={m.id} value={m.id}>{m.date} · {m.time} · {m.home.name} – {m.away.name}</option>)}</Field>
         </div>
         {match&&<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,88px)_minmax(0,1fr)] items-center gap-2 border-t pt-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-6">
           <HeaderTeam team={match.home}/>
@@ -180,7 +182,7 @@ export default function OddsPage() {
       </Panel>
       {failed&&!fixture ? <Empty title="Maç bülteni alınamadı" description="Bağlantıyı kontrol edin ve sayfayı yenileyin."/> :
         !loaded&&!fixture ? <p role="status">Maç bülteni yükleniyor…</p> :
-        !fixture ? <Empty title="Seçilen tarih ve ligde maç yok" description="Farklı bir tarih veya lig seçin."/> :
+        !fixture ? <Empty title={id?"Seçilen maç bulunamadı":"Seçilen tarih ve ligde maç yok"} description="Farklı bir tarih, lig veya maç seçin."/> :
         <>
           <div className="grid gap-4 xl:grid-cols-12">
             <Panel className="flex min-w-0 flex-col xl:col-span-7">
