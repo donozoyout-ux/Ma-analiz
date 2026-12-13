@@ -16,6 +16,7 @@ const cards=[card('1x2','Maç sonucu',['1','X','2'],[0.5,0.25,0.25]),
   card('cornersNone','Toplam korner · 9,5',['Alt','Üst'],null),
   card('scores','Muhtemel skorlar',['1–0','Diğer'],[0.2,0.8])]
 let reportRequests=0
+let marketEnabled=false
 const mock=createServer((req,res)=>{
   const u=new URL(req.url,'http://127.0.0.1')
   let body={}
@@ -41,6 +42,7 @@ const mock=createServer((req,res)=>{
     const f=u.pathname.endsWith(first.id)?first:second
     body={id:f.id,teams:[f.home_team,f.away_team].map(name=>({name,samples:Object.fromEntries(['all','home','away'].flatMap(v=>[5,10,20].map(n=>[v+'-'+n,sample])))})),
       analysis:f.id===first.id?{cards,notes:[],elo:[1500,1500],created_at:date+'T01:00:00Z',model_version:'TEST_ONLY'}:null}
+    if(marketEnabled&&f.id===first.id){const times=[new Date(Date.parse(first.kickoff_time)-36*3600000).toISOString(),new Date(Date.parse(first.kickoff_time)-24*3600000).toISOString()];body.odds_history={status:'AVAILABLE',source:'bzzoiro_consensus',kickoff:first.kickoff_time,observations:times.map((t,i)=>({observed_at:t,provider_last_polled_at:t,odds:{home_win:i?1.8:2,draw:3.5,away_win:4,under_25_goals:1.9,over_25_goals:2.1}}))}}
   } else if(u.pathname.endsWith('/predictions'))body={predictions:[],status:'EXPERIMENTAL'}
   else if(u.pathname.endsWith('/health'))body={status:'ok'}
   res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify(body))
@@ -73,6 +75,7 @@ try{
   await mkdir('reports/v72-odds',{recursive:true})
   for(const width of [390,768,1440]){
     await call('Emulation.setDeviceMetricsOverride',{width,height:950,deviceScaleFactor:1,mobile:false})
+    marketEnabled=false
     const beforeList=reportRequests
     await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi/maclar'})
     await wait('document.querySelectorAll("[data-fixture-id]").length===2')
@@ -128,6 +131,18 @@ try{
     await sleep(500)
     const h2h=await call('Page.captureScreenshot',{format:'png'})
     await writeFile('reports/v72-odds/h2h-'+width+'.png',Buffer.from(h2h.data,'base64'))
+    marketEnabled=true
+    await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi?mac=fixture-one'})
+    await wait('document.querySelector("[data-consensus-history]")?.innerText.includes("2 gözlem")')
+    assert.equal(await evaluate('document.querySelector("[data-consensus-history] svg")?.querySelectorAll("circle").length===6'),true)
+    assert.equal(await evaluate('document.body.innerText.includes("Normalize piyasa") && document.body.innerText.includes("1,80") && document.body.innerText.includes("Toplam olasılık farkının yarısı")'),true)
+    await click('6 saat')
+    await wait('document.querySelector("[data-consensus-history]")?.innerText.includes("1 gözlem")')
+    assert.equal(await evaluate('document.querySelector("[data-consensus-history] svg")?.querySelectorAll("circle").length===3'),true)
+    assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'consensus chart overflow '+width)
+    const chart=await call('Page.captureScreenshot',{format:'png'})
+    await writeFile('reports/v72-odds/v741-chart-'+width+'.png',Buffer.from(chart.data,'base64'))
+    console.log('V741_ODDS_BROWSER_PASS',width)
     console.log('V723_H2H_BROWSER_PASS',width)
   }
   assert.deepEqual(errors,[],'browser exceptions')
