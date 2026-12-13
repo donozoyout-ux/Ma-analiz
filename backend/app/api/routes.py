@@ -5,12 +5,15 @@ from typing import Any
 from uuid import UUID
 
 from app.analysis.groq import groq_health
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import PROJECT_ROOT, get_settings
 from app.api.connections import schema_report, r2_check
+from app.archive.bzzoiro_reader import read_local_bzzoiro_archive
+from app.archive.team_identity import resolve_verified_team_id
+from app.analysis.h2h import h2h_history
 from app.db.session import engine, get_db
 from app.analysis.odds import project_odds_snapshots
 from app.analysis.scanning import (_r2_history, _run_analysis, _statistics_for_match, _verified_history, scan_upcoming_matches)
@@ -203,6 +206,63 @@ def fixture_status() -> dict:
         "count": len(leagues),
         "odds_blocked_note": "Goaloo /ajax/ odds endpoint remains robots-blocked (BLOCKED)",
     }
+
+
+_BZZO_ROOT = PROJECT_ROOT / "backend" / "data" / "bzzoiro_bulk" / "archive"
+_BZZO_SEASONS = ("2024-2025", "2025-2026", "2026-2027")
+
+
+def _load_league_rows(league: str) -> list[dict]:
+    """Read-only: normalized bzzoiro rows for one league across all archived seasons.
+
+    Blocked-license or missing partitions are skipped gracefully; no writes.
+    """
+    rows: list[dict] = []
+    for season in _BZZO_SEASONS:
+        try:
+            result = read_local_bzzoiro_archive(_BZZO_ROOT, league, season,
+                                                 respect_license_block=True)
+        except ValueError:
+            continue
+        rows.extend(result.rows)
+    return rows
+
+
+@router.get("/h2h")
+def h2h_endpoint(
+    home_team: str = Query(..., min_length=1),
+    away_team: str = Query(..., min_length=1),
+    league: str = Query(..., min_length=1),
+    as_of: str | None = Query(None),
+    window: int | None = Query(None),
+    venue: str | None = Query(None),
+    competition: str | None = Query(None),
+    season: str | None = Query(None),
+    date_from: str | None = Query(None),
+    date_to: str | None = Query(None),
+) -> dict:
+    """Read-only head-to-head history between two verified teams before ``as_of``.
+
+    Teams are matched by verified provider_team_id (never fuzzy names). Missing
+    technical fields keep their real sample count - never zero-filled.
+    """
+    from datetime import datetime, timezone
+
+    try:
+        as_of_dt = datetime.fromisoformat(as_of.replace("Z", "+00:00")) if as_of else datetime.now(timezone.utc)
+    except ValueError:
+        raise HTTPException(400, detail="INVALID_AS_OF")
+    if as_of_dt.tzinfo is None or as_of_dt.utcoffset() is None:
+        as_of_dt = as_of_dt.replace(tzinfo=timezone.utc)
+
+    home_id = resolve_verified_team_id(league, home_team)
+    away_id = resolve_verified_team_id(league, away_team)
+    rows = _load_league_rows(league)
+    return h2h_history(
+        home_team, away_team, home_id, away_id, rows,
+        league=league, as_of=as_of_dt, window=window, venue=venue,
+        competition=competition, season=season, date_from=date_from, date_to=date_to,
+    )
 
 
 @router.get("/match-center/pipeline-status")

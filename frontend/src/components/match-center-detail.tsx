@@ -7,6 +7,7 @@ import { useMatchRead } from "@/lib/use-match-read";
 import { displayStatus } from "@/lib/turkish";
 import { AnalysisNotice } from "./team-analysis-card";
 import { MatchFormAnalysis } from "./match-form-analysis";
+import { MatchH2HAnalysis } from "./match-h2h-analysis";
 import { MatchOdds } from "./match-odds";
 import { MatchShareActions } from "./match-share-actions";
 
@@ -42,6 +43,7 @@ export function MatchCenterDetail({id,source="all"}:{id:string;source?:"all"|"hi
    {match.storage==="POSTGRESQL" ? <button className="quiet-button" aria-expanded={legacy} onClick={()=>setLegacy(!legacy)}>{legacy?"Kayıtları kapat":"Mevcut kayıtları aç"}</button>:<p className="insight-empty">Bu tarihsel görünümde doğrulanmış oran kaydı sunulmuyor.</p>}
   </section>
   {legacy&&match.storage==="POSTGRESQL"&&<MatchOdds matchId={match.id} showStatistics={false}/>}
+  <MatchH2HAnalysis match={match} />
   <p className="scope-note">Saatler Europe/Istanbul saat dilimindedir. Görünüm kendiliğinden canlı yenilenmez; doğrulama zamanı son okumayı, güncelleme zamanı kaynak kaydını belirtir.</p>
  </div>;
 }
