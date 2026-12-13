@@ -278,6 +278,7 @@ def local_archive_match(match_id: str, day: date | None = Query(None)):
                                 model_version=forecast["model"], model_sha256=forecast["model_sha256"],
                                 technical_manifest=v6610.HISTORY_SHA if a else manifest)
     rows = list(v72_views.related(a, target)) if a else matches.values()
-    return {"analysis": analysis, "id": match_id, "day": target["date"], "source": source, "manifest": manifest,
+    from app.api.v741_odds_view import view as odds_view
+    return {"odds_history": odds_view(fixture) if day is not None else {"status":"NO_OBSERVATIONS","observations":[]}, "analysis": analysis, "id": match_id, "day": target["date"], "source": source, "manifest": manifest,
             "analysis_kind": "RETROSPECTIVE_STATISTICS_NOT_PREMATCH_PUBLICATION",
             "teams": [_display_profile(rows, target, side, now, bzzoiro=bool(a)) for side in ("home", "away")]}
