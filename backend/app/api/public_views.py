@@ -36,6 +36,8 @@ def allowed(path, params):
     if path in STATIC:
         return not params
     if path == "fixtures/daily":
+        if set(params)=={"day","odds"}:
+            return params["odds"]=="true" and params["day"] in {datetime.now(IST).date().isoformat(),(datetime.now(IST).date()+timedelta(days=1)).isoformat()}
         return set(params) == {"day"} and in_week(params["day"])
     if path == "v6/daily/predictions":
         return dict(params) == {"recent":"true"}
@@ -60,9 +62,20 @@ def display(path, body):
                            for r in body["items"][:60]],
                     partitions=[pick(p, "league season updated counts blocked") for p in body["partitions"]])
     if path == "fixtures/daily":
-        return dict(matches=[pick(r, "id date league_id league_name status kickoff_time kickoff_utc "
+        result=dict(matches=[pick(r, "id date league_id league_name status kickoff_time kickoff_utc "
                                   "home_team away_team score regulation source_observed_at schedule_conflict")
                              for r in body["matches"]])
+        if "odds_status" in body:
+            from app.jobs.v74_consensus_pilot import FIELDS
+            result["odds_status"]=body["odds_status"]
+            for r,safe in zip(body["matches"],result["matches"]):
+                s=r.get("odds_summary")
+                if s:
+                    safe["odds_summary"]=pick(s,"observations distinct_polls")
+                    for key in ("first","latest"):
+                        safe["odds_summary"][key]=pick(s[key],"observed_at provider_last_polled_at")
+                        safe["odds_summary"][key]["odds"]={k:s[key]["odds"].get(k) for k in FIELDS}
+        return result
     if path == "h2h":
         result = pick(body, "windows total_h2h as_of note")
         for side in ("team_a", "team_b"):
