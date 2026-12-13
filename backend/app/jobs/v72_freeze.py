@@ -30,7 +30,44 @@ def write(path, data):
         require(path.read_bytes() == data)
 
 
-def freeze(base, dest):
+def evidence(folder):
+    events = {}
+    if not folder:
+        return events
+    for path in sorted(folder.glob("*.json")):
+        raw = path.read_bytes()
+        doc = json.loads(raw)
+        for event in doc.get("results", [doc]):
+            mid = str(event["id"])
+            require(mid not in events or events[mid][0] == event)
+            events[mid] = event, digest(raw)
+    return events
+
+
+def attach_identity(row, proof):
+    """Only exact Bzzoiro event matches. Never infer UEFA identities from names."""
+    event, checksum = proof
+    if not (row["provider"] == "bzzoiro"
+            and str(event["id"]) == row["provider_match_id"]
+            and str(event["league_id"]) == row["league_id"]
+            and str(event["season_id"]) == row["provider_season"]
+            and event.get("competition", row["league"]) == row["league"]
+            and event["status"].upper() == row["status"] == "FINISHED"
+            and datetime.fromisoformat(event["event_date"]) == row["kickoff_utc"]
+            and all(event[k] == row[k] for k in ("home_team","away_team","home_score","away_score"))):
+        return False
+    pair = [event[s+"_team_id"] for s in SIDES]
+    if not all(type(i) is int and i > 0 for i in pair) or pair[0] == pair[1]:
+        return False
+    if any(row.get(k) not in (None, i) for k,i in zip(IDS,pair)):
+        return False
+    row.update(zip(IDS, pair))
+    row["identity_receipt_sha256"] = checksum
+    return True
+
+
+def freeze(base, dest, proof_dir=None):
+    events = evidence(proof_dir)
     now = datetime.now(timezone.utc)
     groups = defaultdict(list)
     stats = {}
@@ -61,6 +98,9 @@ def freeze(base, dest):
             continue
         require(scope(r["league"],r["season"]) == (r["league_id"], r["provider_season"]))
         require(provider == r["source_licence"] == "bzzoiro" and str(mid).isdecimal())
+        if mid in events and not attach_identity(r, events[mid]):
+            reasons["identity_conflict"].append(mid)
+            continue
         if not all(type(r.get(k)) is int and r[k] > 0 for k in IDS) or r[IDS[0]] == r[IDS[1]]:
             reasons["identity"].append(mid)
             continue
@@ -110,4 +150,4 @@ def freeze(base, dest):
 
 
 if __name__ == "__main__":
-    freeze(Path(sys.argv[1]),Path(sys.argv[2]))
+    freeze(Path(sys.argv[1]),Path(sys.argv[2]),Path(sys.argv[3]) if len(sys.argv)>3 else None)

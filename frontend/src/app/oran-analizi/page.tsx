@@ -223,7 +223,7 @@ export default function OddsPage() {
               <Block title="Olasılık belirsizliği" className="xl:col-span-2"><Empty title="Güven aralığı hesaplanmadı" description="Model için doğrulanmış belirsizlik tahmini mevcut değil. Varsayımsal aralık gösterilmez."/></Block>
             </div>
           </Panel>
-          <p className="break-words text-xs text-muted-foreground">Model sürümü: {analysis?.model_version??'—'} · Kayıt: {stamp(analysis?.created_at)} · Arşiv: {analysis?.original_manifest??'—'}</p>
+          <p className="break-words text-xs text-muted-foreground">Model sürümü: {analysis?.model_version??'—'} · Kayıt: {stamp(analysis?.created_at)} · Tahmin arşivi: {analysis?.original_manifest??'—'} · Güncel profil: {data?.manifest??'—'}</p>
         </>}
     </main>
   </div>

@@ -187,7 +187,8 @@ def local_archive_league(league_id: str, day: date | None = None):
 @router.get("/local-archive/{match_id}")
 def local_archive_match(match_id: str, day: date | None = Query(None)):
     now = datetime.now(ISTANBUL)
-    if day is None and (a := _candidate()):
+    a = _candidate()
+    if day is None and a:
         entry = v72_views.index(a).get(match_id)
         if not entry:
             raise HTTPException(404, "MATCH_NOT_FOUND")
@@ -197,7 +198,10 @@ def local_archive_match(match_id: str, day: date | None = Query(None)):
         return dict(analysis=None,id=match_id,day=target["date"],source="BZZOIRO_V72",manifest=a.pin,
                     analysis_kind="RETROSPECTIVE_STATISTICS_NOT_PREMATCH_PUBLICATION",
                     teams=[profile(rows,target,s,now) for s in ("home","away")])
-    matches, _, manifest, source = archive_data()
+    if a:
+        matches, manifest, source = {}, a.pin, "BZZOIRO_V72"
+    else:
+        matches, _, manifest, source = archive_data()
     analysis = None
     if day is None:
         target = matches.get(match_id)
@@ -221,6 +225,8 @@ def local_archive_match(match_id: str, day: date | None = Query(None)):
                 target[side+"_provider_team_id"] = native
                 target[side+"_team"] = name
                 continue
+            if a:
+                raise HTTPException(409, "TEAM_ID_UNAVAILABLE")
             verified = resolve_verified_team_id(league, name)
             ids = {r[pos + "_provider_team_id"] for r in matches.values()
                    for pos in ("home", "away") if r["league"] == league
@@ -242,13 +248,14 @@ def local_archive_match(match_id: str, day: date | None = Query(None)):
             if analysis and (analysis["kickoff"] != fixture["kickoff_time"] or
                              fixture["status"] in {"POSTPONED", "UNCONFIRMED", "CANCELLED", "REPLACED"}):
                 analysis = None
-            if "analyses" not in state and getenv("MA_ANALIZ_WORKER_STATE"):
+            if not a and "analyses" not in state and getenv("MA_ANALIZ_WORKER_STATE"):
                 analysis = resolve(fixture, saved, matches.values(), manifest)
             if analysis:
                 forecast = saved["payload"]["forecast"]
                 analysis = dict(analysis, original_manifest=forecast["archive_sha256"],
                                 model_version=forecast["model"], model_sha256=forecast["model_sha256"],
-                                technical_manifest=manifest)
+                                technical_manifest=v6610.HISTORY_SHA if a else manifest)
+    rows = list(v72_views.related(a, target)) if a else matches.values()
     return {"analysis": analysis, "id": match_id, "day": target["date"], "source": source, "manifest": manifest,
             "analysis_kind": "RETROSPECTIVE_STATISTICS_NOT_PREMATCH_PUBLICATION",
-            "teams": [profile(matches.values(), target, side, now) for side in ("home", "away")]}
+            "teams": [profile(rows, target, side, now) for side in ("home", "away")]}
