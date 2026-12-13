@@ -1,7 +1,8 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { type Match } from "@/lib/matches";
 import { formatMatchTime } from "@/lib/matches";
+import { Segmented } from "@/components/ds/segmented";
 
 export type H2HWindow = {
   played: number;
@@ -49,25 +50,73 @@ export type H2HResult = {
   note: string;
 };
 
+type FilterState = {
+  window: "5" | "10" | "20" | "all";
+  venue: "all" | "home" | "away";
+  competition: string;
+  season: string;
+  date_from: string;
+  date_to: string;
+};
+
 export function MatchH2HAnalysis({ match }: { match: Match }) {
   const [data, setData] = useState<H2HResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [filters, setFilters] = useState<FilterState>({
+    window: "all",
+    venue: "all",
+    competition: "",
+    season: "",
+    date_from: "",
+    date_to: "",
+  });
+  const mounted = useRef(true);
+
+  const leagueKey = (() => {
+    const LEAGUE_NAME_TO_KEY: Record<string, string> = {
+      "Premier League": "en.pl",
+      "La Liga": "es.1",
+      "Bundesliga": "de.bl1",
+      "Serie A": "it.1",
+      "Ligue 1": "fr.1",
+      "Pro League": "be.1",
+      "Süper Lig": "tr.1",
+      "Şampiyonlar Ligi": "uefa.cl",
+      "Avrupa Ligi": "uefa.el",
+      "Konferans Ligi": "uefa.ecl",
+    };
+    const name = match.league ?? "";
+    return LEAGUE_NAME_TO_KEY[name] || name;
+  })();
 
   const fetchH2H = useCallback(async () => {
-    if (!match.home_team || !match.away_team || !match.league_id) return;
+    if (!match.home_team || !match.away_team || !leagueKey) return;
     const params = new URLSearchParams({
       home_team: match.home_team,
       away_team: match.away_team,
-      league: match.league_id,
+      league: leagueKey,
       as_of: match.start_time,
+      window: filters.window,
+      venue: filters.venue,
     });
+    if (filters.competition) params.set("competition", filters.competition);
+    if (filters.season) params.set("season", filters.season);
+    if (filters.date_from) params.set("date_from", filters.date_from);
+    if (filters.date_to) params.set("date_to", filters.date_to);
     const res = await fetch(`/api/v1/h2h?${params.toString()}`, { cache: "no-store" });
     if (!res.ok) throw new Error("Karşılıklı geçmiş yüklenemedi");
-    setData(await res.json());
-  }, [match.home_team, match.away_team, match.league_id, match.start_time]);
+    const json = await res.json();
+    if (mounted.current) setData(json);
+  }, [match.home_team, match.away_team, leagueKey, match.start_time, filters]);
 
   useEffect(() => {
-    fetchH2H().catch((e) => setError(e instanceof Error ? e.message : "H2H yüklenemedi"));
+    mounted.current = true;
+    fetchH2H().catch((e) => {
+      if (mounted.current) setError(e instanceof Error ? e.message : "H2H yüklenemedi");
+    });
+    return () => {
+      mounted.current = false;
+    };
   }, [fetchH2H]);
 
   if (error) {
@@ -80,6 +129,7 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
   if (!data) return null;
 
   const w = (key: string) => data.windows[key];
+  const selectedWindow = w(filters.window);
   const venueLabel = (v: string) =>
     v === "home" ? data.team_a.name + " ev sahibi" : v === "away" ? data.team_a.name + " deplasmanda" : "Nötr";
 
@@ -92,6 +142,10 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
     </div>
   );
 
+  // Unique values for filter dropdowns
+  const competitions = Array.from(new Set(data.matches.map((m) => m.competition).filter(Boolean))).sort();
+  const seasons = Array.from(new Set(data.matches.map((m) => m.season).filter(Boolean))).sort();
+
   return (
     <section className="card insight-card" aria-labelledby="match-h2h-heading">
       <div className="section-kicker">KARŞILIQLI GEÇMİŞ (H2H)</div>
@@ -102,37 +156,84 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
         {data.total_h2h} geçmiş karşılaşma ({data.team_a.name} baz alınarak). Yalnızca bu maçtan önce oynananlar
         gösterilir; takımlar doğrulanmış kimlikle eşleştirilir.
       </p>
+
+      {/* Filters */}
+      <div className="grid gap-3 md:grid-cols-4" style={{ marginBottom: "12px" }}>
+        <Segmented
+          label="Pencere"
+          value={filters.window}
+          onChange={(v) => setFilters({ ...filters, window: v as FilterState["window"] })}
+          options={[
+            { value: "5", label: "Son 5" },
+            { value: "10", label: "Son 10" },
+            { value: "20", label: "Son 20" },
+            { value: "all", label: "Tümü" },
+          ]}
+        />
+        <Segmented
+          label="Saha"
+          value={filters.venue}
+          onChange={(v) => setFilters({ ...filters, venue: v as FilterState["venue"] })}
+          options={[
+            { value: "all", label: "Hepsi" },
+            { value: "home", label: "İç saha" },
+            { value: "away", label: "Deplasman" },
+          ]}
+        />
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] uppercase text-muted-foreground">Sezon</label>
+          <select
+            value={filters.season}
+            onChange={(e) => setFilters({ ...filters, season: e.target.value })}
+            className="text-xs rounded border px-2 py-1 bg-input"
+          >
+            <option value="">Hepsi</option>
+            {seasons.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+        </div>
+        <div className="flex flex-col gap-1">
+          <label className="text-[10px] uppercase text-muted-foreground">Turnuva</label>
+          <select
+            value={filters.competition}
+            onChange={(e) => setFilters({ ...filters, competition: e.target.value })}
+            className="text-xs rounded border px-2 py-1 bg-input"
+          >
+            <option value="">Hepsi</option>
+            {competitions.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
       <div className="grid football-insights" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
         <section className="card">
-          <div className="section-kicker">Sonuçlar (tüm zamanlar)</div>
-          {statRow("Galibiyet", data.windows.all.team_a_wins, data.windows.all.played)}
-          {statRow("Beraberlik", data.windows.all.draws, data.windows.all.played)}
-          {statRow("Mağlubiyet", data.windows.all.team_b_wins, data.windows.all.played)}
+          <div className="section-kicker">Sonuçlar ({filters.window === "all" ? "tüm zamanlar" : filters.window + " maç"})</div>
+          {statRow("Galibiyet", selectedWindow.team_a_wins, selectedWindow.played)}
+          {statRow("Beraberlik", selectedWindow.draws, selectedWindow.played)}
+          {statRow("Mağlubiyet", selectedWindow.team_b_wins, selectedWindow.played)}
         </section>
         <section className="card">
-          <div className="section-kicker">Gol (tüm zamanlar)</div>
-          {statRow("Ort. atılan", data.windows.all.avg_goals_for, data.windows.all.played)}
-          {statRow("Ort. yenen", data.windows.all.avg_goals_against, data.windows.all.played)}
-          {statRow("2.5 üst", data.windows.all.over_25, data.windows.all.played)}
-          {statRow("İki takım gol", data.windows.all.btts, data.windows.all.played)}
+          <div className="section-kicker">Gol</div>
+          {statRow("Ort. atılan", selectedWindow.avg_goals_for, selectedWindow.played)}
+          {statRow("Ort. yenen", selectedWindow.avg_goals_against, selectedWindow.played)}
+          {statRow("2.5 üst", selectedWindow.over_25, selectedWindow.played)}
+          {statRow("İki takım gol", selectedWindow.btts, selectedWindow.played)}
         </section>
         <section className="card">
           <div className="section-kicker">Korner ve kart (örnekli)</div>
-          {statRow("Maç başına korner", data.windows.all.corners.avg, data.windows.all.corners.samples)}
-          {statRow("İ.Y. korner", data.windows.all.first_half_corners.avg, data.windows.all.first_half_corners.samples)}
-          {statRow("Sarı kart", data.windows.all.yellow_cards.avg, data.windows.all.yellow_cards.samples)}
-          {statRow("Kırmızı kart", data.windows.all.red_cards.avg, data.windows.all.red_cards.samples)}
+          {statRow("Maç başına korner", selectedWindow.corners.avg, selectedWindow.corners.samples)}
+          {statRow("İ.Y. korner", selectedWindow.first_half_corners.avg, selectedWindow.first_half_corners.samples)}
+          {statRow("Sarı kart", selectedWindow.yellow_cards.avg, selectedWindow.yellow_cards.samples)}
+          {statRow("Kırmızı kart", selectedWindow.red_cards.avg, selectedWindow.red_cards.samples)}
         </section>
       </div>
-      <div className="center-meta">
-        <span>Pencreler:</span>
-        {["5", "10", "20", "all"].map((k) => (
-          <span key={k} className="badge">
-            {k === "all" ? "Tümü" : `Son ${k}`}: {w(k).played} maç
-          </span>
-        ))}
+
+      <div className="section-kicker" style={{ marginTop: "12px", marginBottom: "8px" }}>
+        Geçmiş karşılaşmalar ({data.matches.length})
       </div>
-      <div className="section-kicker" style={{ marginTop: "12px" }}>Geçmiş karşılaşmalar</div>
       <div className="center-statistics">
         {data.matches.map((m, i) => (
           <div key={`${m.date}-${i}`} className="h2h-row">
@@ -141,11 +242,12 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
               {m.home_team} <strong>{m.home_score ?? "–"} – {m.away_score ?? "–"}</strong> {m.away_team}
               {m.venue && <span className="scope-note">({venueLabel(m.venue)})</span>}
               {m.competition && <span className="scope-note">· {m.competition}</span>}
+              {m.season && <span className="scope-note">· {m.season}</span>}
               {m.referee && <span className="scope-note">· hakem: {m.referee}</span>}
             </dd>
           </div>
         ))}
-        {data.matches.length === 0 && <p className="insight-empty">Geçmiş karşılaşma bulunamadı.</p>}
+        {data.matches.length === 0 && <p className="insight-empty">Filtreye uyan geçmiş karşılaşma bulunamadı.</p>}
       </div>
       {data.note && <p className="scope-note">{data.note}</p>}
     </section>

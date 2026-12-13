@@ -9,9 +9,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.core.config import PROJECT_ROOT, get_settings
+from app.core.config import get_settings
 from app.api.connections import schema_report, r2_check
-from app.archive.bzzoiro_reader import read_local_bzzoiro_archive
+from app.archive.bzzoiro_reader import read_r2_bzzoiro_archive
 from app.archive.team_identity import resolve_verified_team_id
 from app.analysis.h2h import h2h_history
 from app.db.session import engine, get_db
@@ -208,21 +208,56 @@ def fixture_status() -> dict:
     }
 
 
-_BZZO_ROOT = PROJECT_ROOT / "backend" / "data" / "bzzoiro_bulk" / "archive"
 _BZZO_SEASONS = ("2024-2025", "2025-2026", "2026-2027")
 
 
-def _load_league_rows(league: str) -> list[dict]:
-    """Read-only: normalized bzzoiro rows for one league across all archived seasons.
+class _R2ReadOnlyStore:
+    """Thin read-only R2 store for archive reads. No writes, local bucket only."""
+    def __init__(self) -> None:
+        from app.core.config import get_settings
+        import boto3
+        from botocore.config import Config
+        cfg = get_settings()
+        self._bucket = "sdfgdsgdg"  # Production read-only bucket
+        self._client = boto3.client(
+            "s3",
+            endpoint_url=cfg.r2_endpoint,
+            aws_access_key_id=cfg.r2_access_key_id,
+            aws_secret_access_key=cfg.r2_secret_access_key,
+            region_name=cfg.r2_region,
+            config=Config(retries={"max_attempts": 2}, connect_timeout=5, read_timeout=10),
+        )
 
-    Blocked-license or missing partitions are skipped gracefully; no writes.
+    def get_object(self, key: str) -> bytes:
+        resp = self._client.get_object(Bucket=self._bucket, Key=key)
+        return resp["Body"].read()
+
+
+_R2_STORE: _R2ReadOnlyStore | None = None
+
+
+def _get_r2_store() -> _R2ReadOnlyStore:
+    global _R2_STORE
+    if _R2_STORE is None:
+        _R2_STORE = _R2ReadOnlyStore()
+    return _R2_STORE
+
+
+def _load_league_rows(league: str) -> list[dict]:
+    """Read-only: normalized bzzoiro rows for one league from production R2.
+
+    Uses read_r2_bzzoiro_archive with SHA-256 manifest verification.
+    No local file dependency; no R2 writes.
     """
+    from app.archive.bzzoiro_reader import read_r2_bzzoiro_archive
+
     rows: list[dict] = []
+    store = _get_r2_store()
     for season in _BZZO_SEASONS:
         try:
-            result = read_local_bzzoiro_archive(_BZZO_ROOT, league, season,
-                                                 respect_license_block=True)
+            result = read_r2_bzzoiro_archive(store, league, season)
         except ValueError:
+            # Blocked license or missing partition: skip gracefully
             continue
         rows.extend(result.rows)
     return rows

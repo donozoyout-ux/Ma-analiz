@@ -10,6 +10,7 @@ import { StatusPill, Tag, type Tone } from '@/components/ds/status'
 
 import { EligibilityPill, MatchStatusLabel } from '@/components/match/match-parts'
 import { MatchPicker } from '@/components/analyst/match-picker'
+import { MatchH2HAnalysis } from '@/components/match-h2h-analysis'
 
 export default function AnalystPage({
   searchParams,
@@ -288,6 +289,7 @@ export default function AnalystPage({
                 </tbody>
               </table>
             </Panel>
+            <MatchH2HAnalysis match={match} />
 
             <Panel aria-labelledby="live-title">
               <PanelHeader id="live-title" title="Maç yorumu" description={data?.analysis
