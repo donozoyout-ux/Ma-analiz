@@ -1,0 +1,106 @@
+"""Public V0 display contract. Keep bulk and diagnostic routes off the web service."""
+from datetime import date, datetime, timedelta
+import json
+from os import getenv
+import re
+from zoneinfo import ZoneInfo
+
+from fastapi.responses import JSONResponse
+
+IST = ZoneInfo("Europe/Istanbul")
+ROOT = "/api/v1/"
+MATCH = re.compile(r"local-archive/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
+STATIC = {"health", "local-archive", "v6/daily/backtest", "v66/worker/status"}
+H2H = {"match_id", "league", "home_team", "away_team", "as_of", "window", "venue",
+       "competition", "season", "date_from", "date_to"}
+
+
+def enabled():
+    return (getenv("RENDER") == "true" or getenv("MA_ANALIZ_R2_READ_ONLY") == "1"
+            or getenv("MA_ANALIZ_PRELOAD_R2") == "1"
+            or (getenv("MA_ANALIZ_STORAGE_MODE") == "r2_only" and getenv("MA_ANALIZ_V6610") == "1"))
+
+
+def in_week(value):
+    today = datetime.now(IST).date()
+    try:
+        day = date.fromisoformat(value)
+    except (ValueError, TypeError):
+        return False
+    return value == day.isoformat() and today <= day <= today + timedelta(days=6)
+
+
+def allowed(path, params):
+    if len(params.multi_items()) != len(params) or any(len(v)>128 for v in params.values()):
+        return False
+    if path in STATIC:
+        return not params
+    if path == "fixtures/daily":
+        return set(params) == {"day"} and in_week(params["day"])
+    if path == "v6/daily/predictions":
+        return dict(params) == {"recent":"true"}
+    if path == "v6/daily/performance":
+        return set(params) == {"days"} and params["days"] in ("7","30","90")
+    if path == "h2h":
+        return (set(params) <= H2H and bool(MATCH.fullmatch("local-archive/"+params.get("match_id","")))
+                and {"home_team","away_team","league","as_of"} <= set(params))
+    if MATCH.fullmatch(path):
+        return not params or (set(params) == {"day"} and in_week(params["day"]))
+    return False
+
+
+def pick(row, fields):
+    return {key:row[key] for key in fields.split() if key in row}
+
+
+def display(path, body):
+    if path == "local-archive":
+        return dict(manifest=body["manifest"], total=body["total"],
+                    items=[pick(r, "id date league kickoff_utc home_team away_team regulation")
+                           for r in body["items"][:60]],
+                    partitions=[pick(p, "league season updated counts blocked") for p in body["partitions"]])
+    if path == "fixtures/daily":
+        return dict(matches=[pick(r, "id date league_id league_name status kickoff_time kickoff_utc "
+                                  "home_team away_team score regulation source_observed_at schedule_conflict")
+                             for r in body["matches"]])
+    if path == "h2h":
+        result = pick(body, "windows total_h2h as_of note")
+        for side in ("team_a", "team_b"):
+            result[side] = pick(body[side], "name")
+        result["matches"] = [pick(r, "date kickoff_utc home_team away_team home_score away_score "
+                                      "venue competition season referee") for r in body["matches"]]
+        return result
+    if MATCH.fullmatch(path):
+        result = pick(body, "id day manifest source analysis_kind teams")
+        analysis = body.get("analysis")
+        result["analysis"] = pick(analysis, "cards created_at elo notes model_version model_sha256 "
+                                  "technical_manifest original_manifest publishable") if analysis else None
+        return result
+    if path == "v6/daily/performance":
+        return pick(body, "models days status publishable analysis_markets")
+    if path == "v66/worker/status":
+        return pick(body, "scheduler_active quota error running last_check next_run quota_limit history "
+                          "storage_mode production_r2_write publishable")
+    return body
+
+
+async def serve(request, call_next):
+    path = request.scope["path"]
+    if request.method not in {"GET","HEAD","OPTIONS"}:
+        return JSONResponse({"detail":"READ_ONLY_BETA"}, status_code=405)
+    if path in ("/health/live", "/health"):
+        return await call_next(request)
+    if not path.startswith(ROOT) or len(request.scope["query_string"]) > 2048:
+        return JSONResponse({"detail":"NOT_FOUND"}, status_code=404)
+    route = path[len(ROOT):]
+    if not allowed(route, request.query_params):
+        return JSONResponse({"detail":"DISPLAY_SCOPE_ONLY"}, status_code=403)
+    response = await call_next(request)
+    if response.status_code != 200 or request.method != "GET":
+        return response
+    raw = bytearray()
+    async for chunk in response.body_iterator:
+        raw.extend(chunk)
+        if len(raw) > 4_000_000:
+            return JSONResponse({"detail":"DISPLAY_LIMIT"}, status_code=503)
+    return JSONResponse(display(route, json.loads(raw)), headers={"Cache-Control":"private, no-store"})

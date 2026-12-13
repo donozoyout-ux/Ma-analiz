@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from os import getenv
 from functools import lru_cache
 from app.archive.versioned_archive import Archive
+from app.api import public_views
 from zoneinfo import ZoneInfo
 from typing import Any
 from uuid import UUID
@@ -310,7 +311,26 @@ def h2h_endpoint(
         raise HTTPException(400, detail="INVALID_AS_OF")
     home_id = resolve_verified_team_id(league, home_team)
     away_id = resolve_verified_team_id(league, away_team)
-    if match_id and getenv("MA_ANALIZ_V6610") == "1":
+    if public_views.enabled():
+        from app.api.local_archive import visible_archive_match
+        from app.jobs.v6610_daily import web_state
+        fixture = next((m for day, group in web_state()["days"].items() if public_views.in_week(day)
+                        for m in group if m["id"] == match_id and m["date"] == day and not m.get("schedule_conflict")), None)
+        if fixture:
+            kickoff = datetime.fromisoformat(fixture["kickoff_time"])
+            native = fixture["source_match_id"]
+            competition_key = fixture["league_id"]
+        else:
+            fixture = visible_archive_match(match_id)
+            kickoff = fixture["kickoff_utc"]
+            native = fixture["provider_match_id"]
+            competition_key = fixture["league"]
+        if (not as_of or as_of_dt != kickoff or
+                (competition_key, fixture["home_team"], fixture["away_team"]) != (league,home_team,away_team)):
+            raise HTTPException(422, detail="H2H_IDENTITY")
+        home_id, away_id = (fixture.get(s+"_provider_team_id") for s in ("home","away"))
+        match_id = str(native)
+    elif match_id and getenv("MA_ANALIZ_V6610") == "1":
         from app.jobs.v6610_daily import web_state
         fixture = next((m for day in web_state()["days"].values() for m in day if m["id"] == match_id), None)
         if not fixture or (fixture["league_id"], fixture["home_team"], fixture["away_team"]) != (league,home_team,away_team):

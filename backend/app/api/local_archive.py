@@ -19,6 +19,7 @@ from app.core.config import get_settings
 from app.jobs.european_league_r2 import BUCKET, source_block
 from app.storage import v6610
 from app.archive import v72_views
+from app.api import public_views
 from app.storage.r2 import R2ObjectStore
 from app.storage.r2_daily import canonical
 from local_archive import archive as load_local_parquet, profile, PIN, FIELDS
@@ -184,10 +185,22 @@ def local_archive_league(league_id: str, day: date | None = None):
             "failures": report["failures"], "blocked_leagues": report["blocked_leagues"]}
 
 
+def visible_archive_match(match_id):
+    # Only the fixed, unfiltered list rendered by V0 can authorize archive detail.
+    if not any(item["id"] == match_id for item in local_archive()["items"]):
+        raise HTTPException(404, "MATCH_NOT_FOUND")
+    if a := _candidate():
+        i,j,_ = v72_views.index(a)[match_id]
+        return a.partition(i)[j]
+    return archive_data()[0][match_id]
+
+
 @router.get("/local-archive/{match_id}")
 def local_archive_match(match_id: str, day: date | None = Query(None)):
     now = datetime.now(ISTANBUL)
     a = _candidate()
+    if day is None and public_views.enabled():
+        visible_archive_match(match_id)
     if day is None and a:
         entry = v72_views.index(a).get(match_id)
         if not entry:
