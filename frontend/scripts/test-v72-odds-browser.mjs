@@ -37,7 +37,7 @@ const mock=createServer((req,res)=>{
   else if(u.pathname.endsWith('/local-archive'))body={items:[],partitions:[],manifest:'test'}
   else if(u.pathname.includes('/local-archive/')){
     const f=u.pathname.endsWith(first.id)?first:second
-    body={id:f.id,teams:[f.home_team,f.away_team].map(name=>({name,samples:{'all-5':sample}})),
+    body={id:f.id,teams:[f.home_team,f.away_team].map(name=>({name,samples:Object.fromEntries(['all','home','away'].flatMap(v=>[5,10,20].map(n=>[v+'-'+n,sample])))})),
       analysis:f.id===first.id?{cards,notes:[],elo:[1500,1500],created_at:date+'T01:00:00Z',model_version:'TEST_ONLY'}:null}
   } else if(u.pathname.endsWith('/predictions'))body={predictions:[],status:'EXPERIMENTAL'}
   else if(u.pathname.endsWith('/health'))body={status:'ok'}
