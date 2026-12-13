@@ -137,8 +137,8 @@ export default function AnalystPage({
           </div>
         </header>
 
-        <div className="grid gap-5 xl:grid-cols-3">
-          <section aria-labelledby="markets-title" className="flex flex-col gap-3 xl:col-span-2">
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+          <section aria-labelledby="markets-title" className="flex min-w-0 flex-col gap-3">
             <div>
               <h2 id="markets-title" className="text-sm font-semibold">
                 Market değerlendirmeleri
@@ -224,7 +224,7 @@ export default function AnalystPage({
             </div>
           </section>
 
-          <div className="flex flex-col gap-5">
+          <div className="flex min-w-0 flex-col gap-5">
             <Panel aria-labelledby="cmp-title">
               <PanelHeader
                 id="cmp-title"
