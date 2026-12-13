@@ -36,7 +36,7 @@ function MatchTable({league,matches,market}:{league:string;matches:Match[];marke
       <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider"><span className="size-1.5 rounded-full bg-primary"/>{league}</h2>
       <span className="font-mono text-[10px] text-muted-foreground">{matches.length} maç</span>
     </header>
-    <div className="overflow-x-auto">
+    <div className="w-full min-w-0 max-w-full overflow-x-auto">
       <table className="w-full min-w-[570px] text-sm">
         <thead><tr className="border-b text-[10px] uppercase tracking-wider text-muted-foreground">
           <th scope="col" className="w-20 px-3 py-2 text-left font-normal">Saat</th>
@@ -74,7 +74,7 @@ export default function OddsFixturesPage(){
     for(const m of [...selected].sort((a,b)=>a.league.localeCompare(b.league,'tr')||(Number.isFinite(a.kickoff)?a.kickoff:Infinity)-(Number.isFinite(b.kickoff)?b.kickoff:Infinity)))result.set(m.league,[...(result.get(m.league)??[]),m])
     return [...result.entries()]
   },[selected])
-  return <div className="flex min-h-dvh flex-col">
+  return <div className="flex min-h-dvh w-full min-w-0 flex-col">
     <header className="border-b bg-background/85 backdrop-blur">
       <div className="mx-auto flex min-h-16 w-full max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2 md:px-6 lg:px-8">
         <Brand/><div className="flex items-center gap-2"><Link href="/mac-merkezi" className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs"><ArrowLeft className="size-3.5"/>Maç Merkezi</Link><ThemeToggle/></div>
@@ -95,8 +95,8 @@ export default function OddsFixturesPage(){
           <div role="group" aria-label="Liste pazarı" className="flex flex-wrap gap-1 rounded-md border bg-surface p-1">{markets.map(m=><button key={m.id} type="button" aria-pressed={market===m.id} onClick={()=>setMarket(m.id)} className={'rounded px-2.5 py-1.5 text-xs '+(market===m.id?'bg-primary/10 font-medium text-primary':'text-muted-foreground')}>{m.label}</button>)}</div>
         </div>
       </Panel>
-      <div className="grid min-w-0 gap-4 xl:grid-cols-12">
-        <div className="flex min-w-0 flex-col gap-4 xl:col-span-9" data-v74-fixtures="">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-12">
+        <div className="flex w-full min-w-0 max-w-full flex-col gap-4 xl:col-span-9" data-v74-fixtures="">
           {groups.length?groups.map(([lg,ms])=><MatchTable key={lg} league={lg} matches={ms} market={market}/>):
             <Panel className="p-6 text-center text-sm text-muted-foreground">{dayFailed?'Günlük bülten alınamadı.':!dayLoaded?'Maç bülteni yükleniyor…':'Seçilen tarih ve ligde maç bulunamadı.'}</Panel>}
           <p className="text-xs leading-relaxed text-muted-foreground">Üst değer açılış, alt değer doğrulanmış son kayıt içindir. Kapanış yalnızca maç öncesi son fiyat olduğu doğrulanırsa gösterilecektir. Şimdilik piyasa alanları boş.</p>
