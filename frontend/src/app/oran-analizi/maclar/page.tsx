@@ -18,7 +18,8 @@ type Market = typeof markets[number]['id']
 const dayText = (iso:string) => new Date(iso+'T12:00:00Z').toLocaleDateString('tr-TR',{timeZone:'Europe/Istanbul',day:'numeric',month:'short',weekday:'short'})
 
 function State({match}:{match:Match}) {
-  const label = {yaklasan:'Planlandı',canli:'Canlı',tamamlandi:'Bitti',ertelendi:'Ertelendi / iptal'}[match.status] ?? 'Durum bekleniyor'
+  const labels:Record<string,string> = {yaklasan:'Planlandı',canli:'Canlı',tamamlandi:'Bitti',ertelendi:'Ertelendi / iptal'}
+  const label = labels[match.status] ?? 'Durum bekleniyor'
   return <div className="flex flex-col gap-1"><span className="font-mono text-xs tabular-nums">{match.time}</span>
     <span className={'text-[10px] '+(match.status==='canli'?'text-primary':'text-muted-foreground')}>{label}</span></div>
 }
