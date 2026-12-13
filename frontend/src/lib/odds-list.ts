@@ -1,4 +1,5 @@
-import { price, type OddsObservation } from './odds-history'
+import type { OddsObservation } from './odds-history'
+const price=(v:unknown):number|null=>typeof v==='number'&&Number.isFinite(v)&&v>1?v:null
 export type OddsSummary={first:OddsObservation;latest:OddsObservation;observations:number;distinct_polls:number}
 export const LIST_FIELDS:Record<string,string[]>={ms:['home_win','draw','away_win'],au25:['under_25_goals','over_25_goals'],kg:['btts_yes','btts_no']}
 export function validSummary(s:OddsSummary|undefined,kickoff:number):OddsSummary|null{
