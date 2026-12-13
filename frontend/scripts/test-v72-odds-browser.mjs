@@ -17,11 +17,20 @@ const cards=[card('1x2','Maç sonucu',['1','X','2'],[0.5,0.25,0.25]),
   card('scores','Muhtemel skorlar',['1–0','Diğer'],[0.2,0.8])]
 let reportRequests=0
 let marketEnabled=false
+let listEnabled=false
+let summaryRequests=0
 const mock=createServer((req,res)=>{
   const u=new URL(req.url,'http://127.0.0.1')
   let body={}
   if(req.method!=='GET' && req.method!=='HEAD'){res.writeHead(405).end();return}
-  if(u.pathname.endsWith('/fixtures/daily'))body={matches:u.searchParams.get('day')===date?[first,second]:[]}
+  if(u.pathname.endsWith('/fixtures/daily')){
+    const show=u.searchParams.get('odds')==='true'
+    if(show)summaryRequests++
+    const t0=new Date(Date.parse(first.kickoff_time)-36*3600000).toISOString(),t1=new Date(Date.parse(first.kickoff_time)-24*3600000).toISOString()
+    const p0={observed_at:t0,provider_last_polled_at:t0,odds:{home_win:2,draw:3.5,away_win:4,under_25_goals:1.9,over_25_goals:2.1,btts_yes:1.9,btts_no:2}}
+    const p1={observed_at:t1,provider_last_polled_at:t1,odds:{home_win:1.8,draw:3.5,away_win:4.4,under_25_goals:1.8,over_25_goals:2.2,btts_yes:null,btts_no:2.2}}
+    body={matches:u.searchParams.get('day')===date?(show&&listEnabled?[{...first,odds_summary:{first:p0,latest:p1,observations:2,distinct_polls:2}},{...second,odds_summary:{first:p0,latest:p0,observations:1,distinct_polls:1}}]:[first,second]):[],...(show?{odds_status:listEnabled?'AVAILABLE':'NO_PIN'}:{})}
+  }
   else if(u.pathname.endsWith('/h2h')){
     const empty={avg:null,total:null,samples:0}
     const w={played:0,team_a_wins:0,team_b_wins:0,draws:0,over_15:0,over_25:0,over_35:0,
@@ -76,6 +85,7 @@ try{
   for(const width of [390,768,1440]){
     await call('Emulation.setDeviceMetricsOverride',{width,height:950,deviceScaleFactor:1,mobile:false})
     marketEnabled=false
+    listEnabled=false
     const beforeList=reportRequests
     await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi/maclar'})
     await wait('document.querySelectorAll("[data-fixture-id]").length===2')
@@ -145,6 +155,21 @@ try{
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'consensus chart overflow '+width)
     const chart=await call('Page.captureScreenshot',{format:'png'})
     await writeFile('reports/v72-odds/v741-chart-'+width+'.png',Buffer.from(chart.data,'base64'))
+    listEnabled=true
+    const beforeSummary=summaryRequests,beforeReports=reportRequests
+    await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi/maclar'})
+    await wait('document.querySelector("[data-fixture-id=fixture-one]")?.innerText.includes("1,80") && document.querySelectorAll("[data-odds-movers] a").length===2')
+    assert.equal(await evaluate('document.querySelector("[data-fixture-id=fixture-two]").innerText.includes("1 gözlem")'),true)
+    assert.equal(await evaluate('document.querySelector("[data-odds-movers=\\"En çok düşen oranlar\\"]").innerText.includes("-10,00%")'),true)
+    assert.equal(await evaluate('document.querySelector("[data-odds-movers=\\"En çok yükselen oranlar\\"]").innerText.includes("+10,00%")'),true)
+    await click('Karşılıklı Gol')
+    await wait('document.querySelectorAll("[data-odds-movers] a").length===1')
+    assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'populated list overflow '+width)
+    assert.equal(reportRequests,beforeReports,'list must not load reports')
+    assert.ok(summaryRequests-beforeSummary<=2,'summary requests exceeded two days')
+    const moversShot=await call('Page.captureScreenshot',{format:'png'})
+    await writeFile('reports/v72-odds/v742-movers-'+width+'.png',Buffer.from(moversShot.data,'base64'))
+    console.log('V742_LIST_BROWSER_PASS',width)
     console.log('V741_ODDS_BROWSER_PASS',width)
     console.log('V723_H2H_BROWSER_PASS',width)
   }
