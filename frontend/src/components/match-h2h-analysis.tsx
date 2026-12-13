@@ -131,7 +131,7 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
   }
   if (!data) return null;
 
-  const w = (key: string) => data.windows[key];
+  const w = (key: "5" | "10" | "20" | "all") => data.windows[key];
   const selectedWindow = w(filters.window);
   const venueLabel = (v: string) =>
     v === "home" ? data.team_a.name + " ev sahibi" : v === "away" ? data.team_a.name + " deplasmanda" : "Nötr";
@@ -146,8 +146,8 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
   );
 
   // Unique values for filter dropdowns
-  const competitions = Array.from(new Set(data.matches.map((m) => m.competition).filter(Boolean))).sort();
-  const seasons = Array.from(new Set(data.matches.map((m) => m.season).filter(Boolean))).sort();
+  const competitions = Array.from(new Set(data.matches.map((m) => m.competition).filter((c): c is string => !!c))).sort();
+  const seasons = Array.from(new Set(data.matches.map((m) => m.season).filter((s): s is string => !!s))).sort();
 
   return (
     <section className="card insight-card" aria-labelledby="match-h2h-heading">
@@ -186,7 +186,7 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
         <div className="flex flex-col gap-1">
           <label className="text-[10px] uppercase text-muted-foreground">Sezon</label>
           <select
-            value={filters.season}
+            value={filters.season ?? ""}
             onChange={(e) => setFilters({ ...filters, season: e.target.value })}
             className="text-xs rounded border px-2 py-1 bg-input"
           >
@@ -199,7 +199,7 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
         <div className="flex flex-col gap-1">
           <label className="text-[10px] uppercase text-muted-foreground">Turnuva</label>
           <select
-            value={filters.competition}
+            value={filters.competition ?? ""}
             onChange={(e) => setFilters({ ...filters, competition: e.target.value })}
             className="text-xs rounded border px-2 py-1 bg-input"
           >

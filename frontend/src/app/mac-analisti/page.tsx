@@ -53,13 +53,14 @@ export default function AnalystPage({
 
   // Adapt V0 Match (from useFeed/adapt) to the MatchH2HAnalysis expected shape:
   // home_team/away_team strings, league_id key, start_time ISO string.
+  const m = match as { kickoff?: number; status?: string; home?: { name: string }; away?: { name: string }; league?: string };
   const h2hMatch = fixture ? {
     id: match.id,
-    start_time: typeof match.kickoff === 'number' ? new Date(match.kickoff).toISOString() : '',
-    league_name: match.league ?? null,
-    home_team: typeof match.home === 'object' && match.home !== null ? (match.home as {name:string}).name : '',
-    away_team: typeof match.away === 'object' && match.away !== null ? (match.away as {name:string}).name : '',
-    status: match.status,
+    start_time: m.kickoff ? new Date(m.kickoff).toISOString() : '',
+    league_name: m.league ?? null,
+    home_team: m.home?.name ?? '',
+    away_team: m.away?.name ?? '',
+    status: m.status ?? '',
     league_id: (() => {
       const LEAGUE_NAME_TO_KEY: Record<string, string> = {
         "Bundesliga": "de.bl1",
@@ -73,7 +74,7 @@ export default function AnalystPage({
         "Avrupa Ligi": "uefa.el",
         "Konferans Ligi": "uefa.ecl",
       };
-      return LEAGUE_NAME_TO_KEY[match.league ?? ''] || '';
+      return LEAGUE_NAME_TO_KEY[m.league ?? ''] || '';
     })(),
   } : null;
   const samples = data?.teams.map((t) => t.samples[venue + '-' + size])
