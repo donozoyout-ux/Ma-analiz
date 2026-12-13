@@ -80,10 +80,10 @@ def load(root,now):
 
 
 def tick(root,*,execute=False,token=None,confirmed_remaining=None,limit=SHARED_CEILING,
-         now_fn=clock,client_factory=httpx.Client,max_events=MAX_PER_TICK):
+         now_fn=clock,client_factory=httpx.Client,max_events=MAX_PER_TICK,automatic=False):
     require(type(max_events) is int and 1<=max_events<=MAX_PER_TICK,"EVENT_LIMIT")
     require((root/"state.json").is_file(),"WORKER_STATE_REQUIRED")
-    require(not execute or (type(confirmed_remaining) is int and 1502<=confirmed_remaining<=7500
+    require(not execute or ((automatic or (type(confirmed_remaining) is int and 1502<=confirmed_remaining<=7500))
                             and isinstance(token,str) and token and not any(c.isspace() for c in token)),
             "FREE_ACCOUNT_CONFIRMATION")
     # Same file lock as v6610_daily.tick and v671 stage: no separate counter or concurrent worker.
@@ -98,7 +98,15 @@ def tick(root,*,execute=False,token=None,confirmed_remaining=None,limit=SHARED_C
         budget=read_file(budget_path) if budget_path.exists() else {"day":utc_day,"requests":0}
         require(budget["day"]==utc_day and type(budget["requests"]) is int
                 and 0<=budget["requests"]<=MAX_DAILY_REQUESTS,"ODDS_QUOTA")
-        capacity=0 if q["blocked"] else max(0,min(MAX_DAILY_REQUESTS-budget["requests"],
+        receipt_path=folder/(utc_day+"-provider.json")
+        receipt=read_file(receipt_path) if receipt_path.exists() else None
+        if receipt:
+            require(receipt["day"]==utc_day and type(receipt["blocked"]) is bool and type(receipt["remaining"]) is int
+                    and 0<=receipt["remaining"]<=7500 and type(receipt["shared_requests"]) is int
+                    and 0<=receipt["shared_requests"]<=q["requests"],"PROVIDER_RECEIPT")
+        # Subtract all shared-worker attempts since the provider receipt, conservatively.
+        known_remaining=max(0,receipt["remaining"]-(q["requests"]-receipt["shared_requests"])) if receipt else None
+        capacity=0 if q["blocked"] or (receipt and (receipt["blocked"] or known_remaining<1502)) else max(0,min(MAX_DAILY_REQUESTS-budget["requests"],
                  shared.limit-q["requests"]))//2
         selected=candidates[:min(max_events,capacity)]
         result=dict(status="DRY_RUN",due=len(candidates),selected=len(selected),requests=0,
@@ -106,12 +114,17 @@ def tick(root,*,execute=False,token=None,confirmed_remaining=None,limit=SHARED_C
         if not execute or not selected:
             return result
         folder.mkdir(parents=True,exist_ok=True)
-        remaining=confirmed_remaining
+        remaining=known_remaining if automatic else min(confirmed_remaining,known_remaining) if known_remaining is not None else confirmed_remaining
+        # Only the first GET of an automatic UTC day may probe an unknown account balance.
+        # Its response must establish the free policy before any further call.
+        probe_available=automatic and receipt is None
         touched=set()
+        def save_receipt(value,blocked):
+            checkpoint(receipt_path,dict(day=utc_day,remaining=value,blocked=blocked,shared_requests=shared.status()["requests"]))
         def fetch(client,i,suffix):
-            nonlocal remaining
+            nonlocal remaining,probe_available
             require(now_fn().astimezone(timezone.utc).date().isoformat()==utc_day,"UTC_DAY_CHANGED")
-            require(now_fn()<instant(i["kickoff"]) and remaining>=1501,"PREMATCH_OR_RESERVE")
+            require(now_fn()<instant(i["kickoff"]) and (probe_available or (remaining is not None and remaining>=1501)),"PREMATCH_OR_RESERVE")
             require(budget["requests"]<MAX_DAILY_REQUESTS,"ODDS_QUOTA")
             url=BASE+str(i["event_id"])+"/"+suffix
             request=client.build_request("GET",url,headers={"Authorization":"Token "+token,
@@ -121,11 +134,16 @@ def tick(root,*,execute=False,token=None,confirmed_remaining=None,limit=SHARED_C
             budget["requests"]+=1
             checkpoint(budget_path,budget)
             result["requests"]+=1
+            # Fail closed across crashes, bad headers, authentication or rate-limit errors.
+            # A validated response replaces this provisional stop receipt.
+            probe_available=False
+            save_receipt(0,True)
             response=client.send(request,stream=True)
             try:
                 shared.observe(response)
                 require(response.status_code==200,"PROVIDER_HTTP_"+str(response.status_code))
                 remaining=provider_quota(response.headers)
+                save_receipt(remaining,False)
                 require(response.headers.get("content-type","").split(";")[0].strip()=="application/json","CONTENT_TYPE")
                 body=bytearray()
                 for chunk in response.iter_bytes():
@@ -137,7 +155,7 @@ def tick(root,*,execute=False,token=None,confirmed_remaining=None,limit=SHARED_C
         # No automatic retries; provider error ends this tick, not the old scheduler.
         with client_factory(timeout=15,follow_redirects=False,trust_env=False) as client:
             for i in selected:
-                if remaining<1502 or now_fn()>=instant(i["kickoff"]):
+                if (not probe_available and (remaining is None or remaining<1502)) or now_fn()>=instant(i["kickoff"]):
                     break
                 prior=journal.setdefault(i["match_id"],dict(identity=i,rows=[],last_attempt=now.isoformat()))
                 prior["last_attempt"]=now_fn().isoformat()
@@ -171,7 +189,9 @@ def tick(root,*,execute=False,token=None,confirmed_remaining=None,limit=SHARED_C
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--worker-root",type=Path,required=True)
-    p.add_argument("--collect-local",action="store_true")
+    modes=p.add_mutually_exclusive_group()
+    modes.add_argument("--collect-local",action="store_true")
+    modes.add_argument("--automatic-local",action="store_true")
     p.add_argument("--max-events",type=int,default=MAX_PER_TICK)
     a=p.parse_args()
     try:
@@ -183,9 +203,15 @@ def main():
         remaining=None
         if a.collect_local:
             require(input("Confirm existing FREE account, no parallel backfill; type LOCAL ODDS TICK: ").strip()=="LOCAL ODDS TICK","NOT_APPROVED")
-            remaining=int(input("Current free-account remaining football requests: "))
+            value=input("Current free-account remaining football requests (digits or comma grouping): ").strip()
+            import re
+            require(bool(re.fullmatch(r"(?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)",value)),"ENTER_NUMERIC_QUOTA_NOT_TOKEN")
+            remaining=int(value.replace(",",""))
             token=getpass("Existing Bzzoiro token: ").strip()
-        result=tick(a.worker_root,execute=a.collect_local,token=token,confirmed_remaining=remaining,max_events=a.max_events)
+        if a.automatic_local:
+            require(os.getenv("MA_ANALIZ_V742_AUTOMATIC_LOCAL")=="1","AUTOMATION_NOT_ENABLED")
+            token=os.environ.pop("MA_ANALIZ_V742_LOCAL_TOKEN","").strip()
+        result=tick(a.worker_root,execute=a.collect_local or a.automatic_local,token=token,confirmed_remaining=remaining,max_events=a.max_events,automatic=a.automatic_local)
         print(json.dumps(result,ensure_ascii=False))
         return 1 if result["status"]=="STOPPED" else 0
     except Exception as exc:
