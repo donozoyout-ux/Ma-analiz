@@ -71,7 +71,7 @@ export function MatchCard({ match }: { match: Match }) {
         <div className="flex flex-wrap gap-1.5">
           <Tag>2.5Ü {match.over25==null?'—':match.over25+'%'}</Tag>
           <Tag>KG {match.btts==null?'—':match.btts+'%'}</Tag>
-          <Tag>K {match.corners[0]!=null && match.corners[1]!=null ? (match.corners[0]+match.corners[1]).toFixed(1) : '—'}</Tag>
+          <Tag>Ort. korner: {match.corners[0]!=null && match.corners[1]!=null ? (match.corners[0] + match.corners[1]).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '—'}</Tag>
         </div>
         <Link
           href={`/mac-analisti?mac=${encodeURIComponent(match.id)}${match.day==="hafta"?"&week=1":""}`}
