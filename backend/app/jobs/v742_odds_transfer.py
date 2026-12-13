@@ -112,7 +112,9 @@ def transfer(store,plan,objects,*,target,approved=None):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("--worker-root",type=Path,required=True)
-    p.add_argument("--pins",required=True,help="Exact day-to-manifest SHA256 JSON")
+    source=p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--pins",help="Exact day-to-manifest SHA256 JSON")
+    source.add_argument("--pins-file",type=Path,help="UTF-8 JSON file containing exact day-to-manifest pins")
     modes=p.add_mutually_exclusive_group()
     modes.add_argument("--rehearse",action="store_true")
     modes.add_argument("--inspect-remote",action="store_true")
@@ -125,7 +127,8 @@ def main():
         require((a.worker_root/"state.json").is_file(),"WORKER_STATE_REQUIRED")
         folder=a.worker_root/"odds-v741"/"outbox"
         with exclusive(a.worker_root):
-            plan,objects=prepare(folder,json.loads(a.pins),datetime.now(timezone.utc))
+            pins=json.loads(a.pins_file.read_text(encoding="utf-8-sig") if a.pins_file else a.pins)
+            plan,objects=prepare(folder,pins,datetime.now(timezone.utc))
         if a.rehearse:
             store=InMemoryObjectStore()
             approval=plan_hash(plan,"isolated")
