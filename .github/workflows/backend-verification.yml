@@ -2,7 +2,7 @@ name: Backend verification (candidate branch)
 
 on:
   push:
-    branches: [opencode/v71-data-expansion]
+    branches: [codex/v72-release-integration]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -26,85 +26,6 @@ jobs:
           python-version: '3.12'
       - name: Install dependencies
         run: python -m pip install -r backend/requirements.txt
-      - name: Verify versioned archive reader
+      - name: Offline regression
         working-directory: backend
-        env:
-          MA_ANALIZ_STORAGE_MODE: r2_only
-          MA_ANALIZ_R2_READ_ONLY: '1'
-        run: python -c "
-from app.archive.versioned_archive import get_approved_sha, version_info
-sha = get_approved_sha('v7.1.4')
-info = version_info('v7.1.4')
-assert info['match_count'] == 6472, f'Expected 6472 matches, got {info[\"match_count\"]}'
-assert sha == 'e7ce7e1aa5b54b64d2abaef420bcf61502ab6703fdb21b73fa57054bb3e445f7', f'Unexpected SHA: {sha}'
-print('versioned_archive: OK (6472 matches, SHA verified)')
-"
-      - name: Verify v6_production uses versioned reader
-        working-directory: backend
-        run: python -c "
-from app.archive import v6_production
-import inspect
-src = inspect.getsource(v6_production.load_archive)
-assert 'read_approved' in src, 'load_archive must use read_approved'
-assert 'v7.1.4' in src, 'load_archive must reference v7.1.4 version'
-print('v6_production: OK (uses read_approved v7.1.4)')
-"
-      - name: Verify local_archive uses versioned SHA
-        working-directory: backend
-        run: python -c "
-from app.api import local_archive
-import inspect
-src = inspect.getsource(local_archive._r2_archive)
-assert 'get_approved_sha' in src, '_r2_archive must use get_approved_sha'
-assert '6472' in src, '_r2_archive must check 6472 match count'
-print('local_archive: OK (uses versioned SHA-256, 6472 matches)')
-"
-      - name: Verify H2H logic (point-in-time, verified ID only)
-        working-directory: backend
-        run: python << 'PYEOF'
-from app.analysis.h2h import h2h_history
-from datetime import datetime, timezone
-
-# Test: verified ID only, no name fallback
-rows = [
-    {'provider_match_id': '1', 'league': 'be.1', 'league_id': '14', 'season': '338',
-     'home_team': 'KAA Gent', 'away_team': 'Royale Union Saint-Gilloise',
-     'home_provider_team_id': 245, 'away_provider_team_id': 116,
-     'kickoff_utc': '2026-05-21T18:30:00+00:00', 'status': 'FINISHED',
-     'home_score': 0, 'away_score': 0,
-     'technical_observed_at': '2026-05-21T20:00:00+00:00',
-     'source_url': 'https://example.com/1/'},
-]
-as_of = datetime(2026, 6, 1, tzinfo=timezone.utc)
-res = h2h_history('KAA Gent', 'Royale Union Saint-Gilloise', 245, 116, rows,
-                  league='be.1', as_of=as_of, exclude_match_id='999')
-assert res['total_h2h'] == 1, f'Expected 1 H2H match, got {res["total_h2h"]}'
-assert res['matches'][0]['venue'] == 'home', f'Expected home venue, got {res["matches"][0]["venue"]}'
-print('h2h_history: OK (verified ID, point-in-time, exclude_match_id)')
-
-# Test: future match excluded by as_of
-rows2 = rows + [{'provider_match_id': '2', 'league': 'be.1', 'league_id': '14', 'season': '338',
-     'home_team': 'KAA Gent', 'away_team': 'Royale Union Saint-Gilloise',
-     'home_provider_team_id': 245, 'away_provider_team_id': 116,
-     'kickoff_utc': '2026-08-01T18:30:00+00:00', 'status': 'FINISHED',
-     'home_score': 1, 'away_score': 1,
-     'technical_observed_at': '2026-08-01T20:00:00+00:00'}]
-res2 = h2h_history('KAA Gent', 'Royale Union Saint-Gilloise', 245, 116, rows2,
-                   league='be.1', as_of=as_of)
-assert res2['total_h2h'] == 1, f'Future match should be excluded, got {res2["total_h2h"]}'
-print('h2h_history: OK (future match excluded by as_of)')
-
-# Test: observed_at after as_of excludes score
-rows3 = [{'provider_match_id': '3', 'league': 'be.1', 'league_id': '14', 'season': '338',
-     'home_team': 'Team A', 'away_team': 'Team B',
-     'home_provider_team_id': 1, 'away_provider_team_id': 2,
-     'kickoff_utc': '2026-05-01T18:30:00+00:00', 'status': 'FINISHED',
-     'home_score': 2, 'away_score': 1,
-     'observed_at': '2026-07-01T20:00:00+00:00',
-     'technical_observed_at': '2026-07-01T20:00:00+00:00'}]
-res3 = h2h_history('Team A', 'Team B', 1, 2, rows3,
-                   league='be.1', as_of=datetime(2026, 6, 1, tzinfo=timezone.utc))
-assert res3['total_h2h'] == 0, f'Match with future observed_at should be excluded, got {res3["total_h2h"]}'
-print('h2h_history: OK (observed_at check excludes future-corrected scores)')
-print('ALL BACKEND CHECKS PASSED')
-PYEOF
+        run: python -m pytest -q

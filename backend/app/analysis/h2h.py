@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
+from uuid import NAMESPACE_URL, uuid5
 from app.archive.team_identity import resolve_verified_team_id
 
 
@@ -101,6 +102,8 @@ class H2HWindow:
     team_b_wins: int = 0
     goals_for: int = 0
     goals_against: int = 0
+    over_15: int = 0
+    over_35: int = 0
     over_25: int = 0
     under_25: int = 0
     btts: int = 0
@@ -130,6 +133,8 @@ class H2HWindow:
             "goals_against": self.goals_against,
             "avg_goals_for": (self.goals_for / self.played) if self.played else None,
             "avg_goals_against": (self.goals_against / self.played) if self.played else None,
+            "over_15": self.over_15, "over_35": self.over_35,
+            "referee_samples": len(self.referees),
             "over_25": self.over_25,
             "under_25": self.under_25,
             "btts": self.btts,
@@ -218,16 +223,20 @@ def _completed_before(rows: Iterable[dict[str, Any]], as_of: datetime) -> list[d
     out = []
     for row in rows:
         stamp = _parse_utc(row.get("kickoff_utc") or row.get("date") or row.get("start_time"))
-        if stamp is None or stamp > cutoff:
+        if stamp is None or stamp >= cutoff:
             continue
         if _score_pair(row) is None:
             continue
         if str(row.get("status", "FINISHED")).upper() not in {"FINISHED", "FT", "FINAL", "AET", "PEN"}:
             continue
-        observed = _parse_utc(row.get("observed_at") or row.get("technical_observed_at"))
+        observed = _parse_utc(row.get("score_observed_at") or row.get("observed_at"))
         if observed is None or observed > cutoff:
             continue
-        out.append(row)
+        item = dict(row)
+        technical = _parse_utc(row.get("technical_observed_at"))
+        if not technical or technical > cutoff:
+            item["referee"] = None
+        out.append(item)
     out.sort(key=lambda r: _parse_utc(r.get("kickoff_utc") or r.get("date") or r.get("start_time")) or datetime.min.replace(tzinfo=timezone.utc))
     return out
 
@@ -270,6 +279,8 @@ def _window_stats(rows: list[dict[str, Any]], team_a_id: int | None, team_b_id: 
         w.goals_for += home_score if is_home_a else away_score
         w.goals_against += away_score if is_home_a else home_score
         total_goals = home_score + away_score
+        w.over_15 += total_goals > 1
+        w.over_35 += total_goals > 3
         if total_goals > 2:
             w.over_25 += 1
         else:
@@ -344,9 +355,14 @@ def h2h_history(
 
     rows = _completed_before(matches, as_of)
     prepared: list[dict[str, Any]] = []
+    seen = set()
     for row in rows:
         mid = str(row.get("provider_match_id")) if row.get("provider_match_id") else None
-        if mid and mid == exclude_match_id:
+        identity = (row.get("provider", "bzzoiro"), mid or (str(row.get("kickoff_utc")), row.get("home_team"), row.get("away_team")))
+        if identity in seen or (mid and mid == exclude_match_id):
+            continue
+        seen.add(identity)
+        if mid and exclude_match_id == str(uuid5(NAMESPACE_URL, "ma-analiz/bzzoiro/match/" + mid)):
             continue
         row_league = row.get("league") or league
         hid = _side_id(row, "home", row_league)
@@ -365,7 +381,7 @@ def h2h_history(
                 continue
             if venue == "away" and is_home_a:
                 continue
-        if competition and (row.get("competition") or "") != competition:
+        if competition and (row.get("competition") or row.get("league") or "") != competition:
             continue
         if season and (row.get("season") or "") != season:
             continue
@@ -382,10 +398,10 @@ def h2h_history(
     windows: dict[str, Any] = {"all": all_stats.to_dict(home_team, away_team)}
     for w in (5, 10, 20):
         slice_rows = prepared[:w]
-        windows[str(w)] = _window_stats(slice_rows, home_id, away_id, as_of=as_of)
+        windows[str(w)] = _window_stats(slice_rows, home_id, away_id, as_of=as_of).to_dict(home_team, away_team)
 
     matches_out: list[dict[str, Any]] = []
-    for row in prepared:
+    for row in prepared[:window]:
         score = _score_pair(row)
         hid = row.get("_resolved_home_id")
         aid = row.get("_resolved_away_id")
@@ -427,5 +443,5 @@ def h2h_history(
         "total_h2h": len(prepared),
         "windows": windows,
         "matches": matches_out,
-        "note": "Bilgilendirici H2H geçmisi̇; tahmin modeli ȧ̇ğirliklarina etki etmez.",
+        "note": "Karşılıklı maç geçmişi yalnızca bilgi amaçlıdır. Model ağırlıklarını etkilemez.",
     }

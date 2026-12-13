@@ -18,9 +18,9 @@ from app.archive.team_identity import resolve_verified_team_id
 from app.core.config import get_settings
 from app.jobs.european_league_r2 import BUCKET, source_block
 from app.storage import v6610
+from app.archive import v72_views
 from app.storage.r2 import R2ObjectStore
 from app.storage.r2_daily import canonical
-from app.archive.versioned_archive import get_approved_sha
 from local_archive import archive as load_local_parquet, profile, PIN, FIELDS
 
 router = APIRouter(tags=["Verified archive"])
@@ -85,7 +85,7 @@ def _r2_archive(usage=None):
         # Fingerprint the verified partition checksums; not an independent source certificate.
         manifest = sha256(canonical([{"league": p["league"], "season": p["season"], "sha256": p["sha256"]}
                                     for p in parts if p.get("sha256")])).hexdigest()
-        if snapshot is not None and (manifest != get_approved_sha("v7.1.4") or len(matches) != 6472):
+        if snapshot is not None and (manifest != v6610.HISTORY_SHA or len(matches) != 5264):
             raise ValueError("HISTORY_PIN")
         return matches, parts, manifest, "R2_MANIFEST_VERIFIED"
     finally:
@@ -126,8 +126,18 @@ def archive_data():
         raise HTTPException(503, "ARCHIVE_INTEGRITY_OR_ACCESS_FAILED") from None
 
 
+def _candidate():
+    pin = getenv("MA_ANALIZ_V72_MANIFEST_SHA")
+    if pin:
+        from app.api.routes import _archive
+        return _archive(pin)
+
+
 @router.get("/local-archive/status")
 def local_archive_status():
+    if a := _candidate():
+        return dict(status="V72_PINNED", storage_mode="R2_ONLY", verified=True,
+                    matches=len(v72_views.index(a)), manifest=a.pin, partitions=v72_views.summary(a))
     try:
         matches, parts, manifest, source = archive_data()
     except HTTPException as exc:
@@ -140,6 +150,12 @@ def local_archive_status():
 
 @router.get("/local-archive")
 def local_archive(league: str = "", season: str = "", team: str = "", day: str = ""):
+    if a := _candidate():
+        if any(len(v)>100 for v in (league,season,team,day)):
+            raise HTTPException(422, "INVALID_FILTER")
+        if league == "tr.1" and season == "2026-2027":
+            raise HTTPException(403,"BLOCKED_SOURCE_LICENSE")
+        return v72_views.listing(a,league,season,team,day)
     matches, parts, manifest, source = archive_data()
     if any(p.get("blocked") and p["league"] == league and p["season"] == season for p in parts):
         raise HTTPException(403, "BLOCKED_SOURCE_LICENSE")
@@ -170,8 +186,18 @@ def local_archive_league(league_id: str, day: date | None = None):
 
 @router.get("/local-archive/{match_id}")
 def local_archive_match(match_id: str, day: date | None = Query(None)):
-    matches, _, manifest, source = archive_data()
     now = datetime.now(ISTANBUL)
+    if day is None and (a := _candidate()):
+        entry = v72_views.index(a).get(match_id)
+        if not entry:
+            raise HTTPException(404, "MATCH_NOT_FOUND")
+        i,j,_ = entry
+        target = v72_views.adapt(a.partition(i)[j])
+        rows = list(v72_views.related(a,target))
+        return dict(analysis=None,id=match_id,day=target["date"],source="BZZOIRO_V72",manifest=a.pin,
+                    analysis_kind="RETROSPECTIVE_STATISTICS_NOT_PREMATCH_PUBLICATION",
+                    teams=[profile(rows,target,s,now) for s in ("home","away")])
+    matches, _, manifest, source = archive_data()
     analysis = None
     if day is None:
         target = matches.get(match_id)

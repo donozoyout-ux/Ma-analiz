@@ -1,66 +1,90 @@
-"""Versioned, SHA-256 verified historical archive reader.
-
-Replaces the fixed HISTORY_SHA / APPROVED_MANIFEST_SHA256 hard dependency with a
-small, auditable set of approved archive versions. Each version pins a manifest
-SHA-256 and the match count it covers, so the reader can never silently drift
-to an unapproved archive.
-
-No writes to R2; read-only manifest + partition verification.
-"""
-from __future__ import annotations
-
+"""Content-addressed Bzzoiro archive. CC0 and signed daily history are independent."""
+from functools import lru_cache
 from hashlib import sha256
-from typing import Any
+from io import BytesIO
+import json
+import re
 
-from app.archive.v6_cc0 import read_objects
+from app.archive.bzzoiro_reader import BZZOIRO_LEAGUE_IDS, BZZOIRO_SEASON_IDS
+from app.jobs.european_league_r2 import source_block
 
-# Approved archive versions. Each entry pins:
-#   sha256   - SHA-256 of the archive manifest object in R2
-#   match_count - number of matches the manifest covers (sanity check)
-#   approved_at - ISO date the version was approved
-KNOWN_VERSIONS: dict[str, dict[str, Any]] = {
-    "v7.1.4": {
-        "sha256": "e7ce7e1aa5b54b64d2abaef420bcf61502ab6703fdb21b73fa57054bb3e445f7",
-        "match_count": 6472,
-        "approved_at": "2026-12-13",
-        "note": "V7.1.3 merged archive: 5,680 existing + 792 newly collected 2026-2027 matches, all referee names applied.",
-    },
-}
+CUPS = {"uefa.cl": ("7", "1112"), "uefa.el": ("8", "1269"), "uefa.ecl": ("83", "1606")}
+PREFIX = "v72/bzzoiro/"
 
 
-class VersionNotApproved(ValueError):
-    """Raised when a requested archive version is not in KNOWN_VERSIONS."""
+def digest(raw):
+    return sha256(raw).hexdigest()
 
 
-class VersionMismatch(ValueError):
-    """Raised when the live manifest SHA-256 does not match the pinned version."""
+def encode(data):
+    return json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
 
 
-def get_approved_sha(version: str = "v7.1.3") -> str:
-    """Return the pinned manifest SHA-256 for ``version``."""
-    if version not in KNOWN_VERSIONS:
-        raise VersionNotApproved(
-            f"VERSION_NOT_APPROVED: {version} is not in KNOWN_VERSIONS "
-            f"({sorted(KNOWN_VERSIONS)})"
-        )
-    return KNOWN_VERSIONS[version]["sha256"]
+def require(condition):
+    if not condition:
+        raise ValueError("INVALID_ARCHIVE")
 
 
-def version_info(version: str = "v7.1.3") -> dict[str, Any]:
-    """Return full info for ``version``."""
-    if version not in KNOWN_VERSIONS:
-        raise VersionNotApproved(
-            f"VERSION_NOT_APPROVED: {version} is not in KNOWN_VERSIONS "
-            f"({sorted(KNOWN_VERSIONS)})"
-        )
-    return dict(KNOWN_VERSIONS[version])
+def scope(league, season):
+    if league in CUPS:
+        require(season == "2026-2027")
+        return CUPS[league]
+    require(league in BZZOIRO_LEAGUE_IDS and not source_block(league, season))
+    return BZZOIRO_LEAGUE_IDS[league], BZZOIRO_SEASON_IDS[league, season]
 
 
-def read_approved(store: Any, version: str = "v7.1.3", **kwargs: Any) -> list[dict]:
-    """Read the archive pinned to ``version`` from R2.
+def fingerprint(parts):
+    return digest(encode([p["sha256"] for p in parts]))
 
-    Delegates to ``v6_cc0.read_objects`` with the pinned manifest SHA-256, so
-    every partition is SHA-256 / size / row-count verified against the manifest.
-    """
-    expected_sha = get_approved_sha(version)
-    return read_objects(store, expected_sha, **kwargs)
+
+class Archive:
+    def __init__(self, read, pin):
+        require(re.fullmatch("[a-f0-9]{64}", pin))
+        raw = read(PREFIX + pin + ".json")
+        require(len(raw) <= 4_000_000 and digest(raw) == pin)
+        m = json.loads(raw)
+        require(m["schema"] == "bzzoiro/v72" and m["license"] == "bzzoiro")
+        self.pin = pin
+        self.parts = m["parts"]
+        require(0 < len(self.parts) <= 500 and fingerprint(self.parts) == m["fingerprint"])
+        require(sum(p["rows"] for p in self.parts) == m["rows"])
+        seen = set()
+        for p in self.parts:
+            pair = p["league"], p["season"]
+            scope(*pair)
+            require(pair not in seen and p["license"] == "bzzoiro")
+            seen.add(pair)
+            require(re.fullmatch("[a-f0-9]{64}", p["sha256"]))
+            require(p["key"] == PREFIX + p["sha256"] + ".parquet")
+            require(0 < p["bytes"] <= 16_777_216 and 0 < p["rows"] <= 5000)
+        ids = [mid for p in self.parts for mid, _ in p["index"]]
+        require(len(ids) == len(set(ids)) == m["rows"])
+        self.read = read
+        self.partition = lru_cache(maxsize=4)(self._partition)
+
+    def _partition(self, idx):
+        import pyarrow.parquet as pq
+        p = self.parts[idx]
+        raw = self.read(p["key"])
+        require(len(raw) == p["bytes"] and digest(raw) == p["sha256"])
+        f = pq.ParquetFile(BytesIO(raw))
+        require(f.metadata.num_rows == p["rows"])
+        rows = f.read(use_threads=False).to_pylist()
+        ids = set()
+        for r in rows:
+            require(r["provider"] == r["source_licence"] == "bzzoiro" and r["status"] == "FINISHED")
+            require((r["league"], r["season"]) == (p["league"], p["season"]))
+            require((r["league_id"], r["provider_season"]) == scope(r["league"], r["season"]))
+            require(r["provider_match_id"] not in ids)
+            ids.add(r["provider_match_id"])
+        require([[r["provider_match_id"],r["kickoff_utc"].isoformat()] for r in rows] == p["index"])
+        return rows
+
+    def history(self, a, b, season=None, competition=None):
+        for idx, p in enumerate(self.parts):
+            if (season and season != p["season"]) or (competition and competition != p["league"]):
+                continue
+            if a in p["teams"] and b in p["teams"]:
+                for row in self.partition(idx):
+                    if {row["home_provider_team_id"], row["away_provider_team_id"]} == {a,b}:
+                        yield row

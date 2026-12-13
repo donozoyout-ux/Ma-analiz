@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from os import getenv
+from functools import lru_cache
+from app.archive.versioned_archive import Archive
 from zoneinfo import ZoneInfo
 from typing import Any
 from uuid import UUID
@@ -232,7 +234,10 @@ class _R2ReadOnlyStore:
 
     def get_object(self, key: str) -> bytes:
         resp = self._client.get_object(Bucket=self._bucket, Key=key)
-        return resp["Body"].read()
+        with resp["Body"] as stream:
+            if resp["ContentLength"] > 16777216:
+                raise ValueError("ARCHIVE_SIZE")
+            return stream.read(16777217)
 
 
 _R2_STORE: _R2ReadOnlyStore | None = None
@@ -245,34 +250,23 @@ def _get_r2_store() -> _R2ReadOnlyStore:
     return _R2_STORE
 
 
-def _load_league_rows(league: str) -> list[dict]:
-    """Read-only: normalized bzzoiro rows for one league from production R2.
 
-    Also reads related leagues so H2H can span domestic and European cup
-    competitions (e.g. two Bundesliga teams that also met in the Champions
-    League). No local file dependency; no R2 writes.
-    """
+
+
+@lru_cache(maxsize=1)
+def _archive(pin):
+    return Archive(_get_r2_store().get_object, pin)
+
+
+@lru_cache(maxsize=6)
+def _load_league_rows(league: str):
     from app.archive.bzzoiro_reader import read_r2_bzzoiro_archive
-
-    rows: list[dict] = []
-    store = _get_r2_store()
-
-    # Determine which leagues to read: always the requested league, plus
-    # European cups when the request is domestic, plus domestic leagues when
-    # the request is a European cup.
-    leagues_to_read = {league}
+    rows = []
     if league in _DOMESTIC_LEAGUES:
-        leagues_to_read.update(_EUROPEAN_CUP_LEAGUES)
-    elif league in _EUROPEAN_CUP_LEAGUES:
-        leagues_to_read.update(_DOMESTIC_LEAGUES)
-
-    for lg in leagues_to_read:
         for season in _BZZO_SEASONS:
-            try:
-                result = read_r2_bzzoiro_archive(store, lg, season)
-            except ValueError:
-                # Blocked license or missing partition: skip gracefully
+            if league == "tr.1" and season == "2026-2027":
                 continue
+            result = read_r2_bzzoiro_archive(_get_r2_store(), league, season)
             rows.extend(result.rows)
     return rows
 
@@ -300,16 +294,37 @@ def h2h_endpoint(
     """
     from datetime import datetime, timezone
 
+    if (league not in _DOMESTIC_LEAGUES + _EUROPEAN_CUP_LEAGUES or
+            window not in (None, 5, 10, 20) or venue not in (None, "home", "away") or
+            any(len(v or "") > 128 for v in (home_team,away_team,match_id,as_of,season,competition,date_from,date_to))):
+        raise HTTPException(422, detail="INVALID_H2H_FILTER")
+    now = datetime.now(timezone.utc)
     try:
-        as_of_dt = datetime.fromisoformat(as_of.replace("Z", "+00:00")) if as_of else datetime.now(timezone.utc)
+        as_of_dt = datetime.fromisoformat(as_of.replace("Z", "+00:00")) if as_of else now
+        if not as_of_dt.tzinfo:
+            raise ValueError()
+        for date_filter in (date_from, date_to):
+            if date_filter:
+                datetime.strptime(date_filter, "%Y-%m-%d")
     except ValueError:
         raise HTTPException(400, detail="INVALID_AS_OF")
-    if as_of_dt.tzinfo is None or as_of_dt.utcoffset() is None:
-        as_of_dt = as_of_dt.replace(tzinfo=timezone.utc)
-
     home_id = resolve_verified_team_id(league, home_team)
     away_id = resolve_verified_team_id(league, away_team)
-    rows = _load_league_rows(league)
+    if match_id and getenv("MA_ANALIZ_V6610") == "1":
+        from app.jobs.v6610_daily import web_state
+        fixture = next((m for day in web_state()["days"].values() for m in day if m["id"] == match_id), None)
+        if not fixture or (fixture["league_id"], fixture["home_team"], fixture["away_team"]) != (league,home_team,away_team):
+            raise HTTPException(422, detail="H2H_IDENTITY")
+        home_id, away_id = (fixture.get(s+"_provider_team_id") for s in ("home","away"))
+        as_of_dt = min(as_of_dt, datetime.fromisoformat(fixture["kickoff_time"]))
+        match_id = str(fixture["source_match_id"])
+    as_of_dt = min(as_of_dt, now)
+    pin = getenv("MA_ANALIZ_V72_MANIFEST_SHA")
+    try:
+        rows = [] if not home_id or not away_id or home_id == away_id else (
+            list(_archive(pin).history(home_id, away_id, season, competition)) if pin else _load_league_rows(league))
+    except Exception as exc:
+        raise HTTPException(503, detail="H2H_ARCHIVE_UNAVAILABLE") from exc
     return h2h_history(
         home_team, away_team, home_id, away_id, rows,
         league=league, as_of=as_of_dt,

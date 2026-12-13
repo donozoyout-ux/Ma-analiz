@@ -61,21 +61,7 @@ export default function AnalystPage({
     home_team: m.home?.name ?? '',
     away_team: m.away?.name ?? '',
     status: m.status ?? '',
-    league_id: (() => {
-      const LEAGUE_NAME_TO_KEY: Record<string, string> = {
-        "Bundesliga": "de.bl1",
-        "Premier League": "en.pl",
-        "La Liga": "es.1",
-        "Serie A": "it.1",
-        "Ligue 1": "fr.1",
-        "Pro League": "be.1",
-        "Süper Lig": "tr.1",
-        "Şampiyonlar Ligi": "uefa.cl",
-        "Avrupa Ligi": "uefa.el",
-        "Konferans Ligi": "uefa.ecl",
-      };
-      return LEAGUE_NAME_TO_KEY[m.league ?? ''] || '';
-    })(),
+    league_id: fixture.leagueKey,
   } : null;
   const samples = data?.teams.map((t) => t.samples[venue + '-' + size])
   const comparison = ['Atılan gol', 'Korner', 'Tüm kartlar', 'Galibiyet'].map((key, index) => {
@@ -316,7 +302,7 @@ export default function AnalystPage({
                 </tbody>
               </table>
             </Panel>
-            <MatchH2HAnalysis match={h2hMatch!} />
+            {h2hMatch && <MatchH2HAnalysis key={match.id} match={h2hMatch} />}
 
             <Panel aria-labelledby="live-title">
               <PanelHeader id="live-title" title="Maç yorumu" description={data?.analysis

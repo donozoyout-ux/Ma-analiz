@@ -75,6 +75,7 @@ function adapt(row: Fixture, day: DayBucket) {
   const league = leagues.find((l) => l[0] === row.league_id)
   return {
     id: row.id,
+    leagueKey: row.league_id,
     experimental: false,
     rawOdds: [] as (number | null)[],
     kickoff: Date.parse(row.kickoff_time ?? row.kickoff_utc ?? ''),

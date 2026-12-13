@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { type Match } from "@/lib/matches";
 import { formatMatchTime } from "@/lib/matches";
 import { Segmented } from "@/components/ds/segmented";
@@ -15,6 +15,7 @@ export type H2HWindow = {
   goals_against: number;
   avg_goals_for: number | null;
   avg_goals_against: number | null;
+  over_15: number; over_35: number; referee_samples: number;
   over_25: number;
   under_25: number;
   btts: number;
@@ -26,6 +27,7 @@ export type H2HWindow = {
 };
 
 export type H2HMatchRow = {
+  kickoff_utc: string | null;
   date: string | null;
   home_team: string;
   away_team: string;
@@ -70,7 +72,7 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
     date_from: "",
     date_to: "",
   });
-  const mounted = useRef(true);
+  const [retry, setRetry] = useState(0);
 
   const leagueKey = (() => {
     const LEAGUE_NAME_TO_KEY: Record<string, string> = {
@@ -92,13 +94,13 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
     return LEAGUE_NAME_TO_KEY[name] || name;
   })();
 
-  const fetchH2H = useCallback(async () => {
-    if (!match.home_team || !match.away_team || !leagueKey) return;
+  const fetchH2H = useCallback(async (signal: AbortSignal) => {
+    if (!match.home_team || !match.away_team || !leagueKey || !match.start_time) throw new Error("Maç bilgisi yetersiz");
     const params = new URLSearchParams({
       home_team: match.home_team,
       away_team: match.away_team,
       league: leagueKey,
-      as_of: match.start_time,
+      as_of: match.start_time, match_id: match.id,
     });
     if (filters.window !== "all") params.set("window", filters.window);
     if (filters.venue !== "all") params.set("venue", filters.venue);
@@ -106,41 +108,41 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
     if (filters.season) params.set("season", filters.season);
     if (filters.date_from) params.set("date_from", filters.date_from);
     if (filters.date_to) params.set("date_to", filters.date_to);
-    const res = await fetch(`/api/v1/h2h?${params.toString()}`, { cache: "no-store" });
+    const res = await fetch(`/api/v1/h2h?${params.toString()}`, { cache: "no-store", signal });
     if (!res.ok) throw new Error("Karşılıklı geçmiş yüklenemedi");
     const json = await res.json();
-    if (mounted.current) setData(json);
-  }, [match.home_team, match.away_team, leagueKey, match.start_time, filters]);
+    if (!signal.aborted) setData(json);
+  }, [match.id, match.home_team, match.away_team, leagueKey, match.start_time, filters]);
 
   useEffect(() => {
-    mounted.current = true;
-    fetchH2H().catch((e) => {
-      if (mounted.current) setError(e instanceof Error ? e.message : "H2H yüklenemedi");
+    const controller = new AbortController(); setData(null); setError(null);
+    fetchH2H(controller.signal).catch((e) => {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "H2H yüklenemedi");
     });
     return () => {
-      mounted.current = false;
+      controller.abort();
     };
-  }, [fetchH2H]);
+  }, [fetchH2H, retry]);
 
   if (error) {
     return (
       <section className="card empty" role="alert">
-        <strong>Karşılıklı geçmiş</strong> {error}
+        <strong>Karşılıklı geçmiş</strong> {error} <button onClick={() => setRetry(n => n + 1)}>Tekrar dene</button>
       </section>
     );
   }
-  if (!data) return null;
+  if (!data) return <p role="status">Karşılıklı geçmiş yükleniyor…</p>;
 
   const w = (key: "5" | "10" | "20" | "all") => data.windows[key];
   const selectedWindow = w(filters.window);
   const venueLabel = (v: string) =>
     v === "home" ? data.team_a.name + " ev sahibi" : v === "away" ? data.team_a.name + " deplasmanda" : "Nötr";
 
-  const statRow = (label: string, value: number | null, samples: number) => (
+  const statRow = (label: string, value: number | string | null, samples: number) => (
     <div key={label} className="center-statistics">
       <dt>{label}</dt>
       <dd>
-        {value === null ? "–" : value}{samples ? ` (örnek: ${samples})` : ""}
+        {!samples || value === null ? "–" : value}{` (örnek: ${samples})`}
       </dd>
     </div>
   );
@@ -151,7 +153,7 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
 
   return (
     <section className="card insight-card" aria-labelledby="match-h2h-heading">
-      <div className="section-kicker">KARŞILIQLI GEÇMİŞ (H2H)</div>
+      <div className="section-kicker">KARŞILIKLI GEÇMİŞ (H2H)</div>
       <h2 className="section-title" id="match-h2h-heading">
         {data.team_a.name} <span>karşı</span> {data.team_b.name}
       </h2>
@@ -161,7 +163,7 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
       </p>
 
       {/* Filters */}
-      <div className="grid gap-3 md:grid-cols-4" style={{ marginBottom: "12px" }}>
+      <div className="flex flex-wrap gap-3 [&>div]:max-w-full [&>div]:overflow-x-auto" style={{ marginBottom: "12px" }}>
         <Segmented
           label="Pencere"
           value={filters.window}
@@ -222,7 +224,13 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
           <div className="section-kicker">Gol</div>
           {statRow("Ort. atılan", selectedWindow.avg_goals_for, selectedWindow.played)}
           {statRow("Ort. yenen", selectedWindow.avg_goals_against, selectedWindow.played)}
-          {statRow("2.5 üst", selectedWindow.over_25, selectedWindow.played)}
+          {([15,25,35] as const).map(line => {
+            const over = selectedWindow[(`over_${line}`) as "over_15"|"over_25"|"over_35"];
+            return statRow((line/10).toLocaleString("tr-TR")+" alt / üst", selectedWindow.played ? (selectedWindow.played-over)+" / "+over : null, selectedWindow.played);
+          })}
+          {statRow("Hakem", selectedWindow.referees.join(", ") || null, selectedWindow.referee_samples)}
+          {statRow("Atılan gol",selectedWindow.goals_for,selectedWindow.played)}
+          {statRow("Yenilen gol",selectedWindow.goals_against,selectedWindow.played)}
           {statRow("İki takım gol", selectedWindow.btts, selectedWindow.played)}
         </section>
         <section className="card">
@@ -240,7 +248,7 @@ export function MatchH2HAnalysis({ match }: { match: Match }) {
       <div className="center-statistics">
         {data.matches.map((m, i) => (
           <div key={`${m.date}-${i}`} className="h2h-row">
-            <dt>{formatMatchTime(m.date ?? "")}</dt>
+            <dt>{formatMatchTime(m.kickoff_utc)}</dt>
             <dd>
               {m.home_team} <strong>{m.home_score ?? "–"} – {m.away_score ?? "–"}</strong> {m.away_team}
               {m.venue && <span className="scope-note">({venueLabel(m.venue)})</span>}

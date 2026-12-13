@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, type ReactNode } from 'react'
+import { MatchH2HAnalysis } from '@/components/match-h2h-analysis'
 import Link from 'next/link'
 import { ArrowLeft, ArrowRight, Clock, Info, RefreshCw, TrendingUp } from 'lucide-react'
 import { Brand } from '@/components/shell/brand'
@@ -218,7 +219,7 @@ export default function OddsPage() {
               <Block title="Veri yeterliliği">
                 {cards.length>0?<><div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{width:available.length/cards.length*100+'%'}}/></div><p className="text-xs">{available.length} / {cards.length} model pazarı geçerli</p><p className="text-xs text-muted-foreground">Pazar kapsamıdır; arşiv eksiksizliği veya model doğruluğu değildir.</p></>:<p className="text-sm text-muted-foreground">Veri yok</p>}
               </Block>
-              <Block title="Karşılıklı maç geçmişi"><Empty title="H2H henüz bağlı değil" description="Doğrulanmış R2 tarihsel H2H servisi hazır olduğunda gösterilecek."/></Block>
+              <Block title="Karşılıklı maç geçmişi"><MatchH2HAnalysis key={fixture.id} match={{id:fixture.id,league_id:fixture.leagueKey,league_name:fixture.league,home_team:fixture.home.name,away_team:fixture.away.name,status:fixture.status,start_time:Number.isFinite(fixture.kickoff)?new Date(fixture.kickoff).toISOString():''}}/></Block>
               <Block title="Olasılık belirsizliği" className="xl:col-span-2"><Empty title="Güven aralığı hesaplanmadı" description="Model için doğrulanmış belirsizlik tahmini mevcut değil. Varsayımsal aralık gösterilmez."/></Block>
             </div>
           </Panel>

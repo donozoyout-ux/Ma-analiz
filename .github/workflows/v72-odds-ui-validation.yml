@@ -1,7 +1,7 @@
 name: V7.2 isolated odds UI validation
 on:
   push:
-    branches: ['codex/v72-odds-ui']
+    branches: ['codex/v72-odds-ui', 'codex/v72-release-integration']
 permissions:
   contents: read
 jobs:

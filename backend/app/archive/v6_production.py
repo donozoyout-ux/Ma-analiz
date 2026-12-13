@@ -11,7 +11,6 @@ from botocore.config import Config
 
 from app.api.european_league_r2 import read_season
 from app.archive import v6_cc0
-from app.archive.versioned_archive import read_approved
 from app.archive.bzzoiro_reader import read_r2_bzzoiro_archive
 from app.archive.team_identity import resolve_verified_team_id
 from app.jobs.archive_inventory import read_legacy
@@ -133,7 +132,7 @@ def load_archive():
                 bzz_scopes.add((league, season))
         scopes = [(league, season) for season in SEASONS for league in LEAGUES if not source_block(league, season)]
         with ThreadPoolExecutor(max_workers=8, thread_name_prefix="v6-r2") as executor:
-            staged = read_approved(store, "v7.1.4",
+            staged = v6_cc0.read_objects(store, v6_cc0.APPROVED_MANIFEST_SHA256,
                                      project=partial(project, source="CC0_PACKAGE"), executor=executor)
             existing = executor.map(partial(_existing, store, bzz_scopes), scopes)
             rows, quarantined = [], 0
