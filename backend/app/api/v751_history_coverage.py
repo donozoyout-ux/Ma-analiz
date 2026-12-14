@@ -35,6 +35,7 @@ def decode(raw, pin, base):
     require(isinstance(parts, list) and len(parts) == 177)
     scopes = set()
     count = 0
+    league_seasons = []
     for p in parts:
         league, season, checksum = p["league"], p["season"], p["sha256"]
         require(re.fullmatch(r"[a-z0-9.]+", league) and ".." not in league)
@@ -47,13 +48,20 @@ def decode(raw, pin, base):
         require(pair not in scopes and pair not in base)
         scopes.add(pair)
         count += p["rows"]
+        league_seasons.append(dict(league=league, season=season, matches=p['rows'], source='score_only'))
     c = m["coverage"]
     require(sum(base.values()) == c["base"] == 6339)
     require(count == c["score_only"] == 67240 and c["combined"] == 73579)
     require(c["technical"] == 5291)
+    for (league, season), rows in base.items():
+        require(re.fullmatch(r'[a-z0-9.]+', league) and '..' not in league)
+        require(re.fullmatch(r'[0-9]{4}-[0-9]{4}', season))
+        require(type(rows) is int and rows > 0)
+        league_seasons.append(dict(league=league, season=season, matches=rows, source='base'))
+    league_seasons.sort(key=lambda row: (row['league'], row['season']))
     return dict(status="MANIFEST_VERIFIED", base_matches=6339, additional_score_matches=count,
                 total_matches=6339+count, full_technical_matches=c['technical'],
-                training=False, publishable=False)
+                training=False, publishable=False, league_seasons=league_seasons)
 
 
 @lru_cache(maxsize=1)

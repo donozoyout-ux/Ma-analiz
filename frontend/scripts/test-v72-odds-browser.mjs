@@ -45,7 +45,7 @@ const mock=createServer((req,res)=>{
     body={team_a:{name:u.searchParams.get('home_team')},team_b:{name:u.searchParams.get('away_team')},
       windows:{all:selected,5:selected,10:selected,20:selected},matches:populated?[row]:[],total_h2h:populated?1:0,note:'Sentetik test'}
   }
-  else if(u.pathname.endsWith('/v751/history-coverage'))body={status:'MANIFEST_VERIFIED',base_matches:6339,additional_score_matches:67240,total_matches:73579,full_technical_matches:5291,training:false,publishable:false}
+  else if(u.pathname.endsWith('/v751/history-coverage'))body={status:'MANIFEST_VERIFIED',base_matches:6339,additional_score_matches:67240,total_matches:73579,full_technical_matches:5291,training:false,publishable:false,league_seasons:[...Array.from({length:177},(_,i)=>({league:i===0?'en.pl':'test.'+i,season:'2000-2001',matches:i===176?360:380,source:'score_only'})),...Array.from({length:23},(_,i)=>({league:i===0?'de.bl1':'base.'+i,season:'2025-2026',matches:i===22?289:275,source:'base'}))]}
   else if(u.pathname.endsWith('/local-archive'))body={items:[],partitions:[{league:'de.bl1',season:'2025-2026',updated:date+'T10:00:00Z',counts:{regulation:308,corners:308,yellow_cards:308,red_cards:308,first_half_corners:308}},{league:'es.1',season:'2025-2026',updated:date+'T10:00:00Z',counts:{regulation:380,corners:380,yellow_cards:380,red_cards:380,first_half_corners:380}}],manifest:'test'}
   else if(u.pathname.includes('/local-archive/')){
     reportRequests++
@@ -186,6 +186,14 @@ try{
     await click('Tüm maçlar')
     await wait('document.querySelector("#featured-title").innerText.includes("öne çıkan")')
     console.log('V752_LEAGUES_BROWSER_PASS',width)
+    await call('Page.navigate',{url:'http://127.0.0.1:3106/arsiv'})
+    await wait('document.querySelector("[data-v76-scope]")?.innerText.includes("73.579")')
+    assert.equal(await evaluate('document.querySelectorAll("[data-v76-season-row]").length===200'),true)
+    await evaluate('(()=>{const s=document.querySelector("[aria-label=\\\"Arşiv ligi\\\"]");s.value="en.pl";s.dispatchEvent(new Event("change",{bubbles:true}))})()')
+    await wait('document.querySelectorAll("[data-v76-season-row]").length===1')
+    assert.equal(await evaluate('document.querySelector("[data-v76-season-row]").innerText.includes("2000-2001")'),true)
+    assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true,'historical scope overflow')
+    console.log('V76_SCOPE_BROWSER_PASS',width)
     marketEnabled=true
     await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi?mac=fixture-one'})
     await wait('document.querySelector("[data-consensus-history]")?.innerText.includes("2 gözlem")')

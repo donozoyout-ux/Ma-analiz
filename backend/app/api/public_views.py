@@ -57,7 +57,10 @@ def pick(row, fields):
 
 def display(path, body):
     if path == "v751/history-coverage":
-        return pick(body, "status base_matches additional_score_matches total_matches full_technical_matches training publishable")
+        result = pick(body, "status base_matches additional_score_matches total_matches full_technical_matches training publishable")
+        if body.get("status") == "MANIFEST_VERIFIED":
+            result["league_seasons"] = [pick(row, "league season matches source") for row in body.get("league_seasons", [])]
+        return result
     if path == "local-archive":
         return dict(manifest=body["manifest"], total=body["total"],
                     items=[pick(r, "id date league kickoff_utc home_team away_team regulation")

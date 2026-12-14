@@ -1,5 +1,6 @@
 'use client'
 
+import { HistoricalScope } from '@/components/landing/historical-scope'
 import { useArchiveTable } from '@/lib/data'
 import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
 import { StatCard, StatGrid, StatusPill, Tag } from '@/components/ds/status'
@@ -33,8 +34,9 @@ export default function ArchivePage() {
         aside={<StatusPill tone={total?"positive":"neutral"}>{total?"SHA-256 doğrulandı":"Veri bekleniyor"}</StatusPill>}
       />
 
+      <HistoricalScope />
       <StatGrid cols={4}>
-        <StatCard label="Toplam maç" value={total?total.toLocaleString("tr-TR"):"—"} hint={ARCHIVE_ROWS.length+" lig-sezon"} />
+        <StatCard label="Temel arşiv maçları" value={total?total.toLocaleString("tr-TR"):"—"} hint={ARCHIVE_ROWS.length+" lig-sezon"} />
         <StatCard label="Ortalama kapsam" value={coverage} hint="Skor, korner, kart" />
         <StatCard label="Karantina" value="—" hint="Veri bekleniyor" />
         <StatCard label="Mükerrer" value="—" hint="Veri bekleniyor" />
@@ -62,7 +64,7 @@ export default function ArchivePage() {
       </section>
 
       <Panel aria-labelledby="cov-title">
-        <PanelHeader id="cov-title" title="Lig ve sezon kapsamı" description="Alan bazında doldurulmuş kayıt oranı" />
+        <PanelHeader id="cov-title" title="Temel teknik arşiv · lig ve sezon kapsamı" description="Alan bazında doldurulmuş kayıt oranı" />
         <div className="scroll-thin overflow-x-auto">
           <table className="w-full min-w-[820px] text-sm">
             <thead>
