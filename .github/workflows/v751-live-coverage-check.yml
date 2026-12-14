@@ -1,0 +1,39 @@
+name: V7.5.1 live coverage read-only check
+on:
+  push:
+    branches: ['check/v751-live-coverage']
+permissions: {}
+jobs:
+  verify-live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify published aggregate only
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json
+          import time
+          import urllib.request
+          url = 'https://ma-analiz-2.onrender.com/api/v1/v751/history-coverage'
+          expected = dict(status='MANIFEST_VERIFIED',base_matches=6339,additional_score_matches=67240,total_matches=73579,full_technical_matches=5291,training=False,publishable=False)
+          for i in range(20):
+              try:
+                  with urllib.request.urlopen(url, timeout=15) as response:
+                      if response.status != 200:
+                          raise ValueError("HTTP status")
+                      raw = response.read(4097)
+                      if len(raw)>4096:
+                          raise ValueError("Response limit")
+                      data=json.loads(raw)
+                      if data==expected:
+                          print("V751_LIVE_COVERAGE_PASS",json.dumps(data,sort_keys=True))
+                          break
+                      print("V751_COVERAGE_NOT_READY", str(data.get('status','unknown')) if isinstance(data,dict) and data.get('status') in ('ARCHIVE_UNAVAILABLE','NOT_CONFIGURED') else 'unexpected')
+              except Exception as e:
+                  print("V751_CHECK", type(e).__name__)
+              if i<19:
+                  time.sleep(10)
+          else:
+              raise SystemExit("V751_LIVE_COVERAGE_UNVERIFIED")
+          PY
