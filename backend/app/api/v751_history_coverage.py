@@ -50,8 +50,9 @@ def decode(raw, pin, base):
     c = m["coverage"]
     require(sum(base.values()) == c["base"] == 6339)
     require(count == c["score_only"] == 67240 and c["combined"] == 73579)
+    require(c["technical"] == 5291)
     return dict(status="MANIFEST_VERIFIED", base_matches=6339, additional_score_matches=count,
-                total_matches=6339+count, full_technical_matches=5291,
+                total_matches=6339+count, full_technical_matches=c['technical'],
                 training=False, publishable=False)
 
 
