@@ -26,9 +26,16 @@ def decode(doc, base=None):
 
 
 def test_coverage():
-    assert decode(fixture()) == dict(status="MANIFEST_VERIFIED", base_matches=6339,
+    result = decode(fixture())
+    rows = result.pop("league_seasons")
+    assert result == dict(status="MANIFEST_VERIFIED", base_matches=6339,
         additional_score_matches=67240, total_matches=73579, full_technical_matches=5291,
         training=False, publishable=False)
+    assert len(rows) == 178
+    assert len({(r["league"],r["season"]) for r in rows}) == len(rows)
+    assert sum(r["matches"] for r in rows if r["source"] == "score_only") == 67240
+    assert sum(r["matches"] for r in rows if r["source"] == "base") == 6339
+    assert all(set(r) == {"league","season","matches","source"} for r in rows)
 
 
 @pytest.mark.parametrize("mutate", [
@@ -68,7 +75,12 @@ def test_missing_and_failed(monkeypatch):
 
 def test_public_boundary(monkeypatch):
     monkeypatch.setenv("MA_ANALIZ_R2_READ_ONLY","1")
-    monkeypatch.setattr(h,"coverage",lambda:dict(decode(fixture()), raw_rows=["private"]))
+    def coverage_with_private_fields():
+        result = decode(fixture())
+        result["raw_rows"] = ["private"]
+        result["league_seasons"][0]["key"] = "private-object-key"
+        return result
+    monkeypatch.setattr(h,"coverage",coverage_with_private_fields)
     client = TestClient(app)
     path = "/api/v1/v751/history-coverage"
     assert client.get(path).json() == decode(fixture())
