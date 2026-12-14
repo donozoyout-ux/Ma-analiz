@@ -56,3 +56,12 @@ def test_research_only_explicit_and_tr_remains_blocked(monkeypatch):
     assert report["en.2"]["existing_fixture_scope"] is False
     assert report["tr.1"]["blocked_by"]=="LOCAL_SOURCE_POLICY"
     assert report["tr.1"]["provider_fixture_query_attempted"] is False
+
+
+def test_catalogue_confirmed_greece_and_german_second_division():
+    from app.jobs.v774_fixture_catalog_audit import RESEARCH_IDS
+    rows = [dict(id=24, name="Stoiximan Super League", country="Greece"),
+            dict(id=94, name="2. Bundesliga", country="Germany"),
+            dict(id=15, name="Super League", country="Switzerland")]
+    assert resolve("gr.1", rows)[0] == RESEARCH_IDS["gr.1"] == "24"
+    assert resolve("de.2", rows)[0] == RESEARCH_IDS["de.2"] == "94"
