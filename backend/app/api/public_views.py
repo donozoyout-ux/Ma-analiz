@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 IST = ZoneInfo("Europe/Istanbul")
 ROOT = "/api/v1/"
 MATCH = re.compile(r"local-archive/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
-STATIC = {"health", "local-archive", "v6/daily/backtest", "v66/worker/status"}
+STATIC = {"v751/history-coverage", "health", "local-archive", "v6/daily/backtest", "v66/worker/status"}
 H2H = {"match_id", "league", "home_team", "away_team", "as_of", "window", "venue",
        "competition", "season", "date_from", "date_to"}
 
@@ -56,6 +56,8 @@ def pick(row, fields):
 
 
 def display(path, body):
+    if path == "v751/history-coverage":
+        return pick(body, "status base_matches additional_score_matches total_matches full_technical_matches training publishable")
     if path == "local-archive":
         return dict(manifest=body["manifest"], total=body["total"],
                     items=[pick(r, "id date league kickoff_utc home_team away_team regulation")

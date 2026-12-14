@@ -45,6 +45,7 @@ const mock=createServer((req,res)=>{
     body={team_a:{name:u.searchParams.get('home_team')},team_b:{name:u.searchParams.get('away_team')},
       windows:{all:selected,5:selected,10:selected,20:selected},matches:populated?[row]:[],total_h2h:populated?1:0,note:'Sentetik test'}
   }
+  else if(u.pathname.endsWith('/v751/history-coverage'))body={status:'MANIFEST_VERIFIED',base_matches:6339,additional_score_matches:67240,total_matches:73579,full_technical_matches:5291,training:false,publishable:false}
   else if(u.pathname.endsWith('/local-archive'))body={items:[],partitions:[],manifest:'test'}
   else if(u.pathname.includes('/local-archive/')){
     reportRequests++
@@ -168,6 +169,10 @@ try{
     const overviewLogo=await call('Page.captureScreenshot',{format:'png'})
     await writeFile('reports/v72-odds/v744-overview-'+width+'.png',Buffer.from(overviewLogo.data,'base64'))
     console.log('V744_LOGOS_BROWSER_PASS',width)
+    await wait('document.querySelector("[aria-label=\\"Tarihsel arşiv kapsamı\\"]")?.innerText.includes("73.579")')
+    assert.equal(await evaluate('document.querySelector("[aria-label=\\"Tarihsel arşiv kapsamı\\"]").innerText.includes("67.240") && document.querySelector("[aria-label=\\"Tarihsel arşiv kapsamı\\"]").innerText.includes("5.291")'),true)
+    assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true,'coverage overflow')
+    console.log('V751_COVERAGE_BROWSER_PASS',width)
     marketEnabled=true
     await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi?mac=fixture-one'})
     await wait('document.querySelector("[data-consensus-history]")?.innerText.includes("2 gözlem")')
