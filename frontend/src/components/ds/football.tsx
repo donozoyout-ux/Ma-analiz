@@ -4,23 +4,25 @@ import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import type { FormResult } from '@/lib/data'
 
-export function TeamBadge({ name, short, size = 'md', logoUrl }: { name: string; short: string; size?: 'sm' | 'md' | 'lg'; logoUrl?: string }) {
+export function TeamBadge({ name, short, size = 'md', logoUrl }: { name: string; short: string; size?: 'sm' | 'md' | 'lg' | 'xl'; logoUrl?: string }) {
   const safe = logoUrl && /^https:\/\/sports\.bzzoiro\.com\/img\/team\/[1-9][0-9]{0,9}\/$/.test(logoUrl) ? logoUrl : undefined
   return <BadgeImage key={safe ?? 'initials'} name={name} short={short} size={size} src={safe} />
 }
 
-function BadgeImage({name, short, size, src}: {name:string; short:string; size:'sm'|'md'|'lg';src?:string}) {
+function BadgeImage({name, short, size, src}: {name:string; short:string; size:'sm'|'md'|'lg'|'xl';src?:string}) {
   const [failed, setFailed] = useState(false)
   const [loaded, setLoaded] = useState(false)
   return (
     <span
       aria-hidden="true"
       title={name}
+      data-team-badge={size}
       className={cn(
         'relative grid shrink-0 place-items-center overflow-hidden rounded-lg border bg-muted font-mono font-semibold tracking-tight text-foreground',
         size === 'sm' && 'size-6 text-[9px]',
         size === 'md' && 'size-8 text-[10px]',
         size === 'lg' && 'size-12 text-sm',
+        size === 'xl' && 'size-[60px] md:size-16 text-base',
       )}
     >
       {(!loaded || failed) && short}

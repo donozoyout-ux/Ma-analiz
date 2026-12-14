@@ -49,7 +49,7 @@ const mock=createServer((req,res)=>{
   else if(u.pathname.includes('/local-archive/')){
     reportRequests++
     const f=u.pathname.endsWith(first.id)?first:second
-    body={id:f.id,teams:[f.home_team,f.away_team].map(name=>({name,samples:Object.fromEntries(['all','home','away'].flatMap(v=>[5,10,20].map(n=>[v+'-'+n,sample])))})),
+    body={id:f.id,teams:[f.home_team,f.away_team].map((name,i)=>({name,logo_url:f.id===first.id?`https://sports.bzzoiro.com/img/team/${101+i}/`:i===0?"https://sports.bzzoiro.com/img/team/103/":"https://invalid.example/logo.png",samples:Object.fromEntries(['all','home','away'].flatMap(v=>[5,10,20].map(n=>[v+'-'+n,sample])))})),
       analysis:f.id===first.id?{cards,notes:[],elo:[1500,1500],created_at:date+'T01:00:00Z',model_version:'TEST_ONLY'}:null}
     if(marketEnabled&&f.id===first.id){const times=[new Date(Date.parse(first.kickoff_time)-36*3600000).toISOString(),new Date(Date.parse(first.kickoff_time)-24*3600000).toISOString()];body.odds_history={status:'AVAILABLE',source:'bzzoiro_consensus',kickoff:first.kickoff_time,observations:times.map((t,i)=>({observed_at:t,provider_last_polled_at:t,odds:{home_win:i?1.8:2,draw:3.5,away_win:4,under_25_goals:1.9,over_25_goals:2.1}}))}}
   } else if(u.pathname.endsWith('/predictions'))body={predictions:[],status:'EXPERIMENTAL'}
@@ -81,6 +81,17 @@ try{
   const wait=async expression=>{for(let i=0;i<180;i++){try{if(await evaluate('Boolean(document.body && ('+expression+'))'))return}catch(e){if(!/Execution context was destroyed|Cannot find context|Cannot find default execution context/i.test(String(e)))throw e}await sleep(100)}throw Error('Expected '+expression)}
   const click=async label=>evaluate('[...document.querySelectorAll("button")].find(x=>x.textContent.trim()==='+JSON.stringify(label)+').click()')
   await call('Page.enable');await call('Runtime.enable')
+  // Synthetic SVG only; never call the live image provider.
+  const logoSvg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect x="4" y="4" width="40" height="40" rx="6" fill="#24806e"/></svg>').toString('base64')
+  socket.addEventListener('message',e=>{
+    const m=JSON.parse(e.data)
+    if(m.method!=='Fetch.requestPaused')return
+    const {requestId,request}=m.params
+    const ok=/\/team\/10[12]\/$/.test(request.url)
+    call('Fetch.fulfillRequest',{requestId,responseCode:ok?200:404,responseHeaders:[{name:'Content-Type',value:'image/svg+xml'}],body:ok?logoSvg:''}).catch(err=>errors.push(String(err)))
+  })
+  await call('Fetch.enable',{patterns:[{urlPattern:'https://sports.bzzoiro.com/img/team/*'},{urlPattern:'https://invalid.example/*'}]})
+
   await mkdir('reports/v72-odds',{recursive:true})
   for(const width of [390,768,1440]){
     await call('Emulation.setDeviceMetricsOverride',{width,height:950,deviceScaleFactor:1,mobile:false})
@@ -141,6 +152,22 @@ try{
     await sleep(500)
     const h2h=await call('Page.captureScreenshot',{format:'png'})
     await writeFile('reports/v72-odds/h2h-'+width+'.png',Buffer.from(h2h.data,'base64'))
+
+    await evaluate('window.scrollTo(0,0)')
+    await wait('document.querySelectorAll("[data-team-badge=xl] img").length===2 && [...document.querySelectorAll("[data-team-badge=xl] img")].every(i=>i.naturalWidth>1)')
+    assert.equal(await evaluate('[...document.querySelectorAll("[data-team-badge=xl]")].every(e=>e.getBoundingClientRect().width === (innerWidth<768?60:64))'),true,'detail logo size')
+    const detailLogo=await call('Page.captureScreenshot',{format:'png'})
+    await writeFile('reports/v72-odds/v744-detail-'+width+'.png',Buffer.from(detailLogo.data,'base64'))
+    await call('Page.navigate',{url:'http://127.0.0.1:3106/genel-bakis'})
+    await wait('document.querySelectorAll("[aria-labelledby=featured-title] [data-team-badge=md]").length===4')
+    await evaluate('document.querySelector("[aria-labelledby=featured-title]").scrollIntoView({block:"start"})')
+    await wait('[...document.querySelectorAll("[aria-labelledby=featured-title] [data-team-badge=md] img")].length===2 && [...document.querySelectorAll("[aria-labelledby=featured-title] [data-team-badge=md] img")].every(i=>i.naturalWidth>1)')
+    assert.equal(await evaluate('[...document.querySelectorAll("[aria-labelledby=featured-title] [data-team-badge=md]")].every(e=>e.getBoundingClientRect().width===32)'),true,'overview logo size')
+    assert.equal(await evaluate('document.querySelector("[aria-labelledby=featured-title] [title=\\"Test Ev 2\\"]").textContent.trim().length>0 && document.querySelector("[aria-labelledby=featured-title] [title=\\"Test Dep 2\\"] img")===null'),true,'missing or disallowed image fallback')
+    assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true,'overview overflow')
+    const overviewLogo=await call('Page.captureScreenshot',{format:'png'})
+    await writeFile('reports/v72-odds/v744-overview-'+width+'.png',Buffer.from(overviewLogo.data,'base64'))
+    console.log('V744_LOGOS_BROWSER_PASS',width)
     marketEnabled=true
     await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi?mac=fixture-one'})
     await wait('document.querySelector("[data-consensus-history]")?.innerText.includes("2 gözlem")')
