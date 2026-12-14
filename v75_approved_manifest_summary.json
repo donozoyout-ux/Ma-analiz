@@ -1,0 +1,429 @@
+{
+  "manifest": "plan-7a8a7a646c0aadef48c3ed3437a87e6e556707f564ed474a029033dc604be7dd.json",
+  "expected_sha": "9f7f460bc447c2eac21dbc5097047e20f6d335a240786296089f9bf960bd14ae",
+  "total_entries": 178,
+  "total_score_rows": 67240,
+  "total_core_rows": 6339,
+  "total_combined": 73579,
+  "leagues": {
+    "be.1": {
+      "start_season": "2018-2019",
+      "end_season": "2023-2024",
+      "season_count": 4,
+      "total_rows": 619
+    },
+    "de.2": {
+      "start_season": "2012-2013",
+      "end_season": "2024-2025",
+      "season_count": 13,
+      "total_rows": 3842
+    },
+    "de.bl1": {
+      "start_season": "2010-2011",
+      "end_season": "2023-2024",
+      "season_count": 14,
+      "total_rows": 3764
+    },
+    "en.2": {
+      "start_season": "2000-2001",
+      "end_season": "2024-2025",
+      "season_count": 21,
+      "total_rows": 11591
+    },
+    "en.3": {
+      "start_season": "2000-2001",
+      "end_season": "2024-2025",
+      "season_count": 22,
+      "total_rows": 11707
+    },
+    "en.4": {
+      "start_season": "2000-2001",
+      "end_season": "2024-2025",
+      "season_count": 22,
+      "total_rows": 11351
+    },
+    "en.pl": {
+      "start_season": "2000-2001",
+      "end_season": "2023-2024",
+      "season_count": 22,
+      "total_rows": 8359
+    },
+    "es.1": {
+      "start_season": "2012-2013",
+      "end_season": "2023-2024",
+      "season_count": 12,
+      "total_rows": 3378
+    },
+    "fr.1": {
+      "start_season": "2014-2015",
+      "end_season": "2023-2024",
+      "season_count": 10,
+      "total_rows": 2892
+    },
+    "gr.1": {
+      "start_season": "2018-2019",
+      "end_season": "2024-2025",
+      "season_count": 5,
+      "total_rows": 1031
+    },
+    "it.1": {
+      "start_season": "2013-2014",
+      "end_season": "2023-2024",
+      "season_count": 11,
+      "total_rows": 3625
+    },
+    "nl.1": {
+      "start_season": "2018-2019",
+      "end_season": "2024-2025",
+      "season_count": 7,
+      "total_rows": 1998
+    },
+    "pt.1": {
+      "start_season": "2018-2019",
+      "end_season": "2024-2025",
+      "season_count": 7,
+      "total_rows": 1559
+    },
+    "sco.1": {
+      "start_season": "2019-2020",
+      "end_season": "2024-2025",
+      "season_count": 3,
+      "total_rows": 529
+    },
+    "tr.1": {
+      "start_season": "2018-2019",
+      "end_season": "2023-2024",
+      "season_count": 4,
+      "total_rows": 995
+    }
+  },
+  "seasons": {
+    "2000-2001": {
+      "league_count": 4,
+      "leagues": [
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl"
+      ],
+      "total_rows": 2027
+    },
+    "2001-2002": {
+      "league_count": 4,
+      "leagues": [
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl"
+      ],
+      "total_rows": 2031
+    },
+    "2002-2003": {
+      "league_count": 4,
+      "leagues": [
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl"
+      ],
+      "total_rows": 2036
+    },
+    "2003-2004": {
+      "league_count": 4,
+      "leagues": [
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl"
+      ],
+      "total_rows": 2036
+    },
+    "2004-2005": {
+      "league_count": 4,
+      "leagues": [
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl"
+      ],
+      "total_rows": 2036
+    },
+    "2005-2006": {
+      "league_count": 4,
+      "leagues": [
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl"
+      ],
+      "total_rows": 2035
+    },
+    "2006-2007": {
+      "league_count": 4,
+      "leagues": [
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl"
+      ],
+      "total_rows": 2036
+    },
+    "2007-2008": {
+      "league_count": 4,
+      "leagues": [
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl"
+      ],
+      "total_rows": 1990
+    },
+    "2008-2009": {
+      "league_count": 4,
+      "leagues": [
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl"
+      ],
+      "total_rows": 1990
+    },
+    "2009-2010": {
+      "league_count": 4,
+      "leagues": [
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl"
+      ],
+      "total_rows": 1990
+    },
+    "2010-2011": {
+      "league_count": 5,
+      "leagues": [
+        "de.bl1",
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl"
+      ],
+      "total_rows": 2250
+    },
+    "2011-2012": {
+      "league_count": 5,
+      "leagues": [
+        "de.bl1",
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl"
+      ],
+      "total_rows": 2250
+    },
+    "2012-2013": {
+      "league_count": 7,
+      "leagues": [
+        "de.2",
+        "de.bl1",
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl",
+        "es.1"
+      ],
+      "total_rows": 2862
+    },
+    "2013-2014": {
+      "league_count": 8,
+      "leagues": [
+        "de.2",
+        "de.bl1",
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl",
+        "es.1",
+        "it.1"
+      ],
+      "total_rows": 3242
+    },
+    "2014-2015": {
+      "league_count": 9,
+      "leagues": [
+        "de.2",
+        "de.bl1",
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl",
+        "es.1",
+        "fr.1",
+        "it.1"
+      ],
+      "total_rows": 3516
+    },
+    "2015-2016": {
+      "league_count": 9,
+      "leagues": [
+        "de.2",
+        "de.bl1",
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl",
+        "es.1",
+        "fr.1",
+        "it.1"
+      ],
+      "total_rows": 3481
+    },
+    "2016-2017": {
+      "league_count": 6,
+      "leagues": [
+        "de.2",
+        "de.bl1",
+        "en.pl",
+        "es.1",
+        "fr.1",
+        "it.1"
+      ],
+      "total_rows": 1947
+    },
+    "2017-2018": {
+      "league_count": 6,
+      "leagues": [
+        "de.2",
+        "de.bl1",
+        "en.pl",
+        "es.1",
+        "fr.1",
+        "it.1"
+      ],
+      "total_rows": 1948
+    },
+    "2018-2019": {
+      "league_count": 14,
+      "leagues": [
+        "be.1",
+        "de.2",
+        "de.bl1",
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl",
+        "es.1",
+        "fr.1",
+        "gr.1",
+        "it.1",
+        "nl.1",
+        "pt.1",
+        "tr.1"
+      ],
+      "total_rows": 4524
+    },
+    "2019-2020": {
+      "league_count": 13,
+      "leagues": [
+        "be.1",
+        "de.2",
+        "de.bl1",
+        "en.3",
+        "en.4",
+        "es.1",
+        "fr.1",
+        "gr.1",
+        "it.1",
+        "nl.1",
+        "pt.1",
+        "sco.1",
+        "tr.1"
+      ],
+      "total_rows": 3430
+    },
+    "2020-2021": {
+      "league_count": 14,
+      "leagues": [
+        "be.1",
+        "de.2",
+        "de.bl1",
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl",
+        "es.1",
+        "fr.1",
+        "gr.1",
+        "it.1",
+        "nl.1",
+        "pt.1",
+        "tr.1"
+      ],
+      "total_rows": 4457
+    },
+    "2021-2022": {
+      "league_count": 11,
+      "leagues": [
+        "de.2",
+        "de.bl1",
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl",
+        "es.1",
+        "fr.1",
+        "it.1",
+        "nl.1",
+        "pt.1"
+      ],
+      "total_rows": 3810
+    },
+    "2022-2023": {
+      "league_count": 7,
+      "leagues": [
+        "de.2",
+        "de.bl1",
+        "es.1",
+        "fr.1",
+        "it.1",
+        "nl.1",
+        "pt.1"
+      ],
+      "total_rows": 1883
+    },
+    "2023-2024": {
+      "league_count": 15,
+      "leagues": [
+        "be.1",
+        "de.2",
+        "de.bl1",
+        "en.2",
+        "en.3",
+        "en.4",
+        "en.pl",
+        "es.1",
+        "fr.1",
+        "gr.1",
+        "it.1",
+        "nl.1",
+        "pt.1",
+        "sco.1",
+        "tr.1"
+      ],
+      "total_rows": 4651
+    },
+    "2024-2025": {
+      "league_count": 8,
+      "leagues": [
+        "de.2",
+        "en.2",
+        "en.3",
+        "en.4",
+        "gr.1",
+        "nl.1",
+        "pt.1",
+        "sco.1"
+      ],
+      "total_rows": 2782
+    }
+  }
+}
