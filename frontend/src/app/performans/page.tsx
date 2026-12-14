@@ -83,6 +83,7 @@ export default function PerformancePage() {
       </Panel>
 
       <RecordsTable days={Number(days)} league={league} />
+      <p className="text-xs text-muted-foreground">Skor kontrolü · <a className="underline" href="https://www.openligadb.de/lizenz">OpenLigaDB · ODbL 1.0</a></p>
     </div>
   )
 }

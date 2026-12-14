@@ -29,6 +29,10 @@ def cached(day,pin,history_pin):
 
 def view(day,fixtures,*,now=None,pins=None,history_pins=None,read=None):
     try:
+        if pins is None and getenv("MA_ANALIZ_V75") == "1":
+            from app.storage.v6610 import batch
+            extra=batch().get("v75",{})
+            pins,history_pins=extra.get("summary"),extra.get("history")
         pins=json.loads(getenv("MA_ANALIZ_V742_ODDS_LIST_PINS","{}")) if pins is None else pins
         history_pins=json.loads(getenv("MA_ANALIZ_V741_ODDS_PINS","{}")) if history_pins is None else history_pins
         if not isinstance(pins,dict) or not isinstance(history_pins,dict) or len(pins)>8 or len(history_pins)>8:

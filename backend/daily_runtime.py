@@ -9,7 +9,7 @@ from dotenv import dotenv_values
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["web", "tick", "refresh", "backtest", "training-preview", "capture-analysis", "stage", "plan", "report"])
+    parser.add_argument("action", choices=["tick-v75", "web", "tick", "refresh", "backtest", "training-preview", "capture-analysis", "stage", "plan", "report"])
     parser.add_argument("--env", type=Path)
     parser.add_argument("--state", type=Path)
     parser.add_argument("--host", default="127.0.0.1")
@@ -24,7 +24,7 @@ def main():
         pins = dotenv_values(args.env).get("MA_ANALIZ_DAILY_PINS")
         if pins:
             os.environ.setdefault("MA_ANALIZ_DAILY_PINS", pins)
-        if args.action in ("tick", "refresh"):
+        if args.action in ("tick", "tick-v75", "refresh"):
             os.environ["BZZOIRO_API_KEY"] = dotenv_values(args.env)["BZZOIRO_API_KEY"]
     if args.action == "web" and not args.state:
         os.environ.pop("MA_ANALIZ_WORKER_STATE", None)
@@ -37,7 +37,15 @@ def main():
         return
     from app.jobs.v6610_daily import tick, web_state, clock
     from app.analysis.v6610_learning import chronological, evaluate
-    if args.action in ("stage", "plan"):
+    if args.action == "tick-v75":
+        expected = Path(os.environ["LOCALAPPDATA"])/"MacAnaliz"/"v671"
+        if (os.name != "nt" or not args.state or args.state.resolve() != expected.resolve()
+                or os.getenv("RENDER") == "true" or os.getenv("MA_ANALIZ_V75_LOCAL") != "1"):
+            parser.error("SHARED_LOCAL_WORKER_REQUIRED")
+        os.environ["MA_ANALIZ_R2_READ_ONLY"] = "1"
+        from app.jobs.v75 import local_tick
+        result = local_tick(expected, expected.parent/"v75", os.environ["BZZOIRO_API_KEY"])
+    elif args.action in ("stage", "plan"):
         if not args.state:
             parser.error("--state required")
         from app.jobs.v671_daily import stage

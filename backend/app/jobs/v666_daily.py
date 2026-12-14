@@ -36,6 +36,16 @@ def clock():
     return datetime.now(timezone.utc)
 
 
+def halftime(raw):
+    if raw.get("status", "").upper() != "FINISHED":
+        return None
+    pair = [raw.get(side+"_score_ht") for side in SIDES]
+    if all(type(v) is int and type(raw.get(s+"_score")) is int
+           and 0 <= v <= raw[s+"_score"] for s,v in zip(SIDES,pair)):
+        return pair
+    return None
+
+
 def collect(provider, today, *, close_previous=False):
     days = [today, today + timedelta(days=1)]
     if close_previous:
@@ -78,6 +88,8 @@ def collect(provider, today, *, close_previous=False):
                 raise ValueError("FIXTURE_ID_CONFLICT")
             seen.add(mid)
             refs[mid] = raw.get("referee_id")
+            if (half := halftime(raw)) is not None:
+                refs[("half_time",mid)] = half
             status = raw["status"].upper()
             score = [raw.get(s+"_score") for s in SIDES]
             if score == [None, None]:
@@ -174,10 +186,11 @@ def parquet(rows):
     fields = ("id", "source_match_id", "league_id", "season", "date", "kickoff_time",
               "home_team", "away_team", "provider_status", "status", "source_observed_at",
               "referee", "technical_observed_at", "source", "licence")
+    optional = ("half_time",) if any("half_time" in row for row in rows) else ()
     schema = pa.schema([(k, pa.string()) for k in fields] +
                        [(k, pa.int64()) for k in ("home_provider_team_id", "away_provider_team_id",
                                                  "provider_season_id", "referee_id")] +
-                       [(k, pa.list_(pa.int32())) for k in ("score", *TECH)])
+                       [(k, pa.list_(pa.int32())) for k in ("score", *TECH, *optional)])
     if len({r["source_match_id"] for r in rows}) != len(rows):
         raise ValueError("DUPLICATE_EVENT")
     table = pa.Table.from_pylist(rows, schema=schema)
