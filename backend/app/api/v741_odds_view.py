@@ -12,6 +12,9 @@ from app.core.config import get_settings
 
 def view(fixture, *, now=None, pins=None, read=None):
     try:
+        if pins is None and getenv("MA_ANALIZ_V75") == "1":
+            from app.storage.v6610 import batch
+            pins=batch().get("v75",{}).get("history")
         pins=json.loads(getenv("MA_ANALIZ_V741_ODDS_PINS","{}")) if pins is None else pins
         if not isinstance(pins,dict) or len(pins)>8:
             raise ValueError("PIN_SCOPE")

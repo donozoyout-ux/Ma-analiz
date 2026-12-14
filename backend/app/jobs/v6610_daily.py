@@ -125,7 +125,7 @@ class Quota:
             checkpoint(self.path, saved)
 
 
-def review_days(state, today):
+def review_days(state, today, *, technical_review=False):
     """Re-query the original provider date, including delayed secondary results."""
     result = []
     for day, rows in state["days"].items():
@@ -133,7 +133,9 @@ def review_days(state, today):
             continue
         for row in rows:
             mid = row["id"]
-            if (row["status"] in {"POSTPONED", "UNCONFIRMED"}
+            if ((technical_review and row["status"] == "FINISHED" and (not row.get("referee") or
+                    not all(complete(row.get(k)) for k in (*TECH, "half_time"))))
+                    or row["status"] in {"POSTPONED", "UNCONFIRMED"}
                     or (row["status"] == "FINISHED" and mid in state["predictions"]
                         and mid not in state["settlements"])
                     or (day < str(today) and row["status"] not in TERMINAL)):
@@ -165,9 +167,34 @@ def due(now, days, completed, rechecks=()):
     return sorted(set(jobs)-set(completed))
 
 
+# OpenLigaDB season 5996. Scoped pairs, never shared with UEFA or other seasons.
+PL_TEAMS = {549:6,5967:16,8796:200,1075:4,370:1,8792:19,4244:12,364:13,2617:18,2942:2,
+            8790:5,541:20,8794:7,8793:15,8795:203,438:3,2489:14,2556:17,8791:204,452:9}
+
+
+def verified_pair(other):
+    if other["league_id"]=="de.bl1":
+        return team_pair(other)
+    if (other["league_id"]!="en.pl" or other.get("provider")!="openligadb"
+            or other["season"]!="2026-2027"):
+        raise ValueError("UNSUPPORTED_COMPETITION")
+    from app.archive.team_identity import resolve_verified_team_id
+    names={"FC Arsenal":"Arsenal","FC Liverpool":"Liverpool FC","Brentford F.C.":"Brentford"}
+    pair=[]
+    for side in ("home","away"):
+        name=other[side+"_team"]
+        native=PL_TEAMS.get(other.get(side+"_source_id"))
+        if not native or native!=resolve_verified_team_id("en.pl",names.get(name,name)):
+            raise ValueError("TEAM_ID_CONFLICT")
+        pair.append(native)
+    if pair[0]==pair[1]:
+        raise ValueError("DUPLICATE_TEAM")
+    return tuple(pair)
+
+
 def corroborate(store, row, others, now):
-    """Bundesliga regulation only. Technical markets require their own second observation."""
-    if row["league_id"] != "de.bl1" or row["status"] != "FINISHED" or not complete(row["score"]):
+    """Domestic regulation only. Technical markets require their own second observation."""
+    if row["league_id"] not in ("de.bl1","en.pl") or row["status"] != "FINISHED" or not complete(row["score"]):
         return None
     candidates = []
     for other in others:
@@ -175,7 +202,7 @@ def corroborate(store, row, others, now):
                 or other["status"] != "FINISHED" or other["start_time"] != instant(row["kickoff_time"])):
             continue
         try:
-            if tuple(map(str, team_pair(other))) == tuple(str(row[s+"_provider_team_id"]) for s in ("home", "away")):
+            if tuple(map(str, verified_pair(other))) == tuple(str(row[s+"_provider_team_id"]) for s in ("home", "away")):
                 candidates.append(other)
         except ValueError:
             continue
@@ -186,7 +213,7 @@ def corroborate(store, row, others, now):
         dict(source="Bzzoiro", observed_at=row["source_observed_at"], score=row["score"], sha256=digest(row)),
         dict(source="OpenLigaDB", observed_at=now.isoformat(), score=list(other["score"]),
              sha256=digest(dict(id=other["provider_match_id"], score=other["score"],
-                                kickoff=other["start_time"].isoformat(), teams=team_pair(other))))]
+                                kickoff=other["start_time"].isoformat(), teams=verified_pair(other))))]
     outcome = dict(match_id=row["id"], league=row["league_id"], home_team=row["home_team"],
                    away_team=row["away_team"], day=row["date"], status="FINAL", regulation_verified=True,
                    observed_at=now.isoformat(), score=row["score"], source_receipts=receipts)
@@ -264,6 +291,7 @@ def refresh(state, provider, second, now, history_loader, save, archive_day=None
                 state["predictions"][r["id"]] = created[0]
                 state.setdefault("evidence", {})[digest(b)] = b
                 save()
+    windows={}
     for b in bulletins:
         day = b["day"]
         prior = {r["id"]: r for r in state["days"].get(day, [])}
@@ -274,7 +302,10 @@ def refresh(state, provider, second, now, history_loader, save, archive_day=None
             if old and old["status"] == "FINISHED":
                 if old["score"] != match["score"] or match["status"] != "FINISHED":
                     raise ValueError("FINAL_CONFLICT")
-                if all(complete(old.get(k)) for k in TECH) and old.get("referee"):
+                reported = refs.get(("half_time",match["source_match_id"]))
+                if old.get("half_time") and reported not in (None,old["half_time"]):
+                    raise ValueError("HALF_TIME_CONFLICT")
+                if all(complete(old.get(k)) for k in (*TECH, "half_time")) and old.get("referee"):
                     current.append(old)
                     continue
             native = match["source_match_id"]
@@ -283,8 +314,9 @@ def refresh(state, provider, second, now, history_loader, save, archive_day=None
                 if instant(match["kickoff_time"]) >= instant(match["source_observed_at"]):
                     raise ValueError("INVALID_FINAL_TIME")
                 row.update(technical(provider, native, refs[native]), technical_observed_at=clock().isoformat())
+                row["half_time"] = refs.get(("half_time",native))
                 if old:
-                    for key in (*TECH, "referee", "referee_id"):
+                    for key in (*TECH, "half_time", "referee", "referee_id"):
                         if row[key] is None:
                             row[key] = old.get(key)
                         elif key in TECH and old.get(key):
@@ -299,20 +331,37 @@ def refresh(state, provider, second, now, history_loader, save, archive_day=None
             archive_day(day, current)
         state["days"][day] = current
         save()
-        waiting = [r for r in current if r["league_id"] == "de.bl1" and r["status"] == "FINISHED"
+        waiting = [r for r in current if r["league_id"] in ("de.bl1","en.pl") and r["season"]=="2026-2027" and r["status"] == "FINISHED"
                    and r["id"] in state["predictions"] and r["id"] not in state["settlements"]
                    and instant(r["kickoff_time"]) == instant(state["predictions"][r["id"]]["payload"]["kickoff"])]
-        if waiting:
+        for league, shortcut in (("de.bl1","bl1"),("en.pl","pl")):
+            selected = [r for r in waiting if r["league_id"] == league]
+            if not selected:
+                continue
             stamp = date.fromisoformat(day)
-            others = second.get_competition_window("bl1", stamp, stamp)
-            for r in waiting:
+            from app.providers.base import ProviderFailure
+            if shortcut not in windows:
+                prior_check=state.get("score_checks",{}).get(shortcut)
+                if prior_check and now-instant(prior_check)<timedelta(hours=3):
+                    continue
+                begin=max(date(2026,7,1),today-timedelta(days=7))
+                end=min(date(2027,6,30),today+timedelta(days=1))
+                if not begin<=stamp<=end:
+                    continue
+                state.setdefault("score_checks",{})[shortcut]=now.isoformat()
+                try:
+                    windows[shortcut]=second.get_competition_window(shortcut,begin,end)
+                except ProviderFailure:
+                    windows[shortcut]=[]
+            others=windows[shortcut]
+            for r in selected:
                 result = corroborate(store, r, others, clock())
                 if result:
                     state["settlements"][r["id"]], state.setdefault("outcomes", {})[r["id"]] = result
                     save()
 
 
-def tick(root, *, refresh_once=False):
+def tick(root, *, refresh_once=False, technical_review=False):
     from app.api.local_archive import _r2_archive
     if not v6610.enabled():
         raise ValueError("R2_ONLY_MODE_REQUIRED")
@@ -323,7 +372,7 @@ def tick(root, *, refresh_once=False):
         if cold:
             state = restore(root)
         now = clock()
-        reviews = review_days(state, now.astimezone(IST).date())
+        reviews = review_days(state, now.astimezone(IST).date(), technical_review=technical_review)
         jobs = due(now, state["days"], state.get("completed", []), reviews)
         if refresh_once:
             token = now.astimezone(IST).strftime("%Y-%m-%d/%H%M/manual")

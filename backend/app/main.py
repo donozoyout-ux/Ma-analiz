@@ -99,3 +99,15 @@ app.include_router(european_league_r2_router, prefix="/api/v1")
 
 from app.api.tr_r2_archive import router as turkish_r2_archive_router
 app.include_router(turkish_r2_archive_router, prefix="/api/v1")
+
+
+@app.get("/api/v1/v75/performance")
+def primary_performance():
+    from app.storage.v6610 import batch
+    from app.jobs.v6610_daily import clock, IST
+    if getenv("MA_ANALIZ_V75") != "1":
+        return {"stats": {}}
+    extra = batch().get("v75", {})
+    if extra.get("day") != str(clock().astimezone(IST).date()):
+        return {"stats": {}}
+    return {"stats": extra["stats"]}

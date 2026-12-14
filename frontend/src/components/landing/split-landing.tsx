@@ -14,6 +14,8 @@ type Side = 'matches' | 'odds'
 
 const EXPAND_MS = 650
 
+import { PrimaryStats } from './primary-stats'
+
 export function SplitLanding() {
   const router = useRouter()
   const [chosen, setChosen] = useState<Side | null>(null)
@@ -44,6 +46,7 @@ export function SplitLanding() {
           <ThemeToggle />
         </div>
       </header>
+      <PrimaryStats />
 
       <Half
         side="matches"
@@ -228,7 +231,7 @@ function OddsContent() {
           className="landing-rise max-w-sm text-sm leading-relaxed text-pretty text-muted-foreground md:text-base"
           style={{ '--d': '460ms' } as React.CSSProperties}
         >
-          Maç öncesi tahminlerden hesaplanan teorik oranlar. Piyasa verisi mevcut değil.
+          Teorik model oranları ve arşivdeki gerçek oranlar. Piyasa verisi mevcut değilse karşılaştırma yapılmaz.
         </p>
       </div>
 
