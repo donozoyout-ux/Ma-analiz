@@ -163,7 +163,7 @@ def run(day, provider, counter, *, probe_new=False):
         candidates = [r for r in catalog if norm(r.get("country")) in {norm(c) for c in countries}]
         row = dict(league=key, provider_id=native, status=state, dates=[],
                    country_catalogue=[{k:r.get(k) for k in ("id","name","country")} for r in candidates] if native is None else [],
-                   production_allowed=key in PINNED and key != "tr.1")
+                   existing_fixture_scope=key in PINNED and key != "tr.1")
         report.append(row)
         if native is None:
             continue
