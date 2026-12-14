@@ -36,7 +36,7 @@ function TeamLine({ name, short, form, score, logoUrl }: { name: string; short: 
       <TeamBadge name={name} short={short} size="md" logoUrl={logoUrl} />
       <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
       <FormStrip form={form} label={name} />
-      {score !== undefined && <span className="tabular w-5 text-right font-mono text-sm font-semibold">{score}</span>}
+      {score !== undefined && <span data-match-score className="tabular w-5 text-right font-mono text-sm font-semibold">{score}</span>}
     </div>
   )
 }
