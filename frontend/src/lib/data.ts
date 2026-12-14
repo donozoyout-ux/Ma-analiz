@@ -263,6 +263,7 @@ export function useFeed(detail = false, week = false) {
     leagues: leagues.map(([key, name, country]) => {
       const rows = today.filter((m) => m.league === name)
       return {
+        key,
         name,
         country,
         code: key.slice(0, 2).toUpperCase(),

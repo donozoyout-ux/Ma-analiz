@@ -46,7 +46,7 @@ const mock=createServer((req,res)=>{
       windows:{all:selected,5:selected,10:selected,20:selected},matches:populated?[row]:[],total_h2h:populated?1:0,note:'Sentetik test'}
   }
   else if(u.pathname.endsWith('/v751/history-coverage'))body={status:'MANIFEST_VERIFIED',base_matches:6339,additional_score_matches:67240,total_matches:73579,full_technical_matches:5291,training:false,publishable:false}
-  else if(u.pathname.endsWith('/local-archive'))body={items:[],partitions:[],manifest:'test'}
+  else if(u.pathname.endsWith('/local-archive'))body={items:[],partitions:[{league:'de.bl1',season:'2025-2026',updated:date+'T10:00:00Z',counts:{regulation:308,corners:308,yellow_cards:308,red_cards:308,first_half_corners:308}},{league:'es.1',season:'2025-2026',updated:date+'T10:00:00Z',counts:{regulation:380,corners:380,yellow_cards:380,red_cards:380,first_half_corners:380}}],manifest:'test'}
   else if(u.pathname.includes('/local-archive/')){
     reportRequests++
     const f=u.pathname.endsWith(first.id)?first:second
@@ -120,7 +120,11 @@ try{
     await wait('location.pathname==="/oran-analizi" && document.body.innerText.includes("Test Ev 2") && document.body.innerText.includes("Bu pazar için veri yok")')
     await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi?mac=unknown-fixture'})
     await wait('document.body.innerText.includes("Seçilen maç bulunamadı")')
+    const beforeDefault=reportRequests
     await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi'})
+    await wait('location.pathname==="/oran-analizi/maclar" && document.querySelectorAll("[data-fixture-id]").length===2')
+    assert.equal(reportRequests,beforeDefault,'default odds route must not load a match report')
+    await evaluate('document.querySelector("[data-fixture-id=fixture-one] a").click()')
     await wait('document.body.innerText.includes("Sentetik Ev")&&document.body.innerText.includes("2,00")')
     assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth+1'),true,'horizontal page overflow '+width)
     assert.equal(await evaluate('document.body.innerText.includes("Oran geçmişi mevcut değil")&&document.body.innerText.includes("Eşdeğer piyasa verisi olmadığından")'),true)
@@ -173,6 +177,15 @@ try{
     assert.equal(await evaluate('document.querySelector("[aria-label=\\"Tarihsel arşiv kapsamı\\"]").innerText.includes("67.240") && document.querySelector("[aria-label=\\"Tarihsel arşiv kapsamı\\"]").innerText.includes("5.291")'),true)
     assert.equal(await evaluate('document.documentElement.scrollWidth<=innerWidth+1'),true,'coverage overflow')
     console.log('V751_COVERAGE_BROWSER_PASS',width)
+    await wait('document.querySelectorAll("[data-league-filter]").length===2')
+    assert.equal(await evaluate('document.querySelector("[data-league-filter=\\\"es.1\\\"]").innerText.includes("Bugün maç yok")'),true)
+    await evaluate('document.querySelector("[data-league-filter=\\\"es.1\\\"]").click()')
+    await wait('document.querySelector("[aria-labelledby=featured-title]").innerText.includes("Seçilen ligde bugün maç bulunamadı")')
+    await evaluate('document.querySelector("[data-league-filter=\\\"de.bl1\\\"]").click()')
+    await wait('document.querySelectorAll("[aria-labelledby=featured-title] [data-team-badge=md]").length===4')
+    await click('Tüm maçlar')
+    await wait('document.querySelector("#featured-title").innerText.includes("öne çıkan")')
+    console.log('V752_LEAGUES_BROWSER_PASS',width)
     marketEnabled=true
     await call('Page.navigate',{url:'http://127.0.0.1:3106/oran-analizi?mac=fixture-one'})
     await wait('document.querySelector("[data-consensus-history]")?.innerText.includes("2 gözlem")')
