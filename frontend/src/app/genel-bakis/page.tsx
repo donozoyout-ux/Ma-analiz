@@ -1,4 +1,5 @@
 'use client'
+import { useState } from 'react'
 import { HistoryCoverage } from '@/components/landing/history-coverage'
 import {useRecords} from '@/lib/v0-predictions'
 import Link from 'next/link'
@@ -12,9 +13,23 @@ import { ServiceStatus } from '@/components/system/service-status'
 
 export default function OverviewPage() {
   const RECORDS=useRecords()
-  const {today,loaded,date,updated,leagues:LEAGUES,services:SERVICES}=useFeed(true)
+  const {today,loaded,date,updated,parts,archive,leagues:LEAGUES,services:SERVICES}=useFeed(true)
   const {coverage}=useArchiveTable()
-  const featured = today.slice(0,6)
+  const [leagueFilter, setLeagueFilter] = useState('all')
+  const counts = new Map<string, number>()
+  for (const p of parts) {
+    if (Number.isSafeInteger(p.counts.regulation) && p.counts.regulation > 0) {
+      counts.set(p.league, (counts.get(p.league) ?? 0) + p.counts.regulation)
+    }
+  }
+  const archiveLeagues = [...counts.entries()].map(([key, archived]) => ({
+    key, archived,
+    name: LEAGUES.find(l => l.key === key)?.name ?? key,
+    country: LEAGUES.find(l => l.key === key)?.country,
+    today: today.filter(m => m.leagueKey === key).length,
+  })).sort((a,b) => b.today-a.today || a.name.localeCompare(b.name,'tr'))
+  const activeFilter = counts.has(leagueFilter) ? leagueFilter : 'all'
+  const featured = activeFilter === 'all' ? today.slice(0,6) : today.filter(m => m.leagueKey === activeFilter)
   const eligible = today.filter(m=>m.eligibility==='uygun').length
   return (
     <div className="flex flex-col gap-5">
@@ -45,11 +60,31 @@ export default function OverviewPage() {
         <StatCard label="Arşiv kapsamı" value={coverage} hint="Skor, korner ve kart alanları" />
       </StatGrid>
 
+      <section aria-labelledby="bulletin-leagues-title" className="flex flex-col gap-3">
+        <div className="flex items-end justify-between gap-2">
+          <div>
+            <h2 id="bulletin-leagues-title" className="text-sm font-semibold">Verisi bulunan ligler</h2>
+            <p className="text-xs text-muted-foreground">Temel R2 arşivi · Bugünkü bülteni lige göre filtrele.</p>
+          </div>
+          <button type="button" aria-pressed={activeFilter === 'all'} onClick={() => setLeagueFilter('all')}
+            className="shrink-0 rounded-lg border px-3 py-2 text-xs font-medium aria-pressed:border-primary aria-pressed:text-primary">Tüm maçlar</button>
+        </div>
+        {archiveLeagues.length ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          {archiveLeagues.map(l => <button type="button" key={l.key} data-league-filter={l.key}
+            aria-pressed={activeFilter === l.key} onClick={() => setLeagueFilter(l.key)}
+            className="flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card p-3 text-left hover:border-primary/60 focus-visible:outline-primary aria-pressed:border-primary aria-pressed:bg-primary/10">
+            <span className="break-words text-sm font-semibold">{l.name}</span>
+            <span className="text-[11px] text-muted-foreground">{l.country || 'Arşiv'} · {l.archived.toLocaleString('tr-TR')} kayıt</span>
+            <span className={'text-xs font-medium '+(loaded && l.today ? 'text-primary' : 'text-muted-foreground')}>{!loaded ? 'Bülten bekleniyor' : l.today ? l.today+' maç bugün' : 'Bugün maç yok'}</span>
+          </button>)}
+        </div> : <p className="rounded-xl border p-3 text-xs text-muted-foreground">{archive ? 'Doğrulanmış lig kaydı bulunamadı.' : 'Temel arşiv kapsamı bekleniyor.'}</p>}
+      </section>
+
       <section aria-labelledby="featured-title" className="flex flex-col gap-3">
         <div className="flex items-end justify-between gap-3">
           <div>
             <h2 id="featured-title" className="text-sm font-semibold">
-              Bugünün öne çıkan maçları
+              {activeFilter === 'all' ? 'Bugünün öne çıkan maçları' : archiveLeagues.find(l => l.key === activeFilter)?.name + ' · Bugünkü maçlar'}
             </h2>
             <p className="text-xs text-muted-foreground">Günlük bültendeki maçlar, başlama saatine göre.</p>
           </div>
@@ -58,6 +93,7 @@ export default function OverviewPage() {
           </Link>
         </div>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {loaded && !featured.length && <p className="col-span-full rounded-xl border p-4 text-sm text-muted-foreground">Seçilen ligde bugün maç bulunamadı.</p>}
           {featured.map((m) => (
             <MatchCard key={m.id} match={m} />
           ))}
