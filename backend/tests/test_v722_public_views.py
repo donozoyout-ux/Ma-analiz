@@ -70,3 +70,19 @@ def test_h2h_bound_to_fixture(client,monkeypatch):
     assert client.get(url,params=dict(q,as_of=(now-timedelta(days=1)).isoformat())).status_code == 422
     result = client.get(url,params=q).json()
     assert result["team_a"] == {"name":"A"} and result["windows"]["all"]["played"] == 0
+
+
+def test_daily_coverage_is_not_empty_calendar():
+    result = views.display("fixtures/daily", {"matches": [
+        {"league_id": "de.bl1", "id": "ok"},
+        {"league_id": "en.pl", "schedule_conflict": True},
+    ], "blocked_leagues": [{"league_id": "tr.1", "reason": "private"}],
+        "failures": [{"league_id": "es.1", "reason": "private"}]})
+    states = {r["league_id"]: r for r in result["league_coverage"]}
+    assert states["tr.1"]["status"] == "SOURCE_BLOCKED"
+    assert states["es.1"]["status"] == "SOURCE_UNAVAILABLE"
+    assert states["en.pl"]["status"] == "SCHEDULE_CONFLICT"
+    assert states["fr.1"]["status"] == "UNCONFIRMED"
+    assert states["de.bl1"]["matches"] == 1
+    assert all(r["calendar_complete"] is False for r in states.values())
+    assert "private" not in str(result)

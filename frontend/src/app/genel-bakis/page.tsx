@@ -13,7 +13,7 @@ import { ServiceStatus } from '@/components/system/service-status'
 
 export default function OverviewPage() {
   const RECORDS=useRecords()
-  const {today,loaded,date,updated,parts,archive,leagues:LEAGUES,services:SERVICES}=useFeed(true)
+  const {today,loaded,failed,date,updated,parts,archive,leagueCoverage,leagues:LEAGUES,services:SERVICES}=useFeed(true)
   const {coverage}=useArchiveTable()
   const [leagueFilter, setLeagueFilter] = useState('all')
   const counts = new Map<string, number>()
@@ -22,14 +22,27 @@ export default function OverviewPage() {
       counts.set(p.league, (counts.get(p.league) ?? 0) + p.counts.regulation)
     }
   }
-  const archiveLeagues = [...counts.entries()].map(([key, archived]) => ({
-    key, archived,
-    name: LEAGUES.find(l => l.key === key)?.name ?? key,
+  const keys = new Set([...LEAGUES.map(l=>l.key), ...counts.keys(), ...today.map(m=>m.leagueKey)])
+  const archiveLeagues = [...keys].map(key => ({
+    archived: counts.get(key) ?? null,
+    key,
+    name: LEAGUES.find(l => l.key === key)?.name ?? today.find(m=>m.leagueKey===key)?.league ?? key,
     country: LEAGUES.find(l => l.key === key)?.country,
     today: today.filter(m => m.leagueKey === key).length,
   })).sort((a,b) => b.today-a.today || a.name.localeCompare(b.name,'tr'))
-  const activeFilter = counts.has(leagueFilter) ? leagueFilter : 'all'
-  const featured = activeFilter === 'all' ? today.slice(0,6) : today.filter(m => m.leagueKey === activeFilter)
+  const activeFilter = keys.has(leagueFilter) ? leagueFilter : 'all'
+  const featured = activeFilter === 'all' ? today : today.filter(m => m.leagueKey === activeFilter)
+  function fixtureLabel(key:string, n:number) {
+    const state=leagueCoverage[0]?.[key]
+    if(failed)return 'Bülten alınamadı'
+    if(!loaded)return 'Bülten bekleniyor'
+    if(state==='SOURCE_BLOCKED')return 'Fikstür kaynağı kapalı'
+    if(state==='PARTIAL')return n+' kayıt · kapsam eksik'
+    if(n)return n+' maç bültende'
+    if(state==='SOURCE_UNAVAILABLE')return 'Fikstür alınamadı'
+    if(state==='SCHEDULE_CONFLICT')return 'Fikstür uyuşmazlığı'
+    return 'Fikstür doğrulanmadı'
+  }
   const eligible = today.filter(m=>m.eligibility==='uygun').length
   return (
     <div className="flex flex-col gap-5">
@@ -53,7 +66,7 @@ export default function OverviewPage() {
 
       <HistoryCoverage />
       <StatGrid cols={5}>
-        <StatCard label="Bugünkü maç" value={loaded?String(today.length):"—"} hint={new Set(today.map(m=>m.league)).size+" lig"} />
+        <StatCard label="Bültendeki maç" value={loaded?String(today.length):"—"} hint={new Set(today.map(m=>m.league)).size+" lig"} />
         <StatCard label="Analize uygun" value={eligible?String(eligible):"—"} hint="Veri bekleniyor" />
         <StatCard label="Son 30 gün isabet" value="—" hint="Veri bekleniyor" />
         <StatCard label="Ortalama Brier" value="—" hint="Veri bekleniyor" />
@@ -63,8 +76,8 @@ export default function OverviewPage() {
       <section aria-labelledby="bulletin-leagues-title" className="flex flex-col gap-3">
         <div className="flex items-end justify-between gap-2">
           <div>
-            <h2 id="bulletin-leagues-title" className="text-sm font-semibold">Verisi bulunan ligler</h2>
-            <p className="text-xs text-muted-foreground">Temel R2 arşivi · Bugünkü bülteni lige göre filtrele.</p>
+            <h2 id="bulletin-leagues-title" className="text-sm font-semibold">Ligler ve günlük bülten</h2>
+            <p className="text-xs text-muted-foreground">Arşiv kaydı ile günlük fikstür kapsamı ayrı gösterilir.</p>
           </div>
           <button type="button" aria-pressed={activeFilter === 'all'} onClick={() => setLeagueFilter('all')}
             className="shrink-0 rounded-lg border px-3 py-2 text-xs font-medium aria-pressed:border-primary aria-pressed:text-primary">Tüm maçlar</button>
@@ -74,8 +87,8 @@ export default function OverviewPage() {
             aria-pressed={activeFilter === l.key} onClick={() => setLeagueFilter(l.key)}
             className="flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card p-3 text-left hover:border-primary/60 focus-visible:outline-primary aria-pressed:border-primary aria-pressed:bg-primary/10">
             <span className="break-words text-sm font-semibold">{l.name}</span>
-            <span className="text-[11px] text-muted-foreground">{l.country || 'Arşiv'} · {l.archived.toLocaleString('tr-TR')} kayıt</span>
-            <span className={'text-xs font-medium '+(loaded && l.today ? 'text-primary' : 'text-muted-foreground')}>{!loaded ? 'Bülten bekleniyor' : l.today ? l.today+' maç bugün' : 'Bugün maç yok'}</span>
+            <span className="text-[11px] text-muted-foreground">{l.country || 'Arşiv'} · {l.archived===null?'Arşiv kaydı doğrulanmadı':l.archived.toLocaleString('tr-TR')+' kayıt'}</span>
+            <span className={'text-xs font-medium '+(loaded && l.today ? 'text-primary' : 'text-muted-foreground')}>{fixtureLabel(l.key,l.today)}</span>
           </button>)}
         </div> : <p className="rounded-xl border p-3 text-xs text-muted-foreground">{archive ? 'Doğrulanmış lig kaydı bulunamadı.' : 'Temel arşiv kapsamı bekleniyor.'}</p>}
       </section>
@@ -84,7 +97,7 @@ export default function OverviewPage() {
         <div className="flex items-end justify-between gap-3">
           <div>
             <h2 id="featured-title" className="text-sm font-semibold">
-              {activeFilter === 'all' ? 'Bugünün öne çıkan maçları' : archiveLeagues.find(l => l.key === activeFilter)?.name + ' · Bugünkü maçlar'}
+              {activeFilter === 'all' ? 'Bugünkü tüm bülten maçları' : archiveLeagues.find(l => l.key === activeFilter)?.name + ' · Bugünkü maçlar'}
             </h2>
             <p className="text-xs text-muted-foreground">Günlük bültendeki maçlar, başlama saatine göre.</p>
           </div>
@@ -93,7 +106,7 @@ export default function OverviewPage() {
           </Link>
         </div>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {loaded && !featured.length && <p className="col-span-full rounded-xl border p-4 text-sm text-muted-foreground">Seçilen ligde bugün maç bulunamadı.</p>}
+          {loaded && !featured.length && <p className="col-span-full rounded-xl border p-4 text-sm text-muted-foreground">{activeFilter==='all'?'Bugünkü bülten kaydı doğrulanmadı.':fixtureLabel(activeFilter,0)+'. Bu durum maç olmadığı anlamına gelmez.'}</p>}
           {featured.map((m) => (
             <MatchCard key={m.id} match={m} />
           ))}
