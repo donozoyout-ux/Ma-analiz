@@ -27,5 +27,7 @@ export function PrimaryStats() {
       return <div key={label}>{label}<strong className="block tabular-nums">{row?.rate==null?'—':row.rate.toLocaleString('tr-TR',{style:'percent',maximumFractionDigits:1})}</strong>
         {row && <span>{row.correct}/{row.correct+row.wrong}<br/>{row.pending} bekliyor</span>}</div>
     })}</div>
+    {stats['0'] && stats['0'].correct+stats['0'].wrong>0 &&
+      <p className="mt-1 text-muted-foreground">Skor kontrolü · <a className="underline" href="https://www.openligadb.de/lizenz">OpenLigaDB · ODbL 1.0</a></p>}
   </section>
 }
