@@ -168,19 +168,21 @@ export function useFeed(detail = false, week = false) {
   const [failed, setFailed] = useState(false)
   const [tomorrowFailed, setTomorrowFailed] = useState(false)
   const [oddsStatuses,setOddsStatuses]=useState<Record<number,string>>({})
+  const [leagueCoverage,setLeagueCoverage]=useState<Record<number,Record<string,string>>>({})
   useEffect(() => {
     let active = true
     const full = detail && !['/mac-analisti', '/oran-analizi', '/oran-analizi/maclar'].includes(location.pathname)
     for (const offset of week ? [0, 1, 2, 3, 4, 5, 6] : detail ? [0, 1] : [0]) {
       const day = dayKey(offset)
       const odds=location.pathname==='/oran-analizi/maclar'&&offset<=1
-      read<{ matches: Fixture[];odds_status?:string }>('fixtures/daily?day=' + day + (odds?'&odds=true':''))
+      read<{ matches: Fixture[];odds_status?:string;league_coverage?:{league_id:string;status:string}[] }>('fixtures/daily?day=' + day + (odds?'&odds=true':''))
         .then(async (body) => {
           const rows = body.matches
             .filter((m) => m.date === day && !m.schedule_conflict)
             .sort((a, b) => (a.kickoff_time ?? 'Z').localeCompare(b.kickoff_time ?? 'Z'))
           if (!active) return
           setDays((prev) => ({ ...prev, [offset]: rows }))
+          setLeagueCoverage(prev=>({...prev,[offset]:Object.fromEntries((body.league_coverage??[]).map(r=>[r.league_id,r.status]))}))
           if(odds)setOddsStatuses(prev=>({...prev,[offset]:body.odds_status??'NO_PIN'}))
           if (!full || offset > 1) return
           for (const row of rows) {
@@ -252,6 +254,7 @@ export function useFeed(detail = false, week = false) {
     tomorrowLoaded: !!days[1],
     tomorrowFailed,
     oddsStatuses,
+    leagueCoverage,
     failed,
     updated,
     services,
