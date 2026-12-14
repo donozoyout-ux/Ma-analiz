@@ -18,6 +18,7 @@ const cards=[card('1x2','Maç sonucu',['1','X','2'],[0.5,0.25,0.25]),
 let reportRequests=0
 let marketEnabled=false
 let listEnabled=false
+let liveEnabled=false
 let summaryRequests=0
 const mock=createServer((req,res)=>{
   const u=new URL(req.url,'http://127.0.0.1')
@@ -29,7 +30,7 @@ const mock=createServer((req,res)=>{
     const t0=new Date(Date.parse(first.kickoff_time)-36*3600000).toISOString(),t1=new Date(Date.parse(first.kickoff_time)-24*3600000).toISOString()
     const p0={observed_at:t0,provider_last_polled_at:t0,odds:{home_win:2,draw:3.5,away_win:4,under_25_goals:1.9,over_25_goals:2.1,btts_yes:1.9,btts_no:2}}
     const p1={observed_at:t1,provider_last_polled_at:t1,odds:{home_win:1.8,draw:3.5,away_win:4.4,under_25_goals:1.8,over_25_goals:2.2,btts_yes:null,btts_no:2.2}}
-    body={matches:u.searchParams.get('day')===date?(show&&listEnabled?[{...first,odds_summary:{first:p0,latest:p1,observations:2,distinct_polls:2}},{...second,odds_summary:{first:p0,latest:p0,observations:1,distinct_polls:1}}]:[first,second]):[],...(show?{odds_status:listEnabled?'AVAILABLE':'NO_PIN'}:{})}
+    body={matches:u.searchParams.get('day')===date?(show&&listEnabled?[{...first,odds_summary:{first:p0,latest:p1,observations:2,distinct_polls:2}},{...second,odds_summary:{first:p0,latest:p0,observations:1,distinct_polls:1}}]:[liveEnabled?{...first,status:'2ND_HALF',score:[0,1],live_score_status:'OBSERVED',live_score_observed_at:new Date().toISOString()}:first,second]):[],...(show?{odds_status:listEnabled?'AVAILABLE':'NO_PIN'}:{})}
   }
   else if(u.pathname.endsWith('/h2h')){
     const empty={avg:null,total:null,samples:0}
@@ -163,6 +164,7 @@ try{
     assert.equal(await evaluate('[...document.querySelectorAll("[data-team-badge=xl]")].every(e=>e.getBoundingClientRect().width === (innerWidth<768?60:64))'),true,'detail logo size')
     const detailLogo=await call('Page.captureScreenshot',{format:'png'})
     await writeFile('reports/v72-odds/v744-detail-'+width+'.png',Buffer.from(detailLogo.data,'base64'))
+    liveEnabled=true
     await call('Page.navigate',{url:'http://127.0.0.1:3106/genel-bakis'})
     await wait('document.querySelectorAll("[aria-labelledby=featured-title] [data-team-badge=md]").length===4')
     await evaluate('document.querySelector("[aria-labelledby=featured-title]").scrollIntoView({block:"start"})')
@@ -185,6 +187,10 @@ try{
     await wait('document.querySelectorAll("[aria-labelledby=featured-title] [data-team-badge=md]").length===4')
     await click('Tüm maçlar')
     await wait('document.querySelector("#featured-title").innerText.includes("tüm bülten")')
+    await wait('document.querySelector("[aria-labelledby=featured-title]").innerText.includes("Canlı")')
+    assert.equal(await evaluate('[...document.querySelectorAll("[aria-labelledby=featured-title] [data-match-score]")].map(e=>e.textContent).join(",")'), '0,1')
+    liveEnabled=false
+    console.log('V781_LIVE_SCORE_BROWSER_PASS',width)
     console.log('V752_LEAGUES_BROWSER_PASS',width)
     await call('Page.navigate',{url:'http://127.0.0.1:3106/arsiv'})
     await wait('document.querySelector("[data-v76-scope]")?.innerText.includes("73.579")')
