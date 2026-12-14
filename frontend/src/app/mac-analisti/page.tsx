@@ -98,14 +98,14 @@ export default function AnalystPage({
             <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-primary">Maç Analisti</p>
             <MatchPicker matches={matches} value={match.id} />
           </div>
-          <div className="grid items-center gap-5 p-5 md:grid-cols-[1fr_auto_1fr] md:p-6">
+          <div className="grid items-center gap-5 p-5 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:p-6">
             <div className="flex items-center gap-3 md:justify-end">
               <div className="flex min-w-0 flex-col gap-1.5 md:items-end">
                 <h1 className="truncate text-lg font-semibold md:text-xl">{home.name}</h1>
                 <FormStrip form={home.form} label={home.name} />
               </div>
-              <span className="md:order-last">
-                <TeamBadge name={home.name} short={home.short} size="lg" logoUrl={data?.teams[0]?.logo_url} />
+              <span className="shrink-0 md:order-last">
+                <TeamBadge name={home.name} short={home.short} size="xl" logoUrl={data?.teams[0]?.logo_url} />
               </span>
             </div>
 
@@ -127,7 +127,7 @@ export default function AnalystPage({
             </div>
 
             <div className="flex items-center gap-3">
-              <TeamBadge name={away.name} short={away.short} size="lg" logoUrl={data?.teams[1]?.logo_url} />
+              <TeamBadge name={away.name} short={away.short} size="xl" logoUrl={data?.teams[1]?.logo_url} />
               <div className="flex min-w-0 flex-col gap-1.5">
                 <p className="truncate text-lg font-semibold md:text-xl">{away.name}</p>
                 <FormStrip form={away.form} label={away.name} />
