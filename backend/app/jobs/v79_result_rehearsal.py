@@ -82,7 +82,7 @@ def rehearse(state, provider, now, counter, *, limit=50):
                 continue
             evidence=dict(match_id=mid,league=row["league_id"],day=row["date"],
                 status="FINISHED_SOURCE_REPORTED",score=score,
-                source="Bzzoiro", observed_at=now.isoformat(), event_sha256=digest(raw))
+                source="Bzzoiro", observed_at=datetime.now(timezone.utc).isoformat(), event_sha256=digest(raw))
             # Never turn these into certified results; technical counts can remain missing.
             if counter["requests"] <= limit-2:
                 fields=technical(provider,native,raw.get("referee_id"))
@@ -91,8 +91,8 @@ def rehearse(state, provider, now, counter, *, limit=50):
                 pair=evidence.get(field)
                 if not isinstance(pair,list) or len(pair)!=2 or not all(type(n) is int and n>=0 for n in pair):
                     evidence[field]=None
-            row.update(status="FINISHED",score=score,source_observed_at=now.isoformat())
-            row.update({k:evidence[k] for k in TECH})
+            row.update(status="FINISHED",score=score,source_observed_at=evidence["observed_at"])
+            row.update({k:evidence[k] for k in TECH if evidence[k] is not None})
             observations.append(evidence)
             counts["SINGLE_SOURCE_FINAL"]+=1
         except ProviderRateLimited:
@@ -100,7 +100,7 @@ def rehearse(state, provider, now, counter, *, limit=50):
             break
         except (ProviderFailure,ValueError,KeyError,TypeError,AttributeError):
             counts["SOURCE_OR_IDENTITY_PENDING"]+=1
-    after=evaluate(working,now,90)
+    after=evaluate(working,datetime.now(timezone.utc),90)
     provisional=Counter()
     for markets in after["records"].values():
         for item in markets.values():
