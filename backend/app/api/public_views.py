@@ -70,6 +70,22 @@ def display(path, body):
         result=dict(matches=[pick(r, "id date league_id league_name status kickoff_time kickoff_utc "
                                   "home_team away_team score regulation source_observed_at schedule_conflict")
                              for r in body["matches"]])
+        # A daily snapshot is not a certified complete calendar.
+        leagues = ("de.bl1","en.pl","es.1","it.1","fr.1","be.1","tr.1","uefa.cl","uefa.el","uefa.ecl")
+        blocked = {r.get("league_id") for r in body.get("blocked_leagues", [])}
+        failed = {r.get("league_id", "all") for r in body.get("failures", [])}
+        result["league_coverage"] = []
+        for league in leagues:
+            rows = [r for r in result["matches"] if r.get("league_id") == league]
+            count = sum(not r.get("schedule_conflict") for r in rows)
+            conflict = any(r.get("schedule_conflict") for r in rows)
+            status = ("SOURCE_BLOCKED" if league in blocked else
+                      "PARTIAL" if count and (conflict or league in failed or "all" in failed) else
+                      "SOURCE_UNAVAILABLE" if league in failed or "all" in failed else
+                      "SCHEDULE_CONFLICT" if conflict else
+                      "FIXTURES_AVAILABLE" if count else "UNCONFIRMED")
+            result["league_coverage"].append(dict(league_id=league, status=status,
+                                                  matches=count, calendar_complete=False))
         if "odds_status" in body:
             from app.jobs.v74_consensus_pilot import FIELDS
             result["odds_status"]=body["odds_status"]
