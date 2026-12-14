@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useState, type ReactNode } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { ConsensusHistory } from '@/components/match/consensus-history'
 import { observations, marketSnapshot, type OddsObservation } from '@/lib/odds-history'
 import { MatchH2HAnalysis } from '@/components/match-h2h-analysis'
@@ -130,8 +131,19 @@ function Block({title,children,className=''}:{title:string;children:ReactNode;cl
 }
 
 export default function OddsPage() {
+  return <Suspense fallback={<p role="status">Maç listesi yükleniyor…</p>}><OddsEntry/></Suspense>
+}
+function OddsEntry() {
+  const router = useRouter()
+  const requested = useSearchParams().get('mac')?.trim() ?? ''
+  useEffect(() => {
+    if (!requested) router.replace('/oran-analizi/maclar')
+  }, [requested, router])
+  return requested ? <OddsDetail key={requested} requested={requested}/> : <p role="status">Maç listesi yükleniyor…</p>
+}
+function OddsDetail({requested}:{requested:string}) {
   const {today,tomorrow,loaded,failed}=useFeed(true)
-  const [date,setDate]=useState('all'), [league,setLeague]=useState('all'), [id,setId]=useState('')
+  const [date,setDate]=useState('all'), [league,setLeague]=useState('all'), [id,setId]=useState(requested)
   const [market,setMarket]=useState<Tab>('ms')
   const [historyRange,setHistoryRange]=useState('all')
   const [report,setReport]=useState<Report>(), [error,setError]=useState(false), [attempt,retry]=useState(0)
@@ -140,8 +152,7 @@ export default function OddsPage() {
   const byDate=matches.filter(m=>date==='all'||m.iso===date)
   const leagues=[...new Set(byDate.map(m=>m.league))].sort()
   const filtered=byDate.filter(m=>league==='all'||m.league===league)
-  const fixture=id ? filtered.find(m=>m.id===id) : filtered[0]
-  useEffect(()=>{const requested=new URLSearchParams(window.location.search).get('mac');if(requested)setId(requested)},[])
+  const fixture=id ? filtered.find(m=>m.id===id) : undefined
   useEffect(()=>{
     let active=true
     setReport(undefined);setError(false)
@@ -165,7 +176,7 @@ export default function OddsPage() {
       </div>
     </header>
     <main className="page-stagger mx-auto flex w-full min-w-0 max-w-[1440px] flex-1 flex-col gap-4 px-4 py-5 md:px-6 lg:px-8">
-      <nav aria-label="Oran modülü" className="flex flex-wrap gap-2 text-xs"><Link href="/oran-analizi/maclar" className="rounded-md border px-3 py-2 text-muted-foreground">Maç Listesi</Link><Link href="/oran-analizi" aria-current="page" className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 font-semibold text-primary">Oran Analizi</Link></nav>
+      <nav aria-label="Oran modülü" className="flex flex-wrap gap-2 text-xs"><Link href="/oran-analizi/maclar" className="rounded-md border px-3 py-2 text-muted-foreground">Maç Listesi</Link><span aria-current="page" className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 font-semibold text-primary">Oran Analizi</span></nav>
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div><p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Analiz / Oranlar</p><h1 className="text-xl font-semibold md:text-2xl">Oran Analizi</h1></div>
         <p className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs leading-relaxed md:max-w-md"><Info className="mt-0.5 size-3.5 shrink-0 text-primary"/>Deneysel, kayıtlı model verileri. Piyasa gözlemleri varsa ayrıca gösterilir. Olasılık sonuç garantisi değildir.</p>
@@ -187,7 +198,7 @@ export default function OddsPage() {
       </Panel>
       {failed&&!fixture ? <Empty title="Maç bülteni alınamadı" description="Bağlantıyı kontrol edin ve sayfayı yenileyin."/> :
         !loaded&&!fixture ? <p role="status">Maç bülteni yükleniyor…</p> :
-        !fixture ? <Empty title={id?"Seçilen maç bulunamadı":"Seçilen tarih ve ligde maç yok"} description="Farklı bir tarih, lig veya maç seçin."/> :
+        !fixture ? <Empty title={id?"Seçilen maç bulunamadı":filtered.length?"Maç seçin":"Seçilen tarih ve ligde maç yok"} description="Farklı bir tarih, lig veya maç seçin."/> :
         <>
           <div className="grid gap-4 xl:grid-cols-12">
             <Panel className="flex min-w-0 flex-col xl:col-span-7">
