@@ -24,7 +24,7 @@ BASE = "https://sports.bzzoiro.com/api/v2/"
 PUBLIC = "https://ma-analiz-2.onrender.com/api/v1/fixtures/daily"
 PINNED = {**BZZOIRO_LEAGUE_IDS, **{k:v[0] for k,v in CUPS.items()}}
 # Local research only, from the V7.7.4 catalogue report; never a production allowlist.
-RESEARCH_IDS = {"en.2":"12","en.3":"86","en.4":"87","nl.1":"10","pt.1":"2","sco.1":"13"}
+RESEARCH_IDS = {"en.2":"12","en.3":"86","en.4":"87","nl.1":"10","pt.1":"2","sco.1":"13","de.2":"94","gr.1":"24"}
 # Exact catalogue names only. No fuzzy matches or inferred provider IDs.
 TARGETS = {
     "en.pl": (("England", "United Kingdom"), ("Premier League",)),
@@ -40,7 +40,7 @@ TARGETS = {
     "tr.1": (("Turkey", "Türkiye", "Turkiye"), ("Super Lig", "Süper Lig", "Trendyol Süper Lig")),
     "nl.1": (("Netherlands",), ("Eredivisie",)),
     "pt.1": (("Portugal",), ("Primeira Liga", "Liga Portugal", "Liga Portugal Betclic")),
-    "gr.1": (("Greece",), ("Super League", "Super League 1", "Super League Greece")),
+    "gr.1": (("Greece",), ("Super League", "Super League 1", "Super League Greece", "Stoiximan Super League")),
     "sco.1": (("Scotland", "United Kingdom"), ("Premiership", "Scottish Premiership")),
     "uefa.cl": (("Europe", "International", "World", "UEFA"), ("UEFA Champions League", "Champions League")),
     "uefa.el": (("Europe", "International", "World", "UEFA"), ("UEFA Europa League", "Europa League")),
@@ -209,7 +209,7 @@ def run(day, provider, counter, *, probe_new=False):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--day", type=date.fromisoformat, default=datetime.now(IST).date())
-    parser.add_argument("--probe-new-leagues", action="store_true", help="Local research GET only for six catalogue-confirmed new leagues; does not enable production")
+    parser.add_argument("--probe-new-leagues", action="store_true", help="Local research GET only for eight catalogue-confirmed new leagues; does not enable production")
     args=parser.parse_args()
     counter={"requests":0}
     def guard(request):
