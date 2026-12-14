@@ -93,7 +93,7 @@ export default function OddsFixturesPage(){
       </div>
     </header>
     <main className="page-stagger mx-auto flex w-full min-w-0 max-w-[1440px] flex-1 flex-col gap-4 px-4 py-5 md:px-6 lg:px-8">
-      <nav aria-label="Oran modülü" className="flex flex-wrap gap-2 text-xs"><Link href="/oran-analizi/maclar" aria-current="page" className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 font-semibold text-primary">Maç Listesi</Link><Link href="/oran-analizi" className="rounded-md border px-3 py-2 text-muted-foreground">Oran Analizi</Link></nav>
+      <nav aria-label="Oran modülü" className="flex flex-wrap gap-2 text-xs"><Link href="/oran-analizi/maclar" aria-current="page" className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 font-semibold text-primary">Maç Listesi</Link><span className="self-center px-2 text-muted-foreground">Oran analizi için maç seçin</span></nav>
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div><p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Fikstür / Oranlar</p><h1 className="text-xl font-semibold md:text-2xl">Maç Listesi</h1><p className="mt-1 text-xs text-muted-foreground">Gerçek günlük bülten · {selected.length} maç</p></div>
         <p className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs leading-relaxed md:max-w-md"><Info className="mt-0.5 size-4 shrink-0 text-primary"/>Bzzoiro konsensüs · {count}/{selected.length} maçta doğrulanmış gözlem. Model oranları piyasa oranı olarak gösterilmez.</p>
