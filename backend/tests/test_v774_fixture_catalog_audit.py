@@ -32,3 +32,27 @@ def test_scope_and_timezone():
         fixture_rows(provider,"2","1058",date(2026,12,14))
     with pytest.raises(ValueError):
         fixture_rows(provider,"1","999",date(2026,12,14))
+
+
+def test_research_only_explicit_and_tr_remains_blocked(monkeypatch):
+    from app.jobs import v774_fixture_catalog_audit as a
+    cat = [dict(id=12,name="Championship",country="England"),
+           dict(id=11,name="Super Lig",country="Turkey")]
+    monkeypatch.setattr(a,"catalogue",lambda provider:cat)
+    monkeypatch.setattr(a,"public_bulletin",lambda day:[])
+    monkeypatch.setattr(a,"season_for",lambda *args:"99")
+    calls=[]
+    def fixtures(provider,native,sid,day):
+        calls.append(native)
+        return []
+    monkeypatch.setattr(a,"fixture_rows",fixtures)
+    def run(probe):
+        return {r["league"]:r for r in a.run(date(2026,12,14),None,{"requests":0},probe_new=probe)["leagues"]}
+    assert run(False)["en.2"]["status"]=="CATALOGUE_ONLY_POLICY_REVIEW_REQUIRED"
+    assert calls==[]
+    report=run(True)
+    assert calls==["12"]
+    assert report["en.2"]["status"]=="RESEARCH_ONLY_FIXTURES_OBSERVED"
+    assert report["en.2"]["existing_fixture_scope"] is False
+    assert report["tr.1"]["blocked_by"]=="LOCAL_SOURCE_POLICY"
+    assert report["tr.1"]["provider_fixture_query_attempted"] is False
