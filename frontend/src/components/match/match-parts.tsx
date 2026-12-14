@@ -28,10 +28,10 @@ export function MatchStatusLabel({ match }: { match: Match }) {
   return <span className="tabular font-mono text-xs text-foreground">{match.time}</span>
 }
 
-function TeamLine({ name, short, form, score }: { name: string; short: string; form: Match['home']['form']; score?: number }) {
+function TeamLine({ name, short, form, score, logoUrl }: { name: string; short: string; form: Match['home']['form']; score?: number; logoUrl?: string }) {
   return (
     <div className="flex items-center gap-2.5">
-      <TeamBadge name={name} short={short} size="sm" />
+      <TeamBadge name={name} short={short} size="md" logoUrl={logoUrl} />
       <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
       <FormStrip form={form} label={name} />
       {score !== undefined && <span className="tabular w-5 text-right font-mono text-sm font-semibold">{score}</span>}
