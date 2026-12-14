@@ -1,4 +1,5 @@
 'use client'
+import { HistoryCoverage } from '@/components/landing/history-coverage'
 import {useRecords} from '@/lib/v0-predictions'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
@@ -35,6 +36,7 @@ export default function OverviewPage() {
         }
       />
 
+      <HistoryCoverage />
       <StatGrid cols={5}>
         <StatCard label="Bugünkü maç" value={loaded?String(today.length):"—"} hint={new Set(today.map(m=>m.league)).size+" lig"} />
         <StatCard label="Analize uygun" value={eligible?String(eligible):"—"} hint="Veri bekleniyor" />
