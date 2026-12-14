@@ -56,7 +56,7 @@ class ReadOnlyClient:
         return self.client.list_objects_v2(**kwargs)
 
 
-def main():
+def read_state():
     os.environ["MA_ANALIZ_R2_READ_ONLY"]="1"
     public=os.environ.get("MA_ANALIZ_INDEX_PUBLIC_KEY")
     if not public:
@@ -65,9 +65,14 @@ def main():
     reader=Reader(base,public)
     with closing(v6610.open_client()) as client:
         state=reader.poll(ReadOnlyClient(client))
+    return state, reader.version
+
+
+def main():
+    state, version = read_state()
     result=audit(state,datetime.now(timezone.utc))
-    result["signed_index_version"]=reader.version
-    result["scope"]="SIGNED_RELEASE" if reader.version else "PINNED_BASE_ONLY"
+    result["signed_index_version"]=version
+    result["scope"]="SIGNED_RELEASE" if version else "PINNED_BASE_ONLY"
     print(json.dumps(result,ensure_ascii=False,indent=2))
 
 
