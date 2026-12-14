@@ -91,7 +91,9 @@ def refresh(report, day, now, *, provider_factory=BzzoiroProvider):
     if not candidates:
         return report
     if not _LOCK.acquire(blocking=False):
-        return report
+        for row, _ in candidates:
+            row["live_score_status"]="UNAVAILABLE"
+        return {**report,"matches":rows}
     try:
         utc_day=now.astimezone(timezone.utc).date()
         if _budget_day!=utc_day:
@@ -101,7 +103,7 @@ def refresh(report, day, now, *, provider_factory=BzzoiroProvider):
         for row,ident in candidates:
             key=(day,row["id"])
             saved=_cache.get(key)
-            if not saved or monotonic()-saved[0]>= (TTL if saved[1] else RETRY):
+            if not saved or monotonic()-saved[0]>= (TTL if saved[2] else RETRY):
                 todo.append((row,ident,key,saved))
         todo.sort(key=lambda item:item[3][0] if item[3] else -1)
         settings=get_settings()
