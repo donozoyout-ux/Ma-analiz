@@ -16,12 +16,14 @@ export function EligibilityPill({ value }: { value: Eligibility }) {
 }
 
 export function MatchStatusLabel({ match }: { match: Match }) {
+  if (match.liveScoreStatus === 'STALE' || match.liveScoreStatus === 'UNAVAILABLE')
+    return <span className="text-xs text-muted-foreground" title="Son skor sorgusu güncel değil">{match.liveScoreStatus==='STALE'?'Son kayıt':'Skor bekleniyor'}</span>
   if (match.status === 'ertelendi') return <span className="text-xs text-muted-foreground">Ertelendi</span>
   if (match.status === 'canli')
     return (
       <span className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-primary">
         <span className="size-1.5 animate-pulse rounded-full bg-primary" />
-        Canlı
+        Canlı{match.liveScoreObservedAt && <span className="text-muted-foreground" title="Son sağlayıcı sorgusu">{new Date(match.liveScoreObservedAt).toLocaleTimeString("tr-TR",{timeZone:"Europe/Istanbul",hour:"2-digit",minute:"2-digit"})}</span>}
       </span>
     )
   if (match.status === 'tamamlandi') return <span className="font-mono text-xs text-muted-foreground">MS</span>
@@ -34,7 +36,7 @@ function TeamLine({ name, short, form, score, logoUrl }: { name: string; short: 
       <TeamBadge name={name} short={short} size="md" logoUrl={logoUrl} />
       <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
       <FormStrip form={form} label={name} />
-      {score !== undefined && <span className="tabular w-5 text-right font-mono text-sm font-semibold">{score}</span>}
+      {score !== undefined && <span data-match-score className="tabular w-5 text-right font-mono text-sm font-semibold">{score}</span>}
     </div>
   )
 }

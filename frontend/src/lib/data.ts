@@ -16,7 +16,9 @@ type Fixture = {
   status: string
   kickoff_time?: string
   kickoff_utc?: string
-  score?: [number, number]
+  score?: [number, number] | null
+  live_score_status?: string
+  live_score_observed_at?: string
   regulation?: [number, number]
   home_team: string
   away_team: string
@@ -98,10 +100,12 @@ function adapt(row: Fixture, day: DayBucket) {
     country: league?.[2] ?? '—',
     home: team(row.home_team),
     away: team(row.away_team),
-    score: row.score ?? row.regulation,
+    score: row.live_score_observed_at ? row.score ?? undefined : row.score ?? row.regulation,
+    liveScoreStatus: row.live_score_status,
+    liveScoreObservedAt: row.live_score_observed_at,
     status: /^(POSTPONED|REPLACED|CANCELLED|CANCELED)$/.test(row.status)
       ? 'ertelendi'
-      : /^(LIVE|IN_PLAY|HT|IN_PROGRESS|1ST_HALF|2ND_HALF|HALFTIME)$/.test(row.status)
+      : /^(LIVE|IN_PLAY|HT|IN_PROGRESS|1ST_HALF|2ND_HALF|HALFTIME|EXTRA_TIME|PENALTIES)$/.test(row.status)
       ? 'canli'
       : /^(FINISHED|FINAL|FT|SOURCE_SCORE_REPORTED)$/.test(row.status)
         ? 'tamamlandi'
@@ -206,6 +210,23 @@ export function useFeed(detail = false, week = false) {
           if (active) setArchive(a)
         })
         .catch(() => {})
+    // Refresh the display only; do not repeat the historical analysis requests.
+    const timer = window.setInterval(() => {
+      if (!active || document.hidden) return
+      const day = dayKey()
+      const odds=location.pathname==='/oran-analizi/maclar'
+      read<{matches:Fixture[];odds_status?:string;league_coverage?:{league_id:string;status:string}[]}>('fixtures/daily?day='+day+(odds?'&odds=true':''))
+        .then(body=>{
+          if(!active)return
+          setDays(prev=>({...prev,0:body.matches.filter(m=>m.date===day&&!m.schedule_conflict)
+            .sort((a,b)=>(a.kickoff_time??'Z').localeCompare(b.kickoff_time??'Z'))}))
+          setLeagueCoverage(prev=>({...prev,0:Object.fromEntries((body.league_coverage??[]).map(r=>[r.league_id,r.status]))}))
+          if(odds)setOddsStatuses(prev=>({...prev,0:body.odds_status??'NO_PIN'}))
+          setFailed(false)
+        }).catch(()=>{
+          if(active)setDays(prev=>({...prev,0:(prev[0]??[]).map(r=>r.live_score_observed_at?{...r,live_score_status:'STALE'}:r)}))
+        })
+    },65000)
     read<Health>('health')
       .then((h) => {
         if (active) setHealth(h)
@@ -213,6 +234,7 @@ export function useFeed(detail = false, week = false) {
       .catch(() => {})
     return () => {
       active = false
+      window.clearInterval(timer)
     }
   }, [detail, week])
   const today = (days[0] ?? []).map((row) => {

@@ -68,7 +68,7 @@ def display(path, body):
                     partitions=[pick(p, "league season updated counts blocked") for p in body["partitions"]])
     if path == "fixtures/daily":
         result=dict(matches=[pick(r, "id date league_id league_name status kickoff_time kickoff_utc "
-                                  "home_team away_team score regulation source_observed_at schedule_conflict")
+                                  "home_team away_team score regulation source_observed_at schedule_conflict live_score_status live_score_observed_at")
                              for r in body["matches"]])
         # A daily snapshot is not a certified complete calendar.
         leagues = ("de.bl1","en.pl","es.1","it.1","fr.1","be.1","tr.1","uefa.cl","uefa.el","uefa.ecl")
