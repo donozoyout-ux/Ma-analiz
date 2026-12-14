@@ -23,6 +23,8 @@ IST = ZoneInfo("Europe/Istanbul")
 BASE = "https://sports.bzzoiro.com/api/v2/"
 PUBLIC = "https://ma-analiz-2.onrender.com/api/v1/fixtures/daily"
 PINNED = {**BZZOIRO_LEAGUE_IDS, **{k:v[0] for k,v in CUPS.items()}}
+# Local research only, from the V7.7.4 catalogue report; never a production allowlist.
+RESEARCH_IDS = {"en.2":"12","en.3":"86","en.4":"87","nl.1":"10","pt.1":"2","sco.1":"13"}
 # Exact catalogue names only. No fuzzy matches or inferred provider IDs.
 TARGETS = {
     "en.pl": (("England", "United Kingdom"), ("Premier League",)),
@@ -150,14 +152,18 @@ def public_bulletin(day):
         return None
 
 
-def run(day, provider, counter):
+def run(day, provider, counter, *, probe_new=False):
     catalog = catalogue(provider)
     public = {d.isoformat():public_bulletin(d) for d in (day,day+timedelta(days=1))}
     report = []
     used = set()
     for key in TARGETS:
         native, state = resolve(key,catalog)
-        row = dict(league=key, provider_id=native, status=state, dates=[])
+        countries, names = TARGETS[key]
+        candidates = [r for r in catalog if norm(r.get("country")) in {norm(c) for c in countries}]
+        row = dict(league=key, provider_id=native, status=state, dates=[],
+                   country_catalogue=[{k:r.get(k) for k in ("id","name","country")} for r in candidates] if native is None else [],
+                   production_allowed=key in PINNED and key != "tr.1")
         report.append(row)
         if native is None:
             continue
@@ -169,6 +175,8 @@ def run(day, provider, counter):
         year=day.year-int(day.month<7)
         if key in BZZOIRO_LEAGUE_IDS and source_block(key,f"{year}-{year+1}"):
             row["status"]="BLOCKED_SOURCE_LICENSE"
+            row["provider_fixture_query_attempted"]=False
+            row["blocked_by"]="LOCAL_SOURCE_POLICY"
             continue
         try:
             sid=season_for(provider,key,native,day)
@@ -176,11 +184,12 @@ def run(day, provider, counter):
                 row["status"]="SEASON_UNCONFIRMED"
                 continue
             row["season_id"]=sid
-            if key not in PINNED:
+            if key not in PINNED and not (probe_new and RESEARCH_IDS.get(key)==native):
                 row["status"]="CATALOGUE_ONLY_POLICY_REVIEW_REQUIRED"
                 continue
+            row["provider_fixture_query_attempted"]=True
             events=fixture_rows(provider,native,sid,day)
-            row["status"]="OBSERVED_NOT_CALENDAR_CERTIFIED"
+            row["status"]="OBSERVED_NOT_CALENDAR_CERTIFIED" if key in PINNED else "RESEARCH_ONLY_FIXTURES_OBSERVED"
             for stamp, bulletin in public.items():
                 current=[r for r in events if r["date"]==stamp]
                 saved=None if bulletin is None else [r for r in bulletin if r.get("league_id")==key]
@@ -200,6 +209,7 @@ def run(day, provider, counter):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--day", type=date.fromisoformat, default=datetime.now(IST).date())
+    parser.add_argument("--probe-new-leagues", action="store_true", help="Local research GET only for six catalogue-confirmed new leagues; does not enable production")
     args=parser.parse_args()
     counter={"requests":0}
     def guard(request):
@@ -211,7 +221,7 @@ def main():
         counter["requests"]+=1
     with httpx.Client(timeout=15, follow_redirects=False, event_hooks={"request":[guard]}) as client:
         provider=BzzoiroProvider(base_url=BASE,client=client,cache_enabled=False,daily_request_limit=50)
-        print(json.dumps(run(args.day,provider,counter),ensure_ascii=False,indent=2))
+        print(json.dumps(run(args.day,provider,counter,probe_new=args.probe_new_leagues),ensure_ascii=False,indent=2))
 
 
 if __name__=="__main__":
