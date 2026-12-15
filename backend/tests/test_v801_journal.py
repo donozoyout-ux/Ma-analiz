@@ -90,3 +90,13 @@ def test_integrity_gap_and_scope():
     remote.objects[j.key(3)]=b'{}'
     with pytest.raises((KeyError,ValueError)):
         j.head()
+
+
+def test_returned_revision_is_not_aliased_to_mutable_state():
+    remote=Remote()
+    journal=Journal(remote,"state")
+    state={"completed":[]}
+    first=journal.append(None,state)
+    state["completed"].append("new-job")
+    assert first["body"]["payload"]["completed"]==[]
+    assert journal.append(first,state)["body"]["payload"]["completed"]==["new-job"]
