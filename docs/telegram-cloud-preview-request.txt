@@ -1,1 +1,3 @@
 Read the current production display API, compute aggregate only; no Telegram send, R2 writes or schedule.
+
+Retry after isolated pytest dependency fix.
