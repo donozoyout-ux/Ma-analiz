@@ -1,0 +1,1 @@
+Send at most one historical aggregate pilot for December 12, 2026, using the verified production API. No forecast picks or other messages; no R2 mutations.
