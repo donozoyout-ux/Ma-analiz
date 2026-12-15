@@ -1,0 +1,107 @@
+name: V8 real-data isolated release rehearsal
+on:
+  push:
+    branches: ['codex/v8-live-readback']
+    paths: ['.github/workflows/v8-release-rehearsal.yml']
+permissions:
+  contents: read
+jobs:
+  rehearse:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 'c514aa0fe95e46787e9b61ab4378284e4277cd9d'
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+        working-directory: backend
+      - name: Actual approved-scope data, private ephemeral signature and local readback
+        working-directory: backend
+        env:
+          MA_ANALIZ_STORAGE_MODE: r2_only
+          MA_ANALIZ_R2_READ_ONLY: '1'
+          MA_ANALIZ_V6610: '1'
+          DATABASE_URL: ''
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          MA_ANALIZ_INDEX_PUBLIC_KEY: ${{ secrets.MA_ANALIZ_INDEX_PUBLIC_KEY }}
+          MA_ANALIZ_V671_PINS: ${{ secrets.MA_ANALIZ_V671_PINS }}
+          BZZOIRO_API_KEY: ${{ secrets.BZZOIRO_API_KEY }}
+        run: |
+          python - <<'PY'
+          import logging,json,tempfile
+          from collections import Counter
+          from copy import deepcopy
+          from datetime import date,datetime,timezone
+          from pathlib import Path
+          import httpx
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+          from app.jobs.v79_settlement_audit import read_state
+          from app.jobs.v803_cloud_tick import ensure_preserved
+          from app.jobs.v666_daily import collect,predict,clock
+          from app.jobs.v79_outbox import build,rehearse,validate_copy,Sandbox
+          from app.storage.r2 import InMemoryObjectStore
+          from app.storage.r2_prediction_ledger import write,digest
+          from app.storage.r2_daily import instant
+          from app.providers.bzzoiro import BzzoiroProvider
+          from app.api.local_archive import _r2_archive
+          logging.disable(logging.CRITICAL)
+          calls=0
+          phase="signed_base"
+          def guard(req):
+              global calls
+              if req.method!="GET" or req.url.scheme!="https" or req.url.host!="sports.bzzoiro.com" or not req.url.path.startswith("/api/v2/") or calls>=10:
+                  raise PermissionError("BUDGET_SCOPE")
+              calls+=1
+          try:
+              signed,version=read_state()
+              if version<=0:raise ValueError("SIGNED_BASE_REQUIRED")
+              candidate=deepcopy(signed)
+              phase="fixture_read"
+              with httpx.Client(timeout=15,follow_redirects=False,trust_env=False,event_hooks={"request":[guard]}) as client:
+                  p=BzzoiroProvider(client=client,cache_enabled=False,daily_request_limit=10)
+                  bulletins,_=collect(p,date(2026,12,18))
+              phase="history_read"
+              history=_r2_archive()
+              phase="candidate"
+              store=InMemoryObjectStore()
+              for saved in signed["predictions"].values():write(store,"prediction",saved["payload"])
+              known={r["id"] for rows in signed["days"].values() for r in rows}
+              counts=Counter()
+              for bulletin in bulletins:
+                  day=bulletin["day"]
+                  if day in candidate["days"]:raise ValueError("EXISTING_DAY_REQUIRES_NORMAL_WORKER")
+                  candidate["days"][day]=[]
+                  for row in bulletin["matches"]:
+                      if row["id"] in known:raise ValueError("IDENTITY_COLLISION")
+                      if instant(row["kickoff_time"])<=clock() or row["score"] is not None or row["status"] not in ("NOT_STARTED","SCHEDULED","TIMED","UPCOMING","NS"):continue
+                      known.add(row["id"])
+                      candidate["days"][day].append(row)
+                      counts[day]+=1
+                      if row["league_id"].startswith("uefa."):continue
+                      result=predict(store,bulletin,history[0].values(),archive_sha=history[2],only_id=row["id"])
+                      if result:
+                          candidate["predictions"][row["id"]]=result[0]
+                          candidate.setdefault("evidence",{})[digest(bulletin)]=bulletin
+              ensure_preserved(signed,candidate)
+              phase="local_signed_release"
+              signer=Ed25519PrivateKey.generate()
+              with tempfile.TemporaryDirectory() as d:
+                  root=Path(d)
+                  plan=build(root/"plan",candidate,signer,int(clock().timestamp()*1000000))
+                  public=signer.public_key()
+                  rehearse(root/"isolated",root/"plan",plan,public,signed)
+                  restored=validate_copy(Sandbox(root/"isolated"),plan["objects"][-1]["key"],public,signed)
+                  ensure_preserved(candidate,restored)
+                  print(json.dumps({"status":"ISOLATED_REAL_DATA_VERIFIED","source_version":version,"history_rows":len(history[0]),"new_fixtures":dict(counts),"new_predictions":len(candidate["predictions"])-len(signed["predictions"]),"objects":len(plan["objects"]),"bytes":plan["size"],"provider_requests":calls,"r2_put":0,"r2_delete":0,"production_signature":False,"publishable":False}))
+          except Exception as e:
+              print("REHEARSAL_FAILED",phase,type(e).__name__,"requests",calls)
+              raise SystemExit(1) from None
+          PY
