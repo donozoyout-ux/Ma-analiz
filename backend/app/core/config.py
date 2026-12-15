@@ -4,11 +4,13 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
+from os import getenv
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-ENV_FILE = PROJECT_ROOT / ".env"
+# Detached worktrees can explicitly select a trusted external project root.
+ENV_FILE = Path(getenv("MA_ANALIZ_ENV_ROOT") or PROJECT_ROOT).resolve() / ".env"
 
 
 class Settings(BaseSettings):

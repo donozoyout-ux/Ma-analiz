@@ -17,6 +17,9 @@ export default function PerformancePage() {
   const { scores, leagues } = usePerformance(Number(days), league)
   const total = scores.reduce((n, s) => n + s.total, 0)
   const pending = scores.reduce((n, s) => n + s.pending, 0)
+  const count = (key: 'correct' | 'incorrect' | 'insufficient' | 'provisional_total' | 'provisional_correct') =>
+    scores.reduce((n, s) => n + (s[key] ?? 0), 0)
+  const provisional = count('provisional_total')
   const measured = scores.reduce((n, s) => n + s.matches, 0)
   const mean = (field: 'accuracy' | 'brier' | 'logloss') => measured
     ? (scores.reduce((n, s) => n + (s[field] ?? 0) * s.matches, 0) / measured).toFixed(field === 'accuracy' ? 1 : 3)
@@ -36,11 +39,19 @@ export default function PerformancePage() {
       />
 
       <StatGrid cols={5}>
-        <StatCard label="Toplam kayıt" value={scores.length ? String(total) : '—'} hint="Maç ve pazar" />
-        <StatCard label="Genel isabet" value={measured ? '%' + mean('accuracy') : '—'} hint="Doğrulanmış sonuçlar" />
+        <StatCard label="Toplam tahmin" value={scores.length ? String(total) : '—'} hint="Maç ve pazar" />
+        <StatCard label="Kesin isabet" value={measured ? '%' + mean('accuracy') : '—'} hint="Doğrulanmış sonuçlar" />
         <StatCard label="Ortalama Brier" value={mean('brier')} hint="Doğrulanmış sonuçlar" />
         <StatCard label="Ortalama log loss" value={mean('logloss')} hint="Doğrulanmış sonuçlar" />
         <StatCard label="Bekleyen" value={scores.length ? String(pending) : '—'} hint="Sonuç veya doğrulama" />
+      </StatGrid>
+
+      <StatGrid cols={4}>
+        <StatCard label="Tutan" value={scores.length ? String(count('correct')) : '—'} hint="Kesin" />
+        <StatCard label="Tutmayan" value={scores.length ? String(count('incorrect')) : '—'} hint="Kesin" />
+        <StatCard label="Yetersiz veri" value={scores.length ? String(count('insufficient')) : '—'} hint="Hesap dışı" />
+        <StatCard label="Geçici isabet" value={provisional ? '%' + (100 * count('provisional_correct') / provisional).toFixed(1) : '—'}
+          hint={provisional ? count('provisional_correct') + ' / ' + provisional + ' · Bekleyen, tek kaynak' : 'Tek kaynak bekleniyor'} />
       </StatGrid>
 
       <Panel aria-labelledby="perf-title">

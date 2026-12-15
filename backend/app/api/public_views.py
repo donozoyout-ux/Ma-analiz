@@ -117,7 +117,7 @@ def display(path, body):
     if path == "v6/daily/performance":
         return pick(body, "models days status publishable analysis_markets")
     if path == "v66/worker/status":
-        return pick(body, "scheduler_active quota error running last_check next_run quota_limit history "
+        return pick(body, "release_time release_count daily_rows scheduler_active quota error running last_check next_run quota_limit history "
                           "storage_mode production_r2_write publishable")
     return body
 

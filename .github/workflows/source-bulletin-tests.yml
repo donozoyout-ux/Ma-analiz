@@ -37,7 +37,8 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16
+        # The production R2 branch has no SQL service. An empty image skips the service.
+        image: ${{ github.base_ref != 'codex/v67-complete-analysis' && 'postgres:16' || '' }}
         env:
           POSTGRES_USER: daily_ci
           POSTGRES_PASSWORD: daily_ci_test_only
@@ -64,7 +65,7 @@ jobs:
           BUNDESLIGA_INGEST_DRY_RUN: 'true'
           AUTO_RETENTION_DELETE_ENABLED: 'false'
           OPERATIONAL_DELETE_ENABLED: 'false'
-          DAILY_ANALYSIS_TEST_POSTGRES_URL: postgresql+psycopg://daily_ci:daily_ci_test_only@127.0.0.1:5432/daily_analysis_ci
+          DAILY_ANALYSIS_TEST_POSTGRES_URL: ${{ github.base_ref != 'codex/v67-complete-analysis' && 'postgresql+psycopg://daily_ci:daily_ci_test_only@127.0.0.1:5432/daily_analysis_ci' || '' }}
         run: python -m pytest -q
   frontend:
     runs-on: ubuntu-latest

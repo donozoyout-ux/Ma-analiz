@@ -43,7 +43,7 @@ def index_key(version, raw):
     return f"{PREFIX}{MAX-version:016d}-{sha256(raw).hexdigest()}.json"
 
 
-def manifest(folder, pins, version, signer):
+def manifest(folder, pins, version, signer, *, supplement=None):
     if not 1 <= len(pins) <= 92:
         raise ValueError("INDEX_SIZE")
     if version > int(datetime.now(timezone.utc).timestamp()*1000000)+60000000:
@@ -51,6 +51,8 @@ def manifest(folder, pins, version, signer):
     for day, pin in pins.items():
         inspect(validate((folder/key(day, pin)).read_bytes(), day, pin))
     body = dict(schema=1, bucket=BUCKET, seed=INDEX_SHA, history=HISTORY_SHA, version=version, pins=pins)
+    if supplement is not None:
+        body["v79"] = supplement
     raw = canonical(dict(body=body, signature=signer.sign(canonical(body)).hex()))
     return index_key(version, raw), raw
 
@@ -117,6 +119,9 @@ class Reader:
                         day = self.current["predictions"][mid]["payload"]["day"]
                         if (existing is not None or day in body["pins"]) and existing != value:
                             raise ValueError("IMMUTABLE_RECORD_CHANGED")
+                candidate["release_time"] = datetime.fromtimestamp(body["version"]/1e6, timezone.utc).isoformat()
+                candidate["release_count"] = len(body["pins"])
+                candidate["worker_snapshot"] = body.get("v79", {}).get("quota")
                 self.current, self.version = candidate, body["version"]
                 break
             except Exception as exc:

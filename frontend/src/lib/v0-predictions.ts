@@ -26,7 +26,7 @@ type Publication = {
   evaluation?: Record<string, { status: string; actual: number | null; verified: boolean; pick: number }>
 }
 type Score = {
-  matches: number; total: number; correct: number; incorrect: number; pending: number; insufficient: number
+  provisional_total?: number; provisional_correct?: number; matches: number; total: number; correct: number; incorrect: number; pending: number; insufficient: number
   log_loss: number | null; brier: number | null; accuracy: number | null
 }
 type Summary = { model: string; league: string; publishable: boolean; markets: Record<string, Score> }

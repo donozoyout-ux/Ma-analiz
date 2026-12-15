@@ -15,7 +15,7 @@ export default function SystemPage() {
   const [worker, set] = useState<{
     scheduler_active: boolean; last_check?: string; next_run?: string; error?: string
     running: boolean; login_trigger: boolean; quota?: { requests: number; blocked: boolean }
-    quota_limit?: number
+    quota_limit?: number; release_time?: string; release_count?: number; daily_rows?: number
     history?: {started: string; status: string; jobs: string[]; seconds: number; error?: string}[]
   }>()
   useEffect(() => {
@@ -40,16 +40,20 @@ export default function SystemPage() {
         title="Servisler ve veri hatları"
         description="Platformu besleyen servislerin sağlığı, zamanlanmış işlerin çıktıları ve uyarılar. Kullanıcı arayüzü salt okunur çalışır."
         aside={<StatusPill tone={active && !issue ? 'positive' : 'warning'}>
-          {!worker ? 'Servis kontrolü' : worker.running ? 'Görev çalışıyor' : active ? 'Zamanlayıcı etkin' : 'Zamanlayıcı kapalı'}
+          {!worker ? 'Servis kontrolü' : worker.running ? 'Görev çalışıyor' : active == null ? 'Worker durumu bilinmiyor' : active ? 'Zamanlayıcı etkin' : 'Zamanlayıcı kapalı'}
         </StatusPill>}
       />
 
       <StatGrid cols={4}>
         <StatCard label="Son kontrol" value={formatTime(worker?.last_check)} hint="İstanbul saati" />
         <StatCard label="Sonraki kontrol" value={formatTime(worker?.next_run)} hint={active ? 'Her 5 dakikada bir' : 'Windows Görev Zamanlayıcı'} />
-        <StatCard label="API kotası" value={quota?.requests != null ? quota.requests + ' / ' + worker?.quota_limit : '—'} hint="Yerel istekler · UTC günü" />
+        <StatCard label="API kotası" value={quota?.requests != null ? quota.requests + ' / ' + worker?.quota_limit : '—'} hint="Son kayıt · UTC günü" />
         <StatCard label="Hata durumu" value={!worker ? '—' : issue ? 'Hata' : 'Hata yok'} hint={issue ?? 'Son görev kontrolü'} />
       </StatGrid>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <StatCard label="Son imzalı günlük kayıt" value={formatTime(worker?.release_time)} hint="İstanbul saati · indeks zamanı" />
+        <StatCard label="R2 günlük maç kaydı" value={String(worker?.daily_rows ?? '—')} hint={(worker?.release_count ?? '—') + ' imzalı günlük paket'} />
+      </div>
 
       <section aria-labelledby="svc-title" className="flex flex-col gap-3">
         <h2 id="svc-title" className="text-sm font-semibold">
