@@ -1,0 +1,70 @@
+name: V8 production readback
+on:
+  push:
+    branches: ['codex/v8-live-readback']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read actual live UI and API (GET only)
+        run: |
+          python - <<'PY'
+          import json, time
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          from urllib.request import urlopen
+          from collections import Counter
+          origin='https://ma-analiz-2.onrender.com'
+          def read(path):
+              with urlopen(origin+path,timeout=20) as r:
+                  b=r.read(4000001)
+                  if len(b)>4000000: raise ValueError('limit')
+                  return b.decode()
+          def data(path):
+              return json.loads(read(path))
+          # Wait only for the new page to appear, without writing or authenticating.
+          for i in range(12):
+              try:
+                  html=read('/kupon-simulasyonu')
+                  if 'Kupon simülasyonu' in html and 'Yerel sanal kupon geçmişi' in html:
+                      break
+              except Exception:
+                  pass
+              time.sleep(10)
+          else:
+              raise SystemExit('NEW_UI_NOT_LIVE')
+          now=datetime.now(ZoneInfo('Europe/Istanbul'))
+          day=now.date().isoformat()
+          live=data('/health/live')
+          health=data('/api/v1/health')
+          worker=data('/api/v1/v66/worker/status')
+          history=data('/api/v1/v751/history-coverage')
+          fixtures=data('/api/v1/fixtures/daily?day='+day)
+          predictions=data('/api/v1/v6/daily/predictions?recent=true')
+          perf=data('/api/v1/v6/daily/performance?days=90')
+          assert live['status']=='ok'
+          assert health.get('database')=='DISABLED_R2_ONLY'
+          assert predictions.get('storage')=='R2_VERIFIED'
+          assert history.get('total_matches')==73579
+          assert perf.get('publishable') is False
+          by_day=Counter(p['day'] for p in predictions['predictions'])
+          print(json.dumps(dict(
+              ui='LIVE', health=live['status'], database=health.get('database'),
+              r2=health.get('r2'), archive=history.get('total_matches'),
+              day=day, fixture_count=len(fixtures['matches']),
+              fixture_statuses=dict(Counter(r['status'] for r in fixtures['matches'])),
+              current_day_predictions=by_day.get(day,0), prediction_dates=dict(sorted(by_day.items())),
+              worker={k:worker.get(k) for k in ('release_time','release_count','daily_rows','scheduler_active','production_r2_write','quota','error')},
+              predictions_status=predictions.get('status'), publishable=predictions.get('publishable'),
+              verified_records=sum(m.get('correct',0)+m.get('incorrect',0) for model in perf.get('models',[]) if model.get('league')=='all' for m in model.get('markets',{}).values())
+          ),ensure_ascii=False))
+          PY
