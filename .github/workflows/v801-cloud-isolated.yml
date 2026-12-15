@@ -30,3 +30,5 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements.txt
       - run: python -m pytest -q tests/test_v801_cloud_preflight.py tests/test_v801_journal.py tests/test_v803_cloud_tick.py tests/test_v805_handoff_preflight.py tests/test_v6610_pipeline.py tests/test_v671_daily.py tests/test_v79_outbox.py tests/test_v79_settlement_audit.py tests/test_v79_result_rehearsal.py
+      - name: Check legacy model fingerprint in actual Linux checkout
+        run: python -c 'from app.analysis.v66_archive_forecast import model_hash; from app.storage.v68 import MODEL; assert model_hash() == MODEL, "MODEL_FINGERPRINT_MISMATCH"; print("MODEL_FINGERPRINT_VERIFIED")'
