@@ -40,7 +40,7 @@ def test_match_archive_is_independent_of_odds_and_full_mode_can_resume(monkeypat
         full.fail_second = False
         result = historical_ingest(session, ProviderCaller(full, requests_per_minute=1000000), store,
                                    **{**args, "include_odds": True})
-        assert result["status"] == "SUCCESS" and result["odds_written"] == 2
+        assert result["status"] == "SUCCESS" and result["odds_written"] == 2, result["coverage"]
         assert result["matches_written"] == result["statistics_written"] == result["results_written"] == 0
         assert session.query(HistoricalIngestDay).one().coverage["odds_requested"] is True
         assert all(store.get_object(key) == payload for key, payload in original.items())

@@ -363,8 +363,7 @@ def exercise_split_landing(browser, width, *, empty):
         expect(matches.get_by_text(f"Canlı 0 · bugün {0 if empty else 1} maç", exact=True)).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
         odds.click()
-        expect(page).to_have_url(f"{BASE}/oran-analizi")
-        page.get_by_role("link", name="Maç Listesi", exact=True).click()
+        # Without a selected match the odds entry redirects directly to the list.
         expect(page).to_have_url(f"{BASE}/oran-analizi/maclar")
         if empty:
             expect(page.get_by_text("Seçilen tarih ve ligde maç bulunamadı.")).to_be_visible()
