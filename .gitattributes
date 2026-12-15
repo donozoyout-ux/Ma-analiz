@@ -1,0 +1,5 @@
+# Preserve the legacy signed V66 model fingerprint across Windows and Linux.
+# These three source files are hashed as raw bytes by model_hash().
+/backend/app/analysis/v66_archive_forecast.py text eol=crlf
+/backend/app/analysis/local_model_selection.py text eol=crlf
+/backend/app/analysis/local_rating.py text eol=crlf
