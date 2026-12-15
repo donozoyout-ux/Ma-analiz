@@ -1,0 +1,66 @@
+name: Bzzoiro bounded read-only pilot
+on:
+  push:
+    branches: ['codex/v8-live-readback']
+    paths: ['.github/workflows/v8-provider-pilot.yml']
+permissions:
+  contents: read
+concurrency:
+  group: v8-provider-pilot
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 'fc60ce4f2fa0945f9b971c1c2edf2b4b3e8724bb'
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+        working-directory: backend
+      - name: Validate actual provider and scoped bulletin
+        working-directory: backend
+        env:
+          BZZOIRO_API_KEY: ${{ secrets.BZZOIRO_API_KEY }}
+          MA_ANALIZ_STORAGE_MODE: r2_only
+          MA_ANALIZ_R2_READ_ONLY: '1'
+          DATABASE_URL: ''
+        run: |
+          python - <<'PY'
+          import json, logging
+          from datetime import datetime
+          from collections import Counter
+          from zoneinfo import ZoneInfo
+          import httpx
+          from app.providers.bzzoiro import BzzoiroProvider
+          from app.jobs.v666_daily import collect
+          logging.disable(logging.CRITICAL)
+          counter=0
+          def guard(request):
+              global counter
+              if request.method!='GET' or request.url.scheme!='https' or request.url.host!='sports.bzzoiro.com' or not request.url.path.startswith('/api/v2/'):
+                  raise ValueError('SOURCE_SCOPE')
+              if counter>=15:
+                  raise ValueError('REQUEST_BUDGET')
+              counter+=1
+          try:
+              with httpx.Client(timeout=15,follow_redirects=False,trust_env=False,event_hooks={'request':[guard]}) as client:
+                  p=BzzoiroProvider(client=client,cache_enabled=False,daily_request_limit=15)
+                  health=p.health_check()
+                  print(json.dumps({'provider_status':health['status'],'latency_ms':health.get('latency_ms'),'requests':counter}))
+                  if health['status']!='PROVIDER_OK':
+                      raise ValueError('PROVIDER_HEALTH')
+                  now=datetime.now(ZoneInfo('Europe/Istanbul'))
+                  bulletins,_=collect(p,now.date())
+                  for b in bulletins:
+                      print(json.dumps({'day':b['day'],'fixtures':len(b['matches']),'leagues':dict(Counter(r['league_id'] for r in b['matches'])),'statuses':dict(Counter(r['status'] for r in b['matches'])),'blocked':b.get('blocked_leagues',[])}))
+                  print(json.dumps({'provider_requests':counter,'r2_put':0,'delete':0,'database':False,'publishable':False}))
+          except Exception as exc:
+              print('PILOT_FAILED:',type(exc).__name__,'requests:',counter)
+              raise SystemExit(1) from None
+          PY
