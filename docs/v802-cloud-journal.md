@@ -25,3 +25,18 @@ No real R2 writer, provider request, scheduler or automatic release is enabled.
 - No PostgreSQL, deletion, overwrite, training, paid resources or production PUT
   in this candidate. A single daily cron is not sufficient for the existing
   15-minute result checks and pre-match capture.
+
+
+## V8.0.4 recovery rehearsal
+
+Worker tick hooks now accept explicit state/checkpoint/quota adapters; original
+local behavior stays the default. The cloud integration requires mock HTTP.
+Recovery binds the exact current revision digest and interrupted run ID. The
+caller must independently prove that the previous runner has stopped before
+releasing a claim; timeout alone is not proof. A real recovery controller and
+production authentication are not implemented. Quota reservations are not refunded.
+
+Before activation, measure real storage and operation consumption: this journal
+currently stores complete state revisions and per-request reservations. Free
+GitHub compute alone does not guarantee free R2 usage. Bound state growth and
+read/write budgets without deleting existing archive objects.
