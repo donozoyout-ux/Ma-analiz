@@ -99,3 +99,34 @@ def test_scope_handoff_and_frozen_records():
     quota.observe(httpx.Response(429,request=req))
     with pytest.raises(RuntimeError,match="QUOTA_EXHAUSTED"):
         quota.reserve(req)
+
+
+def test_revision_bound_recovery_and_restart(tmp_path,monkeypatch,isolated):
+    remote=Remote()
+    base=seed()
+    start(remote,base)
+    def refresh(state,provider,second,now,history,save,archive_day,rechecks):
+        provider.get_event("1")
+        state["checkpointed"]=True
+        save()
+        raise RuntimeError("INTERRUPTED_AFTER_SAVE")
+    monkeypatch.setattr(worker,"refresh",refresh)
+    transport=httpx.MockTransport(lambda request:httpx.Response(200,json={"id":1}))
+    with pytest.raises(RuntimeError,match="INTERRUPTED_AFTER_SAVE"):
+        cloud.isolated_tick(remote,tmp_path/"one",base,"run-1",5,transport,lambda:None)
+    head=Journal(remote,"state").head()
+    assert head["body"]["payload"]["state"]["checkpointed"]
+    with pytest.raises(PermissionError,match="REVISION_CHANGED"):
+        cloud.recover_isolated(remote,base,stopped_run="run-1",expected_sha256="wrong")
+    with pytest.raises(PermissionError,match="RUN_MISMATCH"):
+        cloud.recover_isolated(remote,base,stopped_run="run-2",expected_sha256=head["sha256"])
+    cloud.recover_isolated(remote,base,stopped_run="run-1",expected_sha256=head["sha256"])
+    assert DurableQuota(remote,DAY,5).status()["requests"]==3
+    def complete(state,provider,*args):
+        assert state["checkpointed"] is True
+        provider.get_event("2")
+    monkeypatch.setattr(worker,"refresh",complete)
+    result=cloud.isolated_tick(remote,tmp_path/"two",base,"run-2",5,transport,lambda:None)
+    assert result["status"]=="OK" and result["quota"]["requests"]==4
+    with pytest.raises(PermissionError,match="REVISION_CHANGED"):
+        cloud.recover_isolated(remote,base,stopped_run="run-1",expected_sha256=head["sha256"])
