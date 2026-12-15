@@ -108,3 +108,21 @@ def isolated_tick(store, root, signed_state, run_id, limit, transport, history_l
     ensure_preserved(state,latest)
     journal.append(head,dict(owner="ISOLATED",active_run=None,state=latest))
     return result
+
+
+def recover_isolated(store, signed_state, *, stopped_run, expected_sha256):
+    """Explicit recovery rehearsal only; caller must have stopped the old runner.
+
+    The revision and run ID bind the recovery to the inspected checkpoint.
+    Never reset quota or infer termination from a timeout.
+    """
+    journal=Journal(store,"state")
+    head=journal.head()
+    if head is None or head["sha256"]!=expected_sha256:
+        raise PermissionError("RECOVERY_REVISION_CHANGED")
+    payload=head["body"]["payload"]
+    if (payload["owner"]!="ISOLATED" or not stopped_run
+            or payload["active_run"]!=stopped_run):
+        raise PermissionError("RECOVERY_RUN_MISMATCH")
+    ensure_preserved(signed_state,payload["state"])
+    return journal.append(head,dict(payload,active_run=None))
