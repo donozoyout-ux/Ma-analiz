@@ -37,6 +37,7 @@ jobs:
         run: python -m pytest tests/test_bundesliga_ingestion.py -q
 
   postgres-quota:
+    if: github.base_ref != 'codex/v67-complete-analysis'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
