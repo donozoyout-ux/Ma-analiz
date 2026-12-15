@@ -54,3 +54,10 @@ def test_receipts_create_only_and_restart_safe():
 
 def test_no_records_no_delivery():
     assert cloud.deliver(None,None,None,None,DAY,dict(matches=0))=="NO_RECORDS"
+
+
+def test_cloud_istanbul_catchup():
+    assert cloud.scheduled_day(datetime(2026,12,15,20,55,tzinfo=timezone.utc))==DAY
+    assert cloud.scheduled_day(datetime(2026,12,15,21,10,tzinfo=timezone.utc))==DAY
+    assert cloud.scheduled_day(datetime(2026,12,15,23,0,tzinfo=timezone.utc)) is None
+    assert cloud.scheduled_day(datetime(2026,12,15,20,54,tzinfo=timezone.utc)) is None
