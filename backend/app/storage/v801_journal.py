@@ -105,9 +105,10 @@ class Journal:
             if exc.response.get("ResponseMetadata",{}).get("HTTPStatusCode") == 412:
                 raise RuntimeError("JOURNAL_CONCURRENT_WRITER") from exc
             raise
-        if self.load(key) != doc:
+        saved = self.load(key)
+        if canonical(saved) != raw:
             raise ValueError("JOURNAL_READBACK")
-        return doc
+        return saved
 
 
 class DurableQuota:
