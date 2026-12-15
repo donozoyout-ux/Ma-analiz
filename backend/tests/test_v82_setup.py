@@ -26,3 +26,21 @@ def test_private_scope_and_errors():
         with pytest.raises(TelegramSetupError,match="^TELEGRAM_REQUEST_UNCERTAIN$") as error:
             call(client,TOKEN,"getMe")
         assert TOKEN not in str(error.value)
+
+
+def test_group_discovery_and_target_validation():
+    from app.notifications.v82_setup import check_group
+    def handler(req):
+        if req.url.path.endswith("getUpdates"):
+            return httpx.Response(200,json={"ok":True,"result":[
+                {"message":{"chat":{"id":-100123,"type":"supergroup"}}},
+                {"message":{"chat":{"id":42,"type":"private"}}},
+                {"message":{"chat":{"id":-100456,"type":"channel"}}}]})
+        return httpx.Response(200,json={"ok":True,"result":{"id":-100123,"type":"supergroup"}})
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert discover(client,TOKEN,group=True)==["-100123"]
+        check_group(client,TOKEN,"-100123")
+        with pytest.raises(TelegramSetupError):
+            check_group(client,TOKEN,"42")
+        with pytest.raises(TelegramSetupError):
+            check_group(client,TOKEN,"-100456")
