@@ -95,13 +95,18 @@ jobs:
               signer=Ed25519PrivateKey.generate()
               with tempfile.TemporaryDirectory() as d:
                   root=Path(d)
+                  phase="build_local_plan"
                   plan=build(root/"plan",candidate,signer,int(clock().timestamp()*1000000))
                   public=signer.public_key()
+                  phase="transfer_local_plan"
                   rehearse(root/"isolated",root/"plan",plan,public,signed)
+                  phase="restore_local_plan"
                   restored=validate_copy(Sandbox(root/"isolated"),plan["objects"][-1]["key"],public,signed)
                   ensure_preserved(candidate,restored)
                   print(json.dumps({"status":"ISOLATED_REAL_DATA_VERIFIED","source_version":version,"history_rows":len(history[0]),"new_fixtures":dict(counts),"new_predictions":len(candidate["predictions"])-len(signed["predictions"]),"objects":len(plan["objects"]),"bytes":plan["size"],"provider_requests":calls,"r2_put":0,"r2_delete":0,"production_signature":False,"publishable":False}))
           except Exception as e:
-              print("REHEARSAL_FAILED",phase,type(e).__name__,"requests",calls)
+              import re
+              reason=str(e) if re.fullmatch(r"[A-Z][A-Z0-9_]{2,79}",str(e)) else "DETAIL_REDACTED"
+              print("REHEARSAL_FAILED",phase,type(e).__name__,reason,"requests",calls)
               raise SystemExit(1) from None
           PY
