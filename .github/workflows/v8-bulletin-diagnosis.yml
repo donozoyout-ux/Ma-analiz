@@ -1,0 +1,47 @@
+name: V8 bulletin coverage diagnosis
+on:
+  push:
+    branches: ['codex/v8-live-readback']
+    paths: ['.github/workflows/v8-bulletin-diagnosis.yml']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'httpx==0.29.0'
+      - name: Compare global and league-scoped date filters without collecting raw payloads
+        env:
+          BZZOIRO_API_KEY: ${{ secrets.BZZOIRO_API_KEY }}
+        run: |
+          python - <<'PY'
+          import os,json,httpx
+          from collections import Counter
+          from datetime import datetime,timedelta
+          from zoneinfo import ZoneInfo
+          day=datetime.now(ZoneInfo("Europe/Istanbul")).date()
+          calls=0
+          with httpx.Client(timeout=15,follow_redirects=False,trust_env=False) as client:
+              queries=[("global_today",day,day,None),("global_tomorrow",day+timedelta(days=1),day+timedelta(days=1),None),("global_control",day-timedelta(days=3),day-timedelta(days=3),None),("global_window",day,day+timedelta(days=5),None),("bundesliga_control",day-timedelta(days=3),day-timedelta(days=3),"5"),("premier_control",day-timedelta(days=3),day-timedelta(days=3),"1"),("bundesliga_next",day,day+timedelta(days=5),"5"),("premier_next",day,day+timedelta(days=5),"1")]
+              for label,begin,end,league in queries:
+                  params={"date_from":str(begin),"date_to":str(end),"limit":200}
+                  if league:params["league_id"]=league
+                  calls+=1
+                  try:
+                      r=client.get("https://sports.bzzoiro.com/api/v2/events/",params=params,headers={"Authorization":"Token "+os.environ["BZZOIRO_API_KEY"],"Accept":"application/json"})
+                      if r.status_code!=200:
+                          print(json.dumps({"query":label,"status":r.status_code}))
+                          break
+                      b=r.json()
+                      rows=b["results"]
+                      print(json.dumps({"query":label,"from":str(begin),"to":str(end),"count":b["count"],"returned":len(rows),"more":bool(b.get("next")),"league_counts":dict(Counter(str(x.get("league_id")) for x in rows)),"date_counts":dict(Counter(str(x.get("event_date",""))[:10] for x in rows))}))
+                  except Exception as e:
+                      print("DIAGNOSIS_STOP",type(e).__name__)
+                      break
+          print(json.dumps({"calls":calls,"r2_put":0,"delete":0}))
+          PY
