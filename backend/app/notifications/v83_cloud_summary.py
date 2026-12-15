@@ -5,7 +5,7 @@ No R2 credentials, SQL, forecasts sent to Telegram, or production writes.
 """
 from argparse import ArgumentParser
 import base64
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import logging
 import os
@@ -126,6 +126,15 @@ def deliver(client,ledger,token,chat,day,counts,*,pilot=False):
     return "SENT"
 
 
+def scheduled_day(now):
+    local=now.astimezone(IST)
+    if (local.hour,local.minute)>=(23,55):
+        return local.date().isoformat()
+    if local.hour<2:
+        return (local.date()-timedelta(days=1)).isoformat()
+    return None
+
+
 def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument("--day")
@@ -133,14 +142,15 @@ def main():
     parser.add_argument("--send",action="store_true")
     args=parser.parse_args()
     now=datetime.now(timezone.utc)
-    day=args.day or now.astimezone(IST).date().isoformat()
+    due=scheduled_day(now)
+    day=args.day or (due if args.send and not args.pilot else now.astimezone(IST).date().isoformat())
     if args.send and (os.getenv("TELEGRAM_CLOUD_ENABLED")!="1" or os.getenv("GITHUB_REPOSITORY")!=REPO):
         raise SystemExit("CLOUD_SEND_NOT_ENABLED")
     if args.send and not args.pilot:
-        # Ordinary delivery only during the scheduled Istanbul end-of-day window.
-        local=now.astimezone(IST)
-        if day!=local.date().isoformat() or (local.hour,local.minute)<(23,55):
-            raise SystemExit("DAILY_REPORT_NOT_DUE")
+        # Late scheduled runs may report the preceding day up to 02:00 Istanbul.
+        if due is None or day!=due:
+            print("DAILY_REPORT_NOT_DUE")
+            return
     logging.getLogger("httpx").setLevel(logging.CRITICAL)
     logging.getLogger("httpcore").setLevel(logging.CRITICAL)
     try:
