@@ -25,6 +25,14 @@ def v66_worker_status() -> dict[str, Any]:
         except Exception:
             telemetry["error"] = telemetry.get("error") or "WORKER_STATE_UNAVAILABLE"
             return dict(**telemetry, storage_mode="R2_ONLY", production_r2_write="DISABLED", publishable=False)
+        if not root:
+            telemetry["scheduler_active"] = None
+            snapshot = state.get("worker_snapshot")
+            if snapshot:
+                telemetry.update(quota={k: snapshot[k] for k in ("requests", "blocked", "day")},
+                                 quota_limit=snapshot["limit"])
+        telemetry.update(release_time=state.get("release_time"), release_count=state.get("release_count"),
+                         daily_rows=sum(map(len, state["days"].values())))
         return dict(**telemetry, storage_mode="R2_ONLY", publishable=False,
                     production_r2_write="DISABLED", promotion="NO_GO", model_adapter="EXPERIMENTAL",
                     outcome_adapter="SOURCE_REPORTED", cold_start=state["usage"],

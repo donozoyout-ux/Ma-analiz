@@ -55,6 +55,7 @@ def evaluate(state, now, days):
     rows = {r["id"]: r for group in state["days"].values() for r in group}
     groups = defaultdict(list)
     details = {}
+    provisional = defaultdict(list)
     extended = defaultdict(list)
     for mid, saved in state["predictions"].items():
         p = saved["payload"]
@@ -114,10 +115,14 @@ def evaluate(state, now, days):
                                         provisional_correct=(pick == actual[market] if pick is not None
                                                              and market in actual else None))
             for league in ("all", p["league"]):
+                if status == "pending" and market in actual:
+                    provisional[forecast["model"], league, market].append(pick == actual[market])
                 groups[forecast["model"], league, market].append((status, probs, verified.get(market)))
     models = defaultdict(dict)
     for (model, league, market), values in groups.items():
-        models[model, league][market] = metrics(values)
+        models[model, league][market] = dict(metrics(values),
+            provisional_total=len(provisional[model, league, market]),
+            provisional_correct=sum(provisional[model, league, market]))
     return dict(analysis_markets={k: metrics(v) for k, v in extended.items()},
                 days=days, predictions=len(details), records=details, publishable=False,
                 models=[dict(model=m, league=l, markets=v, publishable=False)

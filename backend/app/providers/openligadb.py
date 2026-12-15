@@ -94,7 +94,7 @@ class OpenLigaDBProvider:
             attempt += 1
             t0 = time.monotonic()
             try:
-                resp = self._client.get(url, headers={"User-Agent": "MacAnaliz/1.0 (Bundesliga Safe Ingestion)"})
+                resp = self._client.get(url, headers={"User-Agent": "MacAnaliz/7.5 (+https://github.com/donozoyout-ux/Ma-analiz/issues)"})
                 self.last_latency_ms = (time.monotonic() - t0) * 1000
                 if resp.status_code == 200:
                     self.last_successful_request = datetime.now(timezone.utc).isoformat()
@@ -209,6 +209,8 @@ class OpenLigaDBProvider:
         from datetime import timedelta
         competition = ({"shortcut": "bl1", "league_id": "de.bl1", "name": "Bundesliga", "country": "Germany"}
                        if league_shortcut == "bl1" else
+                       {"shortcut":"pl","league_id":"en.pl","name":"Premier League","country":"England"}
+                       if league_shortcut == "pl" else
                        next(({"shortcut": item["shortcut"], "league_id": item["league_id"],
                               "name": item["name"], "country": "Europe"}
                              for item in EUROPEAN_CUPS.values() if item["shortcut"] == league_shortcut), None))
@@ -221,6 +223,13 @@ class OpenLigaDBProvider:
         payload = self._get(f"getmatchdata/{league_shortcut}/2026")
         if not isinstance(payload, list) or len(payload) > 600:
             raise ProviderInvalidResponse("Season fixture list invalid or too large")
+        if league_shortcut == "pl":
+            if any(r.get("leagueId") != 5996 or str(r.get("leagueSeason")) != "2026" for r in payload):
+                raise ProviderInvalidResponse("Premier League season conflict")
+            payload = [r for r in payload if r.get("matchIsFinished") is not True or
+                       len([s for s in r.get("matchResults", []) if s.get("resultTypeID")==2]) == 1
+                       and all(s.get("resultTypeKind")=="After90Minutes"
+                               for s in r.get("matchResults", []) if s.get("resultTypeID")==2)]
         matches = self._parse_matches(payload, league_id=competition["league_id"],
                                       league_name=competition["name"], country=competition["country"])
         return [m for m in matches if start_day <= m["match_date"] <= end_day

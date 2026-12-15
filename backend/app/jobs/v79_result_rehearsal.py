@@ -46,7 +46,7 @@ def check(row, p, raw, now):
     return score
 
 
-def rehearse(state, provider, now, counter, *, limit=50):
+def rehearse(state, provider, now, counter, *, limit=50, include_technical=True):
     working=deepcopy(state)
     counts=Counter()
     observations=[]
@@ -84,7 +84,7 @@ def rehearse(state, provider, now, counter, *, limit=50):
                 status="FINISHED_SOURCE_REPORTED",score=score,
                 source="Bzzoiro", observed_at=datetime.now(timezone.utc).isoformat(), event_sha256=digest(raw))
             # Never turn these into certified results; technical counts can remain missing.
-            if counter["requests"] <= limit-2:
+            if include_technical and counter["requests"] <= limit-2:
                 fields=technical(provider,native,raw.get("referee_id"))
                 evidence.update(fields)
             for field in TECH:

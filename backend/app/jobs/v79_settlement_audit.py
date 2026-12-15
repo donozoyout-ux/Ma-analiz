@@ -33,7 +33,7 @@ def audit(state, now):
                     reason = "FINAL_SOURCE_OBSERVATION_PENDING"
                 elif item["actual"] is None:
                     reason = "MARKET_DATA_MISSING"
-                elif p["league"] != "de.bl1":
+                elif p["league"] not in ("de.bl1", "en.pl"):
                     reason = "SECOND_SOURCE_ADAPTER_REQUIRED"
                 else:
                     reason = "SECOND_SOURCE_EVIDENCE_PENDING"
