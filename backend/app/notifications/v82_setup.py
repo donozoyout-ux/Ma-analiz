@@ -1,4 +1,4 @@
-"""Explicit local Telegram setup and private-chat smoke test.
+"""Explicit local Telegram setup and private-chat or group smoke test.
 
 No R2, SQL, worker schedule, forecast publication, or token persistence.
 Do not run discovery against a bot already using a webhook.
@@ -35,11 +35,12 @@ def call(client, token, method, params=None):
         raise TelegramSetupError("TELEGRAM_REQUEST_UNCERTAIN") from None
 
 
-def discover(client, token):
+def discover(client, token, *, group=False):
     updates=call(client,token,"getUpdates",{"timeout":0,"limit":100})
+    types=("group","supergroup") if group else ("private",)
     return sorted({str(chat["id"]) for update in updates
-                   if (chat:=update.get("message",{}).get("chat",{})).get("type")=="private"
-                   and type(chat.get("id")) is int and chat["id"]>0})
+                   if (chat:=update.get("message",{}).get("chat",{})).get("type") in types
+                   and type(chat.get("id")) is int and (chat["id"]<0 if group else chat["id"]>0)})
 
 
 def check_private(client, token, chat_id):
@@ -50,9 +51,18 @@ def check_private(client, token, chat_id):
         raise TelegramSetupError("PRIVATE_CHAT_REQUIRED")
 
 
+def check_group(client, token, chat_id):
+    if not re.fullmatch(r"-[1-9][0-9]{0,18}",chat_id):
+        raise TelegramSetupError("GROUP_CHAT_ID_REQUIRED")
+    chat=call(client,token,"getChat",{"chat_id":chat_id})
+    if chat.get("type") not in ("group","supergroup") or str(chat.get("id"))!=chat_id:
+        raise TelegramSetupError("GROUP_CHAT_REQUIRED")
+
+
 def main():
     parser=ArgumentParser(description=__doc__)
     parser.add_argument("--discover",action="store_true")
+    parser.add_argument("--group",action="store_true",help="Require an explicit group target")
     parser.add_argument("--send-test",action="store_true")
     args=parser.parse_args()
     if os.getenv("CI") or os.getenv("RENDER"):
@@ -65,11 +75,11 @@ def main():
             bot=call(client,token,"getMe")
             print("BOT_CONNECTED:",bot.get("username",""))
             if args.discover:
-                ids=discover(client,token)
-                print("PRIVATE_CHAT_IDS:",", ".join(ids) if ids else "NONE; botunuza /start gönderin.")
+                ids=discover(client,token,group=args.group)
+                print("GROUP_CHAT_IDS:" if args.group else "PRIVATE_CHAT_IDS:",", ".join(ids) if ids else "NONE; hedef sohbette bota komut gönderin.")
             if args.send_test:
-                chat=os.getenv("TELEGRAM_CHAT_ID") or input("Kendi özel chat ID: ").strip()
-                check_private(client,token,chat)
+                chat=os.getenv("TELEGRAM_CHAT_ID") or input("Hedef grup chat ID: " if args.group else "Kendi özel chat ID: ").strip()
+                (check_group if args.group else check_private)(client,token,chat)
                 if input("Bir adet test mesajı göndermek için EVET yazın: ")!="EVET":
                     return
                 result=call(client,token,"sendMessage",{
