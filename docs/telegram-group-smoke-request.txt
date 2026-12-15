@@ -1,0 +1,1 @@
+One connection test only. No scheduled sending, coupon delivery, or archive changes.
