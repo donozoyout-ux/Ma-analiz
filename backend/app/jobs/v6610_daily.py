@@ -49,8 +49,8 @@ def exclusive(root):
         yield
 
 
-def restore(root=None):
-    base = v6610.batch()
+def restore(root=None, *, base_state=None):
+    base = v6610.batch() if base_state is None else base_state
     if root is None or not (root/"state.json").exists():
         return deepcopy(base)
     state = read_file(root/"state.json")
@@ -361,7 +361,9 @@ def refresh(state, provider, second, now, history_loader, save, archive_day=None
                     save()
 
 
-def tick(root, *, refresh_once=False, technical_review=False):
+def tick(root, *, refresh_once=False, technical_review=False,
+         base_state=None, quota_override=None, state_checkpoint=None,
+         transport=None, history_loader=None):
     from app.api.local_archive import _r2_archive
     if not v6610.enabled():
         raise ValueError("R2_ONLY_MODE_REQUIRED")
@@ -370,33 +372,35 @@ def tick(root, *, refresh_once=False, technical_review=False):
         state = read_file(root/"state.json") if (root/"state.json").exists() else None
         cold = state is None
         if cold:
-            state = restore(root)
+            state = restore(root) if base_state is None else restore(root, base_state=base_state)
         now = clock()
         reviews = review_days(state, now.astimezone(IST).date(), technical_review=technical_review)
         jobs = due(now, state["days"], state.get("completed", []), reviews)
         if refresh_once:
             token = now.astimezone(IST).strftime("%Y-%m-%d/%H%M/manual")
             jobs = [] if token in state.get("completed", []) else [token]
-        quota = Quota(root, get_settings().bzzoiro_daily_request_limit)
+        quota = quota_override if quota_override is not None else Quota(root, get_settings().bzzoiro_daily_request_limit)
+
+        def save():
+            if state_checkpoint is not None:
+                state_checkpoint(state)
+            checkpoint(root/"state.json", state)
         if not jobs:
             idle = dict(get=0, list=0, put=0, delete=0, bytes=0)
             if cold:
-                checkpoint(root/"state.json", state)
+                save()
             return dict(status="NOOP", quota=quota.status(), r2=state["usage"] if cold else idle)
         if not cold:
-            state = restore(root)
+            state = restore(root) if base_state is None else restore(root, base_state=base_state)
         usage = dict(state["usage"])
-
-        def save():
-            checkpoint(root/"state.json", state)
 
         if any(not j.endswith("/performance") for j in jobs):
             with httpx.Client(event_hooks={"request": [quota.reserve], "response": [quota.observe]},
-                              timeout=18, follow_redirects=False) as client:
+                              timeout=18, follow_redirects=False, transport=transport) as client:
                 provider = BzzoiroProvider(client=client, cache_enabled=False,
                                            base_url="https://sports.bzzoiro.com/api/v2/")
                 second = OpenLigaDBProvider(client=client, max_retries=1)
-                refresh(state, provider, second, now, lambda: _r2_archive(usage=usage), save,
+                refresh(state, provider, second, now, (lambda: _r2_archive(usage=usage)) if history_loader is None else history_loader, save,
                         lambda day, rows: snapshot(root, day, rows),
                         reviews if any(j.endswith("/review") for j in jobs) else ())
         if any(j.endswith("/performance") for j in jobs):
