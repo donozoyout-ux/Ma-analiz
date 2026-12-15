@@ -1,0 +1,29 @@
+name: Cloud archive handoff configuration check
+on:
+  push:
+    branches: ['codex/v8-live-readback']
+    paths: ['.github/workflows/v8-archive-config-check.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Report configuration presence only
+        env:
+          R2_ENDPOINT_SET: ${{ secrets.R2_ENDPOINT != '' }}
+          R2_BUCKET_SET: ${{ secrets.R2_BUCKET != '' }}
+          R2_ACCESS_SET: ${{ secrets.R2_ACCESS_KEY_ID != '' }}
+          R2_SECRET_SET: ${{ secrets.R2_SECRET_ACCESS_KEY != '' }}
+          BZZOIRO_SET: ${{ secrets.BZZOIRO_API_KEY != '' }}
+          SIGNED_PUBLIC_KEY_SET: ${{ secrets.MA_ANALIZ_INDEX_PUBLIC_KEY != '' }}
+          READ_ENDPOINT_SET: ${{ secrets.DAILY_ANALYSIS_READ_R2_ENDPOINT != '' }}
+          READ_ACCESS_SET: ${{ secrets.DAILY_ANALYSIS_READ_R2_ACCESS_KEY_ID != '' }}
+          READ_SECRET_SET: ${{ secrets.DAILY_ANALYSIS_READ_R2_SECRET_ACCESS_KEY != '' }}
+          READ_BUCKET_SET: ${{ secrets.DAILY_ANALYSIS_READ_R2_BUCKET != '' }}
+        run: |
+          for name in R2_ENDPOINT_SET R2_BUCKET_SET R2_ACCESS_SET R2_SECRET_SET BZZOIRO_SET SIGNED_PUBLIC_KEY_SET READ_ENDPOINT_SET READ_ACCESS_SET READ_SECRET_SET READ_BUCKET_SET; do
+            printf '%s=%s\n' "$name" "${!name}"
+          done
+          echo 'No credential values read, no network calls, no R2 writes.'
