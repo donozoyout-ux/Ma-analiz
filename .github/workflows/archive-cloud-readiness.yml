@@ -1,0 +1,70 @@
+name: Archive cloud readiness (read only)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: archive-cloud-readiness
+  cancel-in-progress: false
+jobs:
+  readiness:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check required configuration without exposing values
+        env:
+          R2_ENDPOINT_SET: ${{ secrets.R2_ENDPOINT != '' }}
+          R2_BUCKET_SET: ${{ secrets.R2_BUCKET != '' }}
+          R2_ACCESS_KEY_ID_SET: ${{ secrets.R2_ACCESS_KEY_ID != '' }}
+          R2_SECRET_ACCESS_KEY_SET: ${{ secrets.R2_SECRET_ACCESS_KEY != '' }}
+          BZZOIRO_API_KEY_SET: ${{ secrets.BZZOIRO_API_KEY != '' }}
+          MA_ANALIZ_INDEX_PUBLIC_KEY_SET: ${{ secrets.MA_ANALIZ_INDEX_PUBLIC_KEY != '' }}
+          MA_ANALIZ_V671_PINS_SET: ${{ secrets.MA_ANALIZ_V671_PINS != '' }}
+        run: |
+          missing=0
+          for key in R2_ENDPOINT R2_BUCKET R2_ACCESS_KEY_ID R2_SECRET_ACCESS_KEY BZZOIRO_API_KEY MA_ANALIZ_INDEX_PUBLIC_KEY MA_ANALIZ_V671_PINS; do
+            flag="${key}_SET"
+            if [ "${!flag}" != true ]; then echo "MISSING: $key"; missing=1; else echo "PRESENT: $key"; fi
+          done
+          if [ "$missing" = 1 ]; then exit 1; fi
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: 'c514aa0fe95e46787e9b61ab4378284e4277cd9d'
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+        working-directory: backend
+      - name: Verify pinned archive and signed release with GET and LIST only
+        working-directory: backend
+        env:
+          MA_ANALIZ_STORAGE_MODE: r2_only
+          MA_ANALIZ_R2_READ_ONLY: '1'
+          MA_ANALIZ_V6610: '1'
+          DAILY_ANALYSIS_PUBLISH_ENABLED: 'false'
+          DATABASE_URL: ''
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          MA_ANALIZ_INDEX_PUBLIC_KEY: ${{ secrets.MA_ANALIZ_INDEX_PUBLIC_KEY }}
+          MA_ANALIZ_V671_PINS: ${{ secrets.MA_ANALIZ_V671_PINS }}
+        run: |
+          python - <<'PY'
+          import json, os, logging
+          logging.disable(logging.CRITICAL)
+          try:
+              from app.jobs.v801_cloud_preflight import preflight
+              if os.environ["R2_BUCKET"] != "sdfgdsgdg":
+                  raise ValueError("R2_BUCKET_MISMATCH")
+              report = preflight()
+              assert report["signed_index_version"] > 0
+              assert report["production_r2_put"] == "NOT_RUN"
+              print(json.dumps(report, ensure_ascii=False))
+              print("READ_ONLY_ARCHIVE_VERIFIED; provider requests: 0; activation: NOT_AUTHORIZED")
+          except BaseException as exc:
+              print("READ_ONLY_PREFLIGHT_FAILED:", type(exc).__name__)
+              raise SystemExit(1) from None
+          PY
