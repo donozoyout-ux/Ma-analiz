@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
 import { dayKey, read } from '@/lib/data'
 import { markets, type Fixture, type Publication } from '@/lib/paper-coupon'
-import { addTicket, availableFixtures, balance, decimalOdds, emptyWallet, estimate, makePick, moneyInput, readWallet, settleWallet, type Pick, type Wallet } from '@/lib/virtual-wallet'
+import { addTicket, availableFixtures, balance, chronologicalExample, decimalOdds, emptyWallet, estimate, makePick, moneyInput, readWallet, settleWallet, type Pick, type Wallet } from '@/lib/virtual-wallet'
 
 const key='mac-analisti-virtual-wallet-v1'
 const tl=new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'})
@@ -91,6 +91,7 @@ export default function VirtualCoupon(){
   const validSelected=selected.filter(p=>rows.some(f=>f.id===p.id&&f.home_team===p.home&&f.away_team===p.away
     &&f.league_id===p.league&&Date.parse(f.kickoff_time??f.kickoff_utc??'')===p.kickoff))
   const cents=moneyInput(stake), calculation=cents===null?null:estimate(validSelected,cents,now)
+  const example=chronologicalExample(fixtures??[],now)
   const remaining=balance(wallet)
   const locked=wallet.tickets.filter(t=>t.result==='pending').reduce((sum,t)=>sum+t.stake,0)
   function choose(p:Pick){
@@ -133,6 +134,7 @@ export default function VirtualCoupon(){
     <div className="flex flex-wrap items-center gap-2">
       {[0,1].map(n=><button className={button} key={n} aria-pressed={offset===n} onClick={()=>setOffset(n)}>{n===0?'Bugün':'Yarın'}</button>)}
       <button className={button} onClick={()=>setAttempt(n=>n+1)}>Veriyi yenile</button>
+      <button className={button} disabled={!example.length} onClick={()=>{setSelected(example);setEditor(null);setNotice("İlk iki oranı bulunan maç için MS 1 hesaplama örneği seçildi; performans önerisi değildir.")}}>Otomatik hesaplama örneği</button>
       <span className="text-xs text-muted-foreground">İddaa.com otomatik oran akışı bağlı değil.</span>
     </div>
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
