@@ -53,7 +53,13 @@ jobs:
         working-directory: backend
         env:
           BZZOIRO_API_KEY: ${{ secrets.BZZOIRO_API_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
           MA_ANALIZ_STORAGE_MODE: r2_only
+          MA_ANALIZ_V6610: '1'
+          MA_ANALIZ_V72_MANIFEST_SHA: fa8bed7ce653704d27a7f459d58debf2ccd61042269575ccb58a39ec9acdfe82
           MA_ANALIZ_R2_READ_ONLY: '1'
         run: |
           python - <<'PY'
@@ -67,6 +73,27 @@ jobs:
               now = datetime.now(IST)
               rows = collect(p,"uefa.ecl",now.date(),now)
               print(json.dumps({"status":"REAL_SOURCE_READ","league":"uefa.ecl","dates":dict(Counter(r["date"] for r in rows)),"match_count":len(rows),"requests":p.quota_status()["daily_request_count"],"r2_writes":0,"database_writes":0}))
+              if not rows:
+                  raise RuntimeError("NO_REAL_FIXTURES_TO_VERIFY")
+              from app.api import local_archive
+              from app.storage.v6610 import enabled
+              from app.archive import v72_views
+              from app.core.config import get_settings
+              assert enabled() and get_settings().r2_bucket == "sdfgdsgdg"
+              a = local_archive._candidate()
+              assert a is not None
+              parts = [part for part in a.parts if part["league"] == "uefa.ecl"]
+              assert parts, "CUP_ARCHIVE_MISSING"
+              verified = 0
+              windows = []
+              for row in rows:
+                  target = {**row,"league":"uefa.ecl"}
+                  history = list(v72_views.related(a,target))
+                  profiles = [local_archive._display_profile(history,target,side,now,bzzoiro=True) for side in ("home","away")]
+                  coverage = [team["samples"]["all-5"]["form"]["matches"] for team in profiles]
+                  windows.extend(coverage)
+                  verified += int(min(coverage)>=5)
+              print(json.dumps({"status":"REAL_R2_CUP_PROFILES","fixtures":len(rows),"teams_with_five":sum(v>=5 for v in windows),"matches_with_both_five":verified,"team_windows_min":min(windows),"team_windows_max":max(windows),"cup_archive_rows":sum(part["rows"] for part in parts),"r2_writes":0,"publishable":False}))
           finally:
               p.close()
           PY

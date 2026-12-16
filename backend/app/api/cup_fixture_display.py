@@ -166,6 +166,10 @@ def extend_report(report, day, now, *, cache=None, only=None):
         if any(row["id"] in ids for row in scoped):
             failures.append({"league_id":league,"reason":"CUP_DISPLAY_ID_CONFLICT"})
             continue
-        rows.extend(dict(row) for row in scoped)
+        for original in scoped:
+            row = dict(original)
+            if row["status"] in LIVE and now-instant(row["source_observed_at"]) > timedelta(minutes=3):
+                row["live_score_status"] = "STALE"
+            rows.append(row)
         ids.update(row["id"] for row in scoped)
     return {**report, "matches":rows, "failures":failures}

@@ -38,11 +38,11 @@ export default function OverviewPage() {
   function fixtureLabel(key:string, n:number) {
     const state=leagueCoverage[0]?.[key]
     if(failed)return 'Bülten alınamadı'
+    if(isCupLeague(key) && !n && tomorrow.some(m=>m.leagueKey===key))return tomorrow.filter(m=>m.leagueKey===key).length+' maç yarın'
     if(!loaded)return 'Bülten bekleniyor'
     if(state==='SOURCE_BLOCKED')return 'Fikstür kaynağı kapalı'
     if(state==='PARTIAL')return n+' kayıt · kapsam eksik'
     if(n)return n+' maç bültende'
-    if(isCupLeague(key) && tomorrow.some(m=>m.leagueKey===key))return tomorrow.filter(m=>m.leagueKey===key).length+' maç yarın'
     if(state==='SOURCE_UNAVAILABLE')return 'Fikstür alınamadı'
     if(state==='SCHEDULE_CONFLICT')return 'Fikstür uyuşmazlığı'
     return 'Fikstür doğrulanmadı'
