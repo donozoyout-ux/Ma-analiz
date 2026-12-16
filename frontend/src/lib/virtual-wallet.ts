@@ -57,9 +57,9 @@ export function estimate(picks:Pick[],stake:number,now:number){
   if(!Number.isSafeInteger(stake)||stake<=0||stake>MAX_AMOUNT||picks.length<1||picks.length>5
     ||new Set(picks.map(p=>p.id)).size!==picks.length||picks.some(p=>!validPick(p,now)))return null
   // Multiply fixed-point decimal odds and round the return once to the nearest kuruş.
-  const numerator=picks.reduce((p,l)=>p*BigInt(Math.round(l.odds*10000)),1n)
-  const denominator=10000n**BigInt(picks.length)
-  const gross=Number((BigInt(stake)*numerator+denominator/2n)/denominator)
+  const numerator=picks.reduce((p,l)=>p*BigInt(Math.round(l.odds*10000)),BigInt(1))
+  const denominator=BigInt(10000)**BigInt(picks.length)
+  const gross=Number((BigInt(stake)*numerator+denominator/BigInt(2))/denominator)
   if(!Number.isSafeInteger(gross)||gross>MAX_RETURN)return null
   return {totalOdds:Number(numerator)/Number(denominator),gross,net:gross-stake}
 }
