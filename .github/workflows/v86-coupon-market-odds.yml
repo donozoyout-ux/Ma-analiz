@@ -1,59 +1,54 @@
-name: V86 Free odds integration check
+name: V86 Pre-match odds checks
 on:
   push:
     branches: ['codex/v86-coupon-market-odds']
 permissions:
   contents: read
 jobs:
-  verify:
+  backend:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Check free pre-match coverage without writing any data
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt
+      - run: python -m pytest -q tests/test_v86_prematch_odds.py tests/test_v84_cup_fixture_display.py tests/test_v722_public_views.py tests/test_v781_live_scores.py tests/test_local_archive.py
+        working-directory: backend
+      - name: Verify upcoming Conference League coverage with the free read-only API
+        working-directory: backend
         env:
           BZZOIRO_API_KEY: ${{ secrets.BZZOIRO_API_KEY }}
         run: |
           python - <<'PY'
-          from datetime import datetime, timedelta, timezone
-          from urllib.request import Request, build_opener, HTTPRedirectHandler
-          from urllib.error import HTTPError
-          import os, json, re, time
-          class NoRedirect(HTTPRedirectHandler):
-              def redirect_request(self,*args):
-                  return None
-          def read(path):
-              req=Request("https://sports.bzzoiro.com/api/v2/"+path,headers={"Authorization":"Token "+os.environ["BZZOIRO_API_KEY"],"Accept":"application/json"})
-              with build_opener(NoRedirect()).open(req,timeout=8) as res:
-                  left=re.search(r'r=(\d+)',res.headers.get("RateLimit",""))
-                  assert left and int(left[1])>1500, "QUOTA_RESERVE"
-                  print("remaining",left[1])
-                  return json.loads(res.read(2000000))
-          now=datetime.now(timezone.utc)
-          nextday=(now+timedelta(hours=27)).date()
-          event=read(f"events/?league_id=83&season_id=1606&date_from={now.date()}&date_to={nextday}&limit=200")
-          rows=[r for r in event['results'] if r['status'].lower() in ('notstarted','scheduled','not_started','upcoming')]
-          print("events",len(rows),"fields",sorted(rows[0].keys()) if rows else [])
-          ids={r['id'] for r in rows}
-          if rows:
+          import time
+          from datetime import datetime,timedelta
+          from app.api import prematch_odds as odds
+          from app.api.cup_fixture_display import collect, BASE, IST
+          from app.providers.bzzoiro import BzzoiroProvider
+          p=BzzoiroProvider(base_url=BASE,timeout_seconds=6,daily_request_limit=1,cache_enabled=False)
+          now=datetime.now(IST)
+          try:
+              rows=collect(p,"uefa.ecl",now.date(),now)
+          finally:
+              p.close()
+          day=now.date()+timedelta(days=1)
+          rows=[f for f in rows if f["date"]==day.isoformat()][:20]
+          if not rows:
+              print("NO_UPCOMING_CUP_SAMPLE")
+              exit()
+          cache=odds.DisplayOdds()
+          end=time.monotonic()+95
+          while True:
+              data,state=cache.view(day,rows,datetime.now(IST),{})
+              if state!="LOADING" or time.monotonic()>end:
+                  break
               time.sleep(1)
-              batch=read("odds/?league_id=83&season_id=1606&market=1x2&bookmaker_slug=consensus&is_live=false&limit=200")
-              subset=[r for r in batch["results"] if r.get('event_id') in ids]
-              print('batch coverage', len(subset), len({r['event_id'] for r in subset}), 'schema', sorted(batch['results'][0]) if batch['results'] else [])
-              if subset:
-                  r=subset[0]
-                  print('batch types',{k:type(v).__name__ for k,v in r.items()},'market keys',[r.get(k) for k in ['market','outcome','is_live','period','bookmaker_slug','updated_at']])
-              time.sleep(1)
-              single=read("events/"+str(int(rows[0]['id']))+"/odds/")
-              print("single fields",sorted(single.keys()),'odds types',{k:type(v).__name__ for k,v in (single.get('odds') or {}).items()},'last update',single.get("last_update_at"))
+          print("COVERAGE",len(rows),len(data),state,"GETS",cache.used)
+          for fields in [('home_win','draw','away_win'),('under_25_goals','over_25_goals'),('btts_no','btts_yes')]:
+              print(fields[0],sum(all(s["latest"]["odds"][k] is not None for k in fields) for s in data.values()))
+          assert data and state=="IDLE", "MISSING_REAL_COVERAGE"
           PY
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: '22'
-      - name: Read installed Next client component guide
-        working-directory: frontend
-        run: |
-          npm ci --ignore-scripts --no-fund --no-audit
-          find node_modules/next/dist/docs -name '*use-client.md' -exec cat {} \;

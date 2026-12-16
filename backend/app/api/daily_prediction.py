@@ -517,7 +517,10 @@ def daily_fixture_feed(day: date, odds: bool = False):
         raise HTTPException(422,detail="ODDS_LIST_DAY_SCOPE")
     from app.api.v742_odds_list import view
     status, summaries = view(day.isoformat(),report["matches"])
-    return {**report,"odds_status":status,"matches":[{**r,"odds_summary":summaries.get(r["id"])} for r in report["matches"]]}
+    from app.api.prematch_odds import supplement
+    summaries, refresh_state = supplement(day, report["matches"], now, summaries)
+    return {**report, "odds_status":status, "odds_refresh":refresh_state,
+            "matches":[{**r,"odds_summary":summaries.get(r["id"])} for r in report["matches"]]}
 
 
 @feed_router.get("/daily")
