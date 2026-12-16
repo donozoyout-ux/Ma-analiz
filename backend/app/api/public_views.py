@@ -89,6 +89,8 @@ def display(path, body):
         if "odds_status" in body:
             from app.jobs.v74_consensus_pilot import FIELDS
             result["odds_status"]=body["odds_status"]
+            if body.get("odds_refresh") in ("IDLE", "LOADING", "PAUSED", "DISABLED"):
+                result["odds_refresh"] = body["odds_refresh"]
             for r,safe in zip(body["matches"],result["matches"]):
                 s=r.get("odds_summary")
                 if s:
