@@ -111,7 +111,7 @@ export default function OddsFixturesPage(){
         <div className="flex w-full min-w-0 max-w-full flex-col gap-4 xl:col-span-9" data-v74-fixtures="">
           {groups.length?groups.map(([lg,ms])=><MatchTable key={lg} league={lg} matches={ms} market={market}/>):
             <Panel className="p-6 text-center text-sm text-muted-foreground">{dayFailed?'Günlük bülten alınamadı.':!dayLoaded?'Maç bülteni yükleniyor…':'Seçilen tarih ve ligde maç bulunamadı.'}</Panel>}
-          <p className="text-xs leading-relaxed text-muted-foreground">Üst değer ilk, alt değer son doğrulanmış gözlemdir. Kesin açılış/kapanış değildir. Eksik veriler boş kalır. {oddsStatus==='ARCHIVE_UNAVAILABLE'?'Oran arşivi doğrulanamadı.':!count?'Bu seçimde doğrulanmış oran kaydı yok.':''}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">Üst değer ilk, alt değer son doğrulanmış gözlemdir. Kesin açılış/kapanış değildir. Eksik veriler boş kalır. {oddsStatus==='LOADING'?'Maç öncesi oranlar yükleniyor…':oddsStatus==='ARCHIVE_UNAVAILABLE'?'Oran arşivi doğrulanamadı.':!count?'Bu seçimde doğrulanmış oran kaydı yok.':''}</p>
         </div>
         <aside className="flex min-w-0 flex-col gap-4 self-start xl:col-span-3">
           {([{title:'En çok düşen oranlar',items:ranked.down,Icon:TrendingDown,tone:'text-primary'},{title:'En çok yükselen oranlar',items:ranked.up,Icon:TrendingUp,tone:'text-destructive'}]).map(({title,items,Icon,tone})=><Panel key={title} className="min-w-0"><PanelHeader title={title} description="Seçilen pazar · ilk ve son gözlem"/>

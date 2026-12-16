@@ -21,11 +21,19 @@ def exercise(browser,width):
     obs={"observed_at":stamp,"provider_last_polled_at":stamp,"odds":{"home_win":1.8}}
     fixtures=[{"id":"test-a","date":tomorrow.isoformat(),"league_id":"uefa.ecl","home_team":"Test Ev A","away_team":"Test Dep A","status":"SCHEDULED","kickoff_time":kickoff.isoformat(),"score":None,"odds_summary":{"first":obs,"latest":obs,"observations":1,"distinct_polls":1}},
               {"id":"test-b","date":tomorrow.isoformat(),"league_id":"uefa.ecl","home_team":"Test Ev B","away_team":"Test Dep B","status":"SCHEDULED","kickoff_time":kickoff.isoformat(),"score":None}]
+    tomorrow_calls=[]
     def intercept(route):
         assert route.request.method=="GET"
         u=urlsplit(route.request.url)
         if u.path.endswith("/fixtures/daily"):
-            route.fulfill(json={"matches":fixtures if parse_qs(u.query).get("day")==[tomorrow.isoformat()] else []})
+            if parse_qs(u.query).get("day")!=[tomorrow.isoformat()]:
+                route.fulfill(json={"matches":[]})
+                return
+            tomorrow_calls.append(True)
+            if len(tomorrow_calls)==1:
+                route.fulfill(json={"matches":[{**fixtures[0],"odds_summary":None},fixtures[1]],"odds_refresh":"LOADING"})
+            else:
+                route.fulfill(json={"matches":fixtures,"odds_refresh":"IDLE"})
         elif u.path.endswith("/v6/daily/predictions"):
             route.fulfill(json={"status":"EXPERIMENTAL","storage":"R2_VERIFIED","publishable":False,"predictions":[]})
         else: route.fulfill(json={})
@@ -38,10 +46,19 @@ def exercise(browser,width):
         page.get_by_role("button",name="Yarın",exact=True).click()
         a=page.get_by_role("button",name="Test Ev A Test Dep A Maç sonucu 1",exact=True)
         expect(a).to_be_visible()
+        expect(a).to_contain_text("1,80",timeout=15000)
+        expect(page.get_by_text("Piyasa oranları yükleniyor…")).to_have_count(0)
+        expect(page.get_by_text("Bzzoiro · Son kontrol",exact=False)).to_be_visible()
+        page.get_by_role("button",name="Kendi oranımı gir").click()
+        a.click()
+        expect(page.get_by_label("Senaryo oranı",exact=True)).to_be_visible()
+        page.get_by_role("button",name="Vazgeç").click()
+        page.get_by_role("button",name="Piyasa oranlarını kullan").click()
         a.click()
         page.get_by_role("button",name="Test Ev B Test Dep B Maç sonucu 1",exact=True).click()
         page.get_by_label("Senaryo oranı",exact=True).fill("2,10")
         page.get_by_role("button",name="Seç",exact=True).click()
+        expect(page.get_by_text("3,78",exact=True)).to_be_visible()
         page.get_by_label("Kupon tutarı (sanal TL)").fill("100")
         expect(page.get_by_text("Tümü tutarsa sanal dönüş")).to_be_visible()
         expect(page.get_by_text("₺378,00",exact=True)).to_be_visible()

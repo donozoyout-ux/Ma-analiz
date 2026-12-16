@@ -4,6 +4,7 @@ import { publishedMatch, usePublications } from './v0-predictions'
 import { useEffect, useState } from 'react'
 import type { OddsHistory } from './odds-history'
 import type { OddsSummary } from './odds-list'
+import { watchFixtureOdds } from './fixture-odds'
 
 export type FormResult = 'G' | 'B' | 'M'
 export type DayBucket = 'bugun' | 'yarin' | 'hafta' | 'arsiv'
@@ -177,11 +178,25 @@ export function useFeed(detail = false, week = false) {
   const [leagueCoverage,setLeagueCoverage]=useState<Record<number,Record<string,string>>>({})
   useEffect(() => {
     let active = true
+    const watches:(()=>void)[]=[]
     const full = detail && !['/mac-analisti', '/oran-analizi', '/oran-analizi/maclar'].includes(location.pathname)
     for (const offset of week ? [0, 1, 2, 3, 4, 5, 6] : detail ? [0, 1] : [0]) {
       const day = dayKey(offset)
       const odds=location.pathname==='/oran-analizi/maclar'&&offset<=1
-      read<{ matches: Fixture[];odds_status?:string;league_coverage?:{league_id:string;status:string}[] }>('fixtures/daily?day=' + day + (odds?'&odds=true':''))
+      if(odds){
+        watches.push(watchFixtureOdds<Fixture>(day,body=>{
+          if(!active)return
+          const rows=body.matches.filter(f=>f.date===day&&!f.schedule_conflict)
+            .sort((a,b)=>(a.kickoff_time??'Z').localeCompare(b.kickoff_time??'Z'))
+          setDays(prev=>({...prev,[offset]:rows}))
+          setOddsStatuses(prev=>({...prev,[offset]:body.odds_refresh==='LOADING'?'LOADING':body.odds_status??'NO_PIN'}))
+          setLeagueCoverage(prev=>({...prev,[offset]:Object.fromEntries((body.league_coverage??[]).map(r=>[r.league_id,r.status]))}))
+          if(offset===0)setFailed(false)
+          else setTomorrowFailed(false)
+        },()=>{if(!offset)setFailed(true);else setTomorrowFailed(true)}))
+        continue
+      }
+      read<{ matches: Fixture[];odds_status?:string;league_coverage?:{league_id:string;status:string}[] }>('fixtures/daily?day=' + day)
         .then(async (body) => {
           const rows = body.matches
             .filter((m) => m.date === day && !m.schedule_conflict)
@@ -189,7 +204,6 @@ export function useFeed(detail = false, week = false) {
           if (!active) return
           setDays((prev) => ({ ...prev, [offset]: rows }))
           setLeagueCoverage(prev=>({...prev,[offset]:Object.fromEntries((body.league_coverage??[]).map(r=>[r.league_id,r.status]))}))
-          if(odds)setOddsStatuses(prev=>({...prev,[offset]:body.odds_status??'NO_PIN'}))
           if (!full || offset > 1) return
           for (const row of rows) {
             if (!active) return
@@ -214,16 +228,14 @@ export function useFeed(detail = false, week = false) {
         .catch(() => {})
     // Refresh the display only; do not repeat the historical analysis requests.
     const timer = window.setInterval(() => {
-      if (!active || document.hidden) return
+      if (!active || document.hidden || watches.length) return
       const day = dayKey()
-      const odds=location.pathname==='/oran-analizi/maclar'
-      read<{matches:Fixture[];odds_status?:string;league_coverage?:{league_id:string;status:string}[]}>('fixtures/daily?day='+day+(odds?'&odds=true':''))
+      read<{matches:Fixture[];odds_status?:string;league_coverage?:{league_id:string;status:string}[]}>('fixtures/daily?day='+day)
         .then(body=>{
           if(!active)return
           setDays(prev=>({...prev,0:body.matches.filter(m=>m.date===day&&!m.schedule_conflict)
             .sort((a,b)=>(a.kickoff_time??'Z').localeCompare(b.kickoff_time??'Z'))}))
           setLeagueCoverage(prev=>({...prev,0:Object.fromEntries((body.league_coverage??[]).map(r=>[r.league_id,r.status]))}))
-          if(odds)setOddsStatuses(prev=>({...prev,0:body.odds_status??'NO_PIN'}))
           setFailed(false)
         }).catch(()=>{
           if(active)setDays(prev=>({...prev,0:(prev[0]??[]).map(r=>r.live_score_observed_at?{...r,live_score_status:'STALE'}:r)}))
@@ -236,6 +248,7 @@ export function useFeed(detail = false, week = false) {
       .catch(() => {})
     return () => {
       active = false
+      watches.forEach(stop=>stop())
       window.clearInterval(timer)
     }
   }, [detail, week])

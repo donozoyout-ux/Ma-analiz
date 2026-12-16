@@ -1,13 +1,14 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
 import { dayKey, read } from '@/lib/data'
+import { watchFixtureOdds } from '@/lib/fixture-odds'
 import { markets, type Fixture, type Publication } from '@/lib/paper-coupon'
 import { addTicket, availableFixtures, balance, chronologicalExample, decimalOdds, emptyWallet, estimate, makePick, moneyInput, readWallet, settleWallet, type Pick, type Wallet } from '@/lib/virtual-wallet'
 
 const key='mac-analisti-virtual-wallet-v1'
 const tl=new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'})
-const fmt=new Intl.NumberFormat('tr-TR',{maximumFractionDigits:4})
+const fmt=new Intl.NumberFormat('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:4})
 const dateFmt=(ms:number)=>new Date(ms).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'})
 const money=(cents:number)=>tl.format(cents/100)
 const names:Record<string,string>={'uefa.ecl':'Konferans Ligi','uefa.el':'Avrupa Ligi','uefa.cl':'Şampiyonlar Ligi','en.pl':'Premier League','de.bl1':'Bundesliga','it.1':'Serie A','es.1':'La Liga','fr.1':'Ligue 1','be.1':'Pro League'}
@@ -19,10 +20,14 @@ type PredResponse={predictions:Publication[];status:string;storage?:string;publi
 
 export default function VirtualCoupon(){
   const [offset,setOffset]=useState(0)
+  const initialDay=useRef(true)
   const [now,setNow]=useState(0)
   const [attempt,setAttempt]=useState(0)
   const [fixtures,setFixtures]=useState<Fixture[]|null>(null)
   const [failed,setFailed]=useState(false)
+  const [refresh,setRefresh]=useState('')
+  const [manual,setManual]=useState(false)
+  const day=dayKey(offset)
   const [preds,setPreds]=useState<Publication[]>([])
   const [wallet,setWallet]=useState<Wallet>(emptyWallet)
   const [ready,setReady]=useState(false)
@@ -49,21 +54,36 @@ export default function VirtualCoupon(){
   },[])
   useEffect(()=>{
     let active=true
-    const day=dayKey(offset)
-    setFixtures(null);setFailed(false);setLeague('all');setSelected([]);setEditor(null)
-    read<{matches:Fixture[]}>('fixtures/daily?day='+day+'&odds=true')
-      .catch(()=>read<{matches:Fixture[]}>('fixtures/daily?day='+day))
-      .then(r=>{if(active)setFixtures(r.matches.filter(f=>f.date===day))})
-      .catch(()=>{if(active)setFailed(true)})
-    return()=>{active=false}
-  },[offset,attempt])
+    setFailed(false);setRefresh('LOADING')
+    let hadData=false
+    const stop=watchFixtureOdds<Fixture>(day,r=>{
+      hadData=true
+      setFailed(false);setRefresh(r.odds_refresh??'IDLE')
+      const listed=r.matches.filter(f=>f.date===day)
+      if(initialDay.current){
+        initialDay.current=false
+        if(day===dayKey()&&!availableFixtures(listed,Date.now()).length){setOffset(1);return}
+      }
+      setFixtures(listed)
+    },()=>{
+      if(!active)return
+      setRefresh('ERROR')
+      if(!hadData)read<{matches:Fixture[]}>('fixtures/daily?day='+day)
+        .then(r=>{if(active&&!hadData)setFixtures(r.matches.filter(f=>f.date===day))})
+        .catch(()=>{if(active&&!hadData)setFailed(true)})
+    })
+    return()=>{active=false;stop()}
+  },[day,attempt])
+  useEffect(()=>{
+    setFixtures(null);setLeague('all');setSelected([]);setEditor(null);setNotice('')
+  },[day])
   useEffect(()=>{
     let active=true
-    const refresh=()=>read<PredResponse>('v6/daily/predictions?recent=true')
+    const refreshPredictions=()=>read<PredResponse>('v6/daily/predictions?recent=true')
       .then(p=>{if(active)setPreds(p.status==='EXPERIMENTAL'&&p.storage==='R2_VERIFIED'&&p.publishable===false&&Array.isArray(p.predictions)?p.predictions:[])})
       .catch(()=>{if(active)setPreds([])})
-    void refresh()
-    const timer=window.setInterval(refresh,65000)
+    void refreshPredictions()
+    const timer=window.setInterval(refreshPredictions,65000)
     return()=>{active=false;clearInterval(timer)}
   },[attempt])
   function changeWallet(fn:(w:Wallet)=>Wallet|null){
@@ -90,8 +110,16 @@ export default function VirtualCoupon(){
     (f.home_team+' '+f.away_team).toLocaleLowerCase('tr-TR').includes(search.trim().toLocaleLowerCase('tr-TR')))
   const validSelected=selected.filter(p=>rows.some(f=>f.id===p.id&&f.home_team===p.home&&f.away_team===p.away
     &&f.league_id===p.league&&Date.parse(f.kickoff_time??f.kickoff_utc??'')===p.kickoff))
-  const cents=moneyInput(stake), calculation=cents===null?null:estimate(validSelected,cents,now)
-  const example=chronologicalExample(fixtures??[],now)
+  const stale=selected.length!==validSelected.length||validSelected.some(p=>{
+    if(p.source==='manual')return false
+    const f=rows.find(f=>f.id===p.id)
+    const latest=f&&makePick(f,p.market,p.index,now)
+    return !latest||latest.odds!==p.odds||refresh==='ERROR'
+  })
+  const cents=moneyInput(stake), calculation=cents===null||stale?null:estimate(validSelected,cents,now)
+  const total=stale?null:estimate(validSelected,1,now)?.totalOdds
+  const example=chronologicalExample(visible,now)
+  const coverage=visible.filter(f=>markets[market].options.every((_,i)=>makePick(f,market,i,now))).length
   const remaining=balance(wallet)
   const locked=wallet.tickets.filter(t=>t.result==='pending').reduce((sum,t)=>sum+t.stake,0)
   function choose(p:Pick){
@@ -107,14 +135,14 @@ export default function VirtualCoupon(){
   }
   function save(){
     const stamp=Date.now()
-    if(cents===null||!estimate(validSelected,cents,stamp))return
+    if(stale||cents===null||!estimate(validSelected,cents,stamp))return
     // Recheck identity, eligibility and observed odds at commit time.
     const fresh=availableFixtures(fixtures??[],stamp)
     const picks=validSelected.map(p=>{
       const f=fresh.find(f=>f.id===p.id)
       if(!f)return null
       const check=makePick(f,p.market,p.index,stamp,p.source==='manual'?String(p.odds):undefined)
-      return check&&check.odds===p.odds&&check.observedAt===p.observedAt?check:null
+      return check&&check.odds===p.odds?check:null
     })
     if(picks.some(p=>p===null)){setNotice('Maç veya oran değişti; seçimleri yenileyin.');return}
     const ok=changeWallet(w=>addTicket(w,{id:crypto.randomUUID(),createdAt:stamp,stake:cents,picks:picks as Pick[],result:'pending'}))
@@ -132,14 +160,18 @@ export default function VirtualCoupon(){
       </label><button className={button} disabled={moneyInput(starting)===null} onClick={start}>Sanal bakiye oluştur</button>
     </div><p className="mt-2 text-xs text-muted-foreground">Yalnızca bu tarayıcıda bir kez tanımlanır; herhangi bir ödeme yapılmaz.</p></Panel>}
     <div className="flex flex-wrap items-center gap-2">
-      {[0,1].map(n=><button className={button} key={n} aria-pressed={offset===n} onClick={()=>setOffset(n)}>{n===0?'Bugün':'Yarın'}</button>)}
+      {[0,1].map(n=><button className={button} key={n} aria-pressed={offset===n} onClick={()=>{initialDay.current=false;setOffset(n)}}>{n===0?'Bugün':'Yarın'}</button>)}
       <button className={button} onClick={()=>setAttempt(n=>n+1)}>Veriyi yenile</button>
-      <button className={button} disabled={!example.length} onClick={()=>{setSelected(example);setEditor(null);setNotice("İlk iki oranı bulunan maç için MS 1 hesaplama örneği seçildi; performans önerisi değildir.")}}>Otomatik hesaplama örneği</button>
-      <span className="text-xs text-muted-foreground">İddaa.com otomatik oran akışı bağlı değil.</span>
+      <button className={button} disabled={!example.length||manual||market!=='1X2'||refresh==='ERROR'} onClick={()=>{setSelected(example);setEditor(null);setNotice("Oranı bulunan ilk iki maçla MS 1 hesaplama örneği oluşturuldu.")}}>Otomatik hesaplama örneği</button>
+      <button className={button} aria-pressed={manual} onClick={()=>{setEditor(null);setManual(v=>!v)}}>{manual?'Piyasa oranlarını kullan':'Kendi oranımı gir'}</button>
     </div>
     <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       <Panel>
-        <PanelHeader title="Maç ve oran listesi" description="Başlamamış maçlar. Kayıtlı piyasa gözlemi veya elle girilen senaryo oranı."/>
+        <PanelHeader title="Maç ve oran listesi" description={manual?'Elle giriş açık. Gördüğünüz bir oranı seçiminize yazabilirsiniz.':'Bzzoiro piyasa ortalamaları · Maç öncesi veriler. İddaa.com’a özel oranlar bağlı değil.'}/>
+        {fixtures!==null&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 text-xs">
+          <span className="font-medium">{markets[market].label} · {coverage}/{visible.length} maçta tüm oranlar</span>
+          <span className="text-muted-foreground">{!markets[market].fields.length?'Bu pazar için elle oran girilebilir.':refresh==='LOADING'?'Piyasa oranları yükleniyor…':refresh==='ERROR'?'Oranlar yenilenemedi. Tekrar deneyin.':refresh==='PAUSED'?'Kaynak sorguları duraklatıldı.':coverage<visible.length?'Eksik oranlar elle girilebilir.':'Saatler TSİ'}</span>
+        </div>}
         <div className="grid gap-2 border-b p-4 sm:grid-cols-3">
           <input aria-label="Takım ara" placeholder="Takım ara" className={input} value={search} onChange={e=>setSearch(e.target.value)}/>
           <select aria-label="Lig süz" className={input} value={league} onChange={e=>setLeague(e.target.value)}><option value="all">Tüm ligler</option>{leagues.map(l=><option key={l} value={l}>{names[l]??l}</option>)}</select>
@@ -149,17 +181,19 @@ export default function VirtualCoupon(){
           const picked=validSelected.find(p=>p.id===f.id)
           const disabled=validSelected.length>=5&&!picked
           const spec=markets[market]
-          return <article key={f.id} className="border-b p-4 last:border-0">
+          const polled=spec.options.some((_,i)=>makePick(f,market,i,now))?f.odds_summary?.latest.provider_last_polled_at:null
+          return <article data-fixture={f.id} key={f.id} className="border-b p-4 last:border-0">
             <p className="text-xs text-muted-foreground">{names[f.league_id]??f.league_id} · {dateFmt(Date.parse(f.kickoff_time??f.kickoff_utc??''))}</p>
             <h3 className="my-1 font-semibold">{f.home_team} – {f.away_team}</h3>
+            {polled&&<p className="mb-2 text-xs text-muted-foreground">Bzzoiro · Son kontrol {dateFmt(Date.parse(polled))}</p>}
             <div className="grid gap-2" style={{gridTemplateColumns:'repeat('+spec.options.length+',minmax(0,1fr))'}}>
               {spec.options.map((option,index)=>{
                 const p=makePick(f,market,index,now)
                 return <button key={index} disabled={disabled} className={button+' flex flex-col items-center gap-1'} aria-label={f.home_team+' '+f.away_team+' '+spec.label+' '+option}
                   aria-pressed={picked?.market===market&&picked.index===index}
-                  onClick={()=>p?choose(p):setEditor({f,market,index,value:''})}>
+                  onClick={()=>p&&!manual&&refresh!=='ERROR'?choose(p):setEditor({f,market,index,value:''})}>
                   <span className="text-xs text-muted-foreground">{option}</span><span className="font-semibold">{p?fmt.format(p.odds):'—'}</span>
-                  <span className="text-[10px] text-muted-foreground">{p?'Gözlem':'Elle gir'}</span>
+                  <span className="text-[10px] text-muted-foreground">{manual||refresh==='ERROR'?'Elle gir':p?'Piyasa':refresh==='LOADING'&&spec.fields.length?'Bekleniyor':'Elle gir'}</span>
                 </button>
               })}
             </div>
@@ -174,15 +208,16 @@ export default function VirtualCoupon(){
       <Panel className="lg:sticky lg:top-4">
         <PanelHeader title="Sanal kupon" description="1–5 farklı maç · maç başına tek seçim"/>
         <div className="space-y-3 p-4">
+          {stale&&<p className="text-sm font-medium" role="alert">Maç veya oran değişti. Güncel oranı tekrar seçin ya da kuponu temizleyin.</p>}
           {!validSelected.length&&<p className="text-sm text-muted-foreground">Listeden seçim ekleyin.</p>}
           {validSelected.map(p=><div className="rounded-lg border p-3 text-sm" key={p.id}>
             <div className="flex items-start justify-between gap-2"><p className="font-medium">{p.home} – {p.away}</p><button className="text-xs underline" onClick={()=>setSelected(old=>old.filter(s=>s.id!==p.id))}>Kaldır</button></div>
             <p>{markets[p.market].label} · {markets[p.market].options[p.index]} · <strong>{fmt.format(p.odds)}</strong></p>
-            <p className="text-xs text-muted-foreground">{p.source==='manual'?'Kullanıcı senaryosu':'Piyasa gözlemi · '+dateFmt(Date.parse(p.observedAt!))}</p>
+            <p className="text-xs text-muted-foreground">{p.source==='manual'?'Kullanıcı senaryosu':'Bzzoiro · Alındı '+dateFmt(Date.parse(p.observedAt!))}</p>
           </div>)}
           <label className="flex flex-col gap-1 text-sm font-medium">Kupon tutarı (sanal TL)<input className={input} inputMode="decimal" placeholder="Örn. 100" value={stake} onChange={e=>setStake(e.target.value)}/></label>
           <dl className="space-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
-            <div className="flex justify-between"><dt>Toplam oran</dt><dd className="font-semibold">{calculation?fmt.format(calculation.totalOdds):'—'}</dd></div>
+            <div className="flex justify-between"><dt>Toplam oran</dt><dd className="font-semibold">{total?fmt.format(total):'—'}</dd></div>
             <div className="flex justify-between"><dt>Tümü tutarsa sanal dönüş</dt><dd className="font-semibold">{calculation?money(calculation.gross):'—'}</dd></div>
             <div className="flex justify-between"><dt>Tümü tutarsa net fark</dt><dd>{calculation?money(calculation.net):'—'}</dd></div>
             <div className="flex justify-between"><dt>Tutmazsa sanal kayıp</dt><dd>{calculation?money(-cents!):'—'}</dd></div>
@@ -200,7 +235,7 @@ export default function VirtualCoupon(){
         return <article key={t.id} className="border-b p-4 last:border-0">
           <div className="flex flex-wrap justify-between gap-2"><h3 className="font-semibold">{dateFmt(t.createdAt)} · {t.picks.length} maç</h3><span className="rounded border px-2 py-1 text-xs">{t.result==='won'?'Tuttu':t.result==='lost'?'Tutmadı':'Sonuç bekleniyor'}</span></div>
           <p className="mt-2 text-sm">Tutar {money(t.stake)} · Toplam oran {e?fmt.format(e.totalOdds):'—'} · Olası dönüş {e?money(e.gross):'—'}</p>
-          {t.picks.map(p=><p key={p.id} className="mt-1 text-xs text-muted-foreground">{p.home} – {p.away} · {markets[p.market].label} {markets[p.market].options[p.index]} · {fmt.format(p.odds)} ({p.source==='manual'?'Senaryo':'Gözlem'})</p>)}
+          {t.picks.map(p=><p key={p.id} className="mt-1 text-xs text-muted-foreground">{p.home} – {p.away} · {markets[p.market].label} {markets[p.market].options[p.index]} · {fmt.format(p.odds)} ({p.source==='manual'?'Elle girildi':'Piyasa gözlemi'})</p>)}
         </article>
       })}
     </Panel>

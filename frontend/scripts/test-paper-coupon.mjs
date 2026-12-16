@@ -100,3 +100,21 @@ test('verified settlement credits once and does not infer from unsigned or missi
  assert.equal(lost.tickets[0].result,'lost')
  assert.equal(balance(lost),90000)
 })
+
+test('real consensus market field order, manual overrides and chronological examples',()=>{
+  const stamp='2026-12-15T11:00:00Z'
+  const point={observed_at:stamp,provider_last_polled_at:stamp,odds:{
+    home_win:1.87, draw:3.15, away_win:4.25, under_25_goals:1.78, over_25_goals:2.12, btts_yes:1.88, btts_no:1.92}}
+  const a={...fixture('a'),odds_summary:{first:point,latest:point,observations:1,distinct_polls:1}}
+  const b={...fixture('b'),odds_summary:a.odds_summary}
+  for(const [market,expected] of [['1X2',[1.87,3.15,4.25]],['OVER_2_5',[1.78,2.12]],['BTTS',[1.92,1.88]]]){
+    expected.forEach((value,index)=>assert.equal(makePick(a,market,index,now).odds,value))
+  }
+  assert.equal(makePick(a,'1X2',0,now,'1,66').source,'manual')
+  assert.equal(makePick(a,'1X2',0,now,'1,66').odds,1.66)
+  assert.equal(makePick(a,'CORNERS_OVER_9.5',0,now),null)
+  assert.equal(makePick(a,'YELLOW_CARDS_OVER_3.5',1,now),null)
+  const example=chronologicalExample([a,b],now)
+  assert.equal(example.length,2)
+  assert.equal(estimate(example,10000,now).gross,34969)
+})

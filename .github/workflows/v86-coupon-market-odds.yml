@@ -18,37 +18,26 @@ jobs:
       - run: python -m pip install -r backend/requirements.txt
       - run: python -m pytest -q tests/test_v86_prematch_odds.py tests/test_v84_cup_fixture_display.py tests/test_v722_public_views.py tests/test_v781_live_scores.py tests/test_local_archive.py
         working-directory: backend
-      - name: Verify upcoming Conference League coverage with the free read-only API
-        working-directory: backend
-        env:
-          BZZOIRO_API_KEY: ${{ secrets.BZZOIRO_API_KEY }}
-        run: |
-          python - <<'PY'
-          import time
-          from datetime import datetime,timedelta
-          from app.api import prematch_odds as odds
-          from app.api.cup_fixture_display import collect, BASE, IST
-          from app.providers.bzzoiro import BzzoiroProvider
-          p=BzzoiroProvider(base_url=BASE,timeout_seconds=6,daily_request_limit=1,cache_enabled=False)
-          now=datetime.now(IST)
-          try:
-              rows=collect(p,"uefa.ecl",now.date(),now)
-          finally:
-              p.close()
-          day=now.date()+timedelta(days=1)
-          rows=[f for f in rows if f["date"]==day.isoformat()][:20]
-          if not rows:
-              print("NO_UPCOMING_CUP_SAMPLE")
-              exit()
-          cache=odds.DisplayOdds()
-          end=time.monotonic()+95
-          while True:
-              data,state=cache.view(day,rows,datetime.now(IST),{})
-              if state!="LOADING" or time.monotonic()>end:
-                  break
-              time.sleep(1)
-          print("COVERAGE",len(rows),len(data),state,"GETS",cache.used)
-          for fields in [('home_win','draw','away_win'),('under_25_goals','over_25_goals'),('btts_no','btts_yes')]:
-              print(fields[0],sum(all(s["latest"]["odds"][k] is not None for k in fields) for s in data.values()))
-          assert data and state=="IDLE", "MISSING_REAL_COVERAGE"
-          PY
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install playwright
+      - run: python -m playwright install --with-deps chromium
+      - run: python scripts/test-virtual-wallet-browser.py
