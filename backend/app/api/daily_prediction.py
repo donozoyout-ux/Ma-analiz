@@ -507,6 +507,8 @@ def nearby_fixtures(day, now, *, reads=None):
 def daily_fixture_feed(day: date, odds: bool = False):
     now = datetime.now(ISTANBUL)
     report = with_active_fixtures(nearby_fixtures(day, now), day, now)
+    from app.api.cup_fixture_display import extend_report
+    report = extend_report(report, day, now)
     from app.api.v781_live_scores import refresh
     report = refresh(report, day, now)
     if not odds:

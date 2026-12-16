@@ -20,6 +20,8 @@ from app.jobs.european_league_r2 import BUCKET, source_block
 from app.storage import v6610
 from app.archive import v72_views
 from app.api import public_views
+from app.api.cup_fixture_display import approved as approved_cup, extend_report
+from app.archive.versioned_archive import CUPS
 from app.storage.r2 import R2ObjectStore
 from app.storage.r2_daily import canonical
 from local_archive import archive as load_local_parquet, profile, PIN, FIELDS
@@ -231,13 +233,18 @@ def local_archive_match(match_id: str, day: date | None = Query(None)):
             raise HTTPException(404, "MATCH_NOT_FOUND")
     else:
         report = nearby_fixtures(day, now)
+        if not any(r["id"] == match_id for r in report["matches"]):
+            report = extend_report(report, day, now)
         selected = [r for r in report["matches"] if r["id"] == match_id and r["date"] == day.isoformat()
                     and not r.get("schedule_conflict")]
         if len(selected) != 1:
             raise HTTPException(404, "VERIFIED_FIXTURE_NOT_FOUND")
         fixture = selected[0]
         league = fixture["league_id"]
-        if league not in DOMESTIC_LEAGUES or source_block(league, fixture["season"]):
+        if league in CUPS:
+            if not v6610.enabled() or not approved_cup(fixture):
+                raise HTTPException(403, "BLOCKED_SOURCE_SCOPE")
+        elif league not in DOMESTIC_LEAGUES or source_block(league, fixture["season"]):
             raise HTTPException(403, "BLOCKED_SOURCE_SCOPE")
         target = {"league": league, "date": day.isoformat()}
         for side in ("home", "away"):
@@ -261,7 +268,7 @@ def local_archive_match(match_id: str, day: date | None = Query(None)):
             target[side + "_team"] = name
         if target["home_provider_team_id"] == target["away_provider_team_id"]:
             raise HTTPException(409, "AMBIGUOUS_TEAM")
-        if v6610.enabled():
+        if v6610.enabled() and league not in CUPS:
             from app.analysis.complete import resolve
             from app.jobs.v6610_daily import web_state
             state = web_state()
@@ -279,6 +286,6 @@ def local_archive_match(match_id: str, day: date | None = Query(None)):
                                 technical_manifest=v6610.HISTORY_SHA if a else manifest)
     rows = list(v72_views.related(a, target)) if a else matches.values()
     from app.api.v741_odds_view import view as odds_view
-    return {"odds_history": odds_view(fixture) if day is not None else {"status":"NO_OBSERVATIONS","observations":[]}, "analysis": analysis, "id": match_id, "day": target["date"], "source": source, "manifest": manifest,
+    return {"odds_history": odds_view(fixture) if day is not None and fixture["league_id"] not in CUPS else {"status":"NO_OBSERVATIONS","observations":[]}, "analysis": analysis, "id": match_id, "day": target["date"], "source": source, "manifest": manifest,
             "analysis_kind": "RETROSPECTIVE_STATISTICS_NOT_PREMATCH_PUBLICATION",
             "teams": [_display_profile(rows, target, side, now, bzzoiro=bool(a)) for side in ("home", "away")]}

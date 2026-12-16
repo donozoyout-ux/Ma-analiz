@@ -1,0 +1,99 @@
+name: UEFA home display validation
+on:
+  push:
+    branches: ['codex/v84-uefa-home-display']
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt
+      - run: python -m pytest -q tests/test_v84_cup_fixture_display.py tests/test_v722_public_views.py tests/test_v781_live_scores.py tests/test_local_archive.py
+        working-directory: backend
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build
+  real-read-only:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r backend/requirements.txt
+      - name: Read one approved Conference League fixture window (no writes)
+        working-directory: backend
+        env:
+          BZZOIRO_API_KEY: ${{ secrets.BZZOIRO_API_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          MA_ANALIZ_STORAGE_MODE: r2_only
+          MA_ANALIZ_V6610: '1'
+          MA_ANALIZ_V72_MANIFEST_SHA: fa8bed7ce653704d27a7f459d58debf2ccd61042269575ccb58a39ec9acdfe82
+          MA_ANALIZ_R2_READ_ONLY: '1'
+        run: |
+          python - <<'PY'
+          from collections import Counter
+          from datetime import datetime
+          import json
+          from app.api.cup_fixture_display import collect, IST, BASE
+          from app.providers.bzzoiro import BzzoiroProvider
+          p = BzzoiroProvider(base_url=BASE, timeout_seconds=5, daily_request_limit=1, cache_enabled=False)
+          try:
+              now = datetime.now(IST)
+              rows = collect(p,"uefa.ecl",now.date(),now)
+              print(json.dumps({"status":"REAL_SOURCE_READ","league":"uefa.ecl","dates":dict(Counter(r["date"] for r in rows)),"match_count":len(rows),"requests":p.quota_status()["daily_request_count"],"r2_writes":0,"database_writes":0}))
+              if not rows:
+                  raise RuntimeError("NO_REAL_FIXTURES_TO_VERIFY")
+              from app.api import local_archive
+              from app.storage.v6610 import enabled
+              from app.archive import v72_views
+              from app.core.config import get_settings
+              assert enabled() and get_settings().r2_bucket == "sdfgdsgdg"
+              a = local_archive._candidate()
+              assert a is not None
+              parts = [part for part in a.parts if part["league"] == "uefa.ecl"]
+              assert parts, "CUP_ARCHIVE_MISSING"
+              verified = 0
+              windows = []
+              for row in rows:
+                  target = {**row,"league":"uefa.ecl"}
+                  history = list(v72_views.related(a,target))
+                  profiles = [local_archive._display_profile(history,target,side,now,bzzoiro=True) for side in ("home","away")]
+                  coverage = [team["samples"]["all-5"]["form"]["matches"] for team in profiles]
+                  windows.extend(coverage)
+                  verified += int(min(coverage)>=5)
+              print(json.dumps({"status":"REAL_R2_CUP_PROFILES","fixtures":len(rows),"teams_with_five":sum(v>=5 for v in windows),"matches_with_both_five":verified,"team_windows_min":min(windows),"team_windows_max":max(windows),"cup_archive_rows":sum(part["rows"] for part in parts),"r2_writes":0,"publishable":False}))
+          finally:
+              p.close()
+          PY

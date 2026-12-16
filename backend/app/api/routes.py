@@ -316,6 +316,13 @@ def h2h_endpoint(
         from app.jobs.v6610_daily import web_state
         fixture = next((m for day, group in web_state()["days"].items() if public_views.in_week(day)
                         for m in group if m["id"] == match_id and m["date"] == day and not m.get("schedule_conflict")), None)
+        if not fixture and league in _EUROPEAN_CUP_LEAGUES and as_of:
+            from app.api.cup_fixture_display import approved, extend_report
+            day = as_of_dt.astimezone(public_views.IST).date()
+            if public_views.in_week(day.isoformat()):
+                from app.api.daily_prediction import nearby_fixtures
+                report = extend_report(nearby_fixtures(day, now), day, now, only=league)
+                fixture = next((m for m in report["matches"] if m["id"] == match_id and approved(m)), None)
         if fixture:
             kickoff = datetime.fromisoformat(fixture["kickoff_time"])
             native = fixture["source_match_id"]

@@ -1,0 +1,112 @@
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+
+from app.api import cup_fixture_display as cups, local_archive, public_views
+# These tests remain deterministic when CI runs after the pinned season.
+FIXED = datetime(2026, 12, 16, 12, tzinfo=cups.IST)
+
+
+def raw(now=FIXED, **overrides):
+    return dict(id=123, league_id=83, season_id=1606, home_team_id=42, away_team_id=43,
+                home_team="Home", away_team="Away", event_date=(now+timedelta(days=1)).isoformat(),
+                status="NOTSTARTED", home_score=0, away_score=0, **overrides) if not overrides else {
+                    **raw(now), **overrides}
+
+
+class Provider:
+    def __init__(self, *args, **kwargs):
+        self.calls = []
+    def list_events(self, **kwargs):
+        self.calls.append(kwargs)
+        rows = [raw()] if kwargs["league_id"]=="83" else []
+        return dict(count=len(rows), results=rows, next=None)
+    def close(self):
+        pass
+
+
+def test_display_collection_uses_reviewed_competition_and_never_invents_score():
+    provider = Provider()
+    rows = cups.collect(provider, "uefa.ecl", FIXED.date(), FIXED)
+    assert len(rows) == 1 and cups.approved(rows[0])
+    assert provider.calls[0]["season_id"] == "1606"
+    assert rows[0]["score"] is None and rows[0]["display_only"]
+    assert rows[0]["status"] == "NOT_STARTED"
+    assert rows[0]["date"] == "2026-12-17"
+    assert rows[0]["league_id"] == "uefa.ecl"
+
+
+@pytest.mark.parametrize("patch", [{"season_id":1}, {"league_id":7}, {"home_team_id":43}, {"id":"x"}])
+def test_invalid_identity_rejected(patch):
+    provider = Provider()
+    provider.list_events = lambda **kwargs: dict(count=1, next=None, results=[raw(**patch)])
+    with pytest.raises(ValueError):
+        cups.collect(provider,"uefa.ecl",FIXED.date(),FIXED)
+
+
+def test_limit_and_cache(monkeypatch):
+    monkeypatch.setattr(cups,"get_settings",lambda:SimpleNamespace(bzzoiro_api_key=True))
+    cache = cups.CupDisplayCache(Provider)
+    for _ in range(20):
+        assert cache.load(FIXED.date(),"uefa.ecl",FIXED)
+    assert cache.used == 1
+    cache.entries.clear()
+    cache.used = cups.BUDGET
+    assert cache.load(FIXED.date(),"uefa.ecl",FIXED) is None
+    assert cache.used == cups.BUDGET
+
+
+def test_signed_scope_preferred_and_other_leagues_preserved(monkeypatch):
+    monkeypatch.setattr("app.storage.v6610.enabled",lambda:True)
+    row = cups.collect(Provider(),"uefa.ecl",FIXED.date(),FIXED)[0]
+    class Cache:
+        def load(self, today, league, now):
+            assert league != "uefa.ecl"
+            return []
+    original = {"matches":[row,{"id":"domestic","league_id":"en.pl"}]}
+    result = cups.extend_report(original,FIXED.date()+timedelta(days=1),FIXED,cache=Cache())
+    assert result["matches"] == original["matches"] and result is not original
+
+
+def test_display_only_fixture_gets_cup_archive_analysis(monkeypatch):
+    monkeypatch.setattr("app.storage.v6610.enabled",lambda:True)
+    row = cups.collect(Provider(),"uefa.ecl",FIXED.date(),FIXED)[0]
+    class FixedClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return FIXED
+    monkeypatch.setattr(local_archive,"datetime",FixedClock)
+    monkeypatch.setattr(local_archive,"_candidate",lambda:None)
+    history = {}
+    # Five finished cup matches are enough for a form window; absent technical fields remain absent.
+    for i in range(1,6):
+        history[str(i)] = dict(league="uefa.ecl",date=(FIXED.date()-timedelta(days=i)).isoformat(),
+            home_provider_team_id=42, away_provider_team_id=43, regulation=(2,1),
+            observed_at=FIXED-timedelta(days=1), technical_observed_at=None,
+            corners=None, first_half_corners=None, yellow_cards=None, red_cards=None)
+    monkeypatch.setattr(local_archive,"archive_data",lambda:(history,[],"pin","TEST"))
+    monkeypatch.setattr(local_archive,"nearby_fixtures",lambda *_:{"matches":[]})
+    monkeypatch.setattr(local_archive,"extend_report",lambda *_:{"matches":[row]})
+    result = local_archive.local_archive_match(row["id"], FIXED.date()+timedelta(days=1))
+    assert result["analysis"] is None
+    assert result["teams"][0]["name"]=="Home"
+    assert result["teams"][0]["samples"]["all-5"]["form"]["matches"]==5
+    assert result["teams"][0]["samples"]["all-5"]["metrics"]["Korner"]["average"] is None
+    assert result["analysis_kind"]=="RETROSPECTIVE_STATISTICS_NOT_PREMATCH_PUBLICATION"
+    row["provider_season_id"]=1
+    with pytest.raises(HTTPException) as exc:
+        local_archive.local_archive_match(row["id"], FIXED.date()+timedelta(days=1))
+    assert exc.value.status_code==403
+
+
+def test_display_contract_redacts_provider_identity_and_never_enables_other_routes():
+    row = cups.collect(Provider(),"uefa.ecl",FIXED.date(),FIXED)[0]
+    result = public_views.display("fixtures/daily",{"matches":[row]})
+    safe = result["matches"][0]
+    assert safe["display_only"] is True and safe["id"]==row["id"]
+    assert "source_match_id" not in safe and "home_provider_team_id" not in safe
+    assert "provider_season_id" not in safe
+    assert all(not x["calendar_complete"] for x in result["league_coverage"])
+    assert public_views.display("local-archive/"+row["id"],{"teams":[],"analysis":None})["analysis"] is None
