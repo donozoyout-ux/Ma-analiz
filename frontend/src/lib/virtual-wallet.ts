@@ -58,7 +58,7 @@ export function estimate(picks:Pick[],stake:number,now:number){
     ||new Set(picks.map(p=>p.id)).size!==picks.length||picks.some(p=>!validPick(p,now)))return null
   // Multiply fixed-point decimal odds and round the return once to the nearest kuruş.
   const numerator=picks.reduce((p,l)=>p*BigInt(Math.round(l.odds*10000)),BigInt(1))
-  const denominator=BigInt(10000)**BigInt(picks.length)
+  const denominator=picks.reduce(p=>p*BigInt(10000),BigInt(1))
   const gross=Number((BigInt(stake)*numerator+denominator/BigInt(2))/denominator)
   if(!Number.isSafeInteger(gross)||gross>MAX_RETURN)return null
   return {totalOdds:Number(numerator)/Number(denominator),gross,net:gross-stake}
@@ -105,4 +105,13 @@ export function settleWallet(w:Wallet,ps:Publication[],now:number):Wallet{
     return {...t,result} as Ticket
   })
   return changed?{...w,tickets}:w
+}
+
+export function chronologicalExample(fixtures:Fixture[],now:number):Pick[]{
+  // Fixed selection order for a calculation example; not a ranking or prediction.
+  const picks=availableFixtures(fixtures,now).flatMap(f=>{
+    const pick=makePick(f,'1X2',0,now)
+    return pick?[pick]:[]
+  }).slice(0,2)
+  return picks.length===2?picks:[]
 }
