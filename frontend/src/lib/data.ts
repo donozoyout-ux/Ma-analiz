@@ -24,6 +24,7 @@ type Fixture = {
   away_team: string
   source_observed_at?: string
   schedule_conflict?: boolean
+  display_only?: boolean
   odds_summary?: OddsSummary
 }
 type Sample = {
@@ -84,6 +85,7 @@ function adapt(row: Fixture, day: DayBucket) {
     ...(row.odds_summary ? {oddsSummary:row.odds_summary} : {}),
     leagueKey: row.league_id,
     experimental: false,
+    displayOnly: row.display_only === true,
     rawOdds: [] as (number | null)[],
     kickoff: Date.parse(row.kickoff_time ?? row.kickoff_utc ?? ''),
     model: '—',
@@ -115,7 +117,7 @@ function adapt(row: Fixture, day: DayBucket) {
     over25: null as number | null,
     btts: null as number | null,
     corners: [null, null] as (number | null)[],
-    note: 'Maç öncesi model çıktısı bekleniyor.',
+    note: row.display_only ? 'Kaynak fikstürü · henüz imzalı tahmin kaydı yok.' : 'Maç öncesi model çıktısı bekleniyor.',
   }
 }
 export type Match = ReturnType<typeof adapt>
@@ -160,7 +162,7 @@ export function withReport(match: Match, data: Report): Match {
     away: { ...match.away, form: form(1), logoUrl: data.teams[1].logo_url },
     eligibility: samples.every((s) => s.form.matches >= 5) ? 'uygun' : 'yetersiz',
     corners: samples.map((s) => s.metrics.Korner?.average ?? null),
-    note: 'Bzzoiro · Maç gününden önceki sonuçlar. İstatistikler güncel arşivden hesaplandı.',
+    note: match.leagueKey.startsWith('uefa.') ? 'Bzzoiro · Aynı UEFA turnuvasındaki arşiv maçları. Güncel geçmiş analizi; yayımlanmış tahmin değildir.' : 'Bzzoiro · Maç gününden önceki sonuçlar. İstatistikler güncel arşivden hesaplandı.',
   }
 }
 export function useFeed(detail = false, week = false) {

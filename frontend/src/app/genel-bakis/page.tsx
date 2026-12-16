@@ -4,6 +4,7 @@ import { HistoryCoverage } from '@/components/landing/history-coverage'
 import {useRecords} from '@/lib/v0-predictions'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
+import { isCupLeague } from '@/lib/daily-analysis-link'
 import { useFeed, useArchiveTable } from '@/lib/data'
 import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
 import { StatCard, StatGrid, StatusPill } from '@/components/ds/status'
@@ -13,7 +14,7 @@ import { ServiceStatus } from '@/components/system/service-status'
 
 export default function OverviewPage() {
   const RECORDS=useRecords()
-  const {today,loaded,failed,date,updated,parts,archive,leagueCoverage,leagues:LEAGUES,services:SERVICES}=useFeed(true)
+  const {today,tomorrow,tomorrowLoaded,tomorrowFailed,loaded,failed,date,updated,parts,archive,leagueCoverage,leagues:LEAGUES,services:SERVICES}=useFeed(true)
   const {coverage}=useArchiveTable()
   const [leagueFilter, setLeagueFilter] = useState('all')
   const counts = new Map<string, number>()
@@ -31,7 +32,9 @@ export default function OverviewPage() {
     today: today.filter(m => m.leagueKey === key).length,
   })).sort((a,b) => b.today-a.today || a.name.localeCompare(b.name,'tr'))
   const activeFilter = keys.has(leagueFilter) ? leagueFilter : 'all'
+  const cupFilter = isCupLeague(activeFilter)
   const featured = activeFilter === 'all' ? today : today.filter(m => m.leagueKey === activeFilter)
+  const nextCups = tomorrow.filter(m => isCupLeague(m.leagueKey) && (activeFilter === 'all' || m.leagueKey === activeFilter))
   function fixtureLabel(key:string, n:number) {
     const state=leagueCoverage[0]?.[key]
     if(failed)return 'Bülten alınamadı'
@@ -39,6 +42,7 @@ export default function OverviewPage() {
     if(state==='SOURCE_BLOCKED')return 'Fikstür kaynağı kapalı'
     if(state==='PARTIAL')return n+' kayıt · kapsam eksik'
     if(n)return n+' maç bültende'
+    if(isCupLeague(key) && tomorrow.some(m=>m.leagueKey===key))return tomorrow.filter(m=>m.leagueKey===key).length+' maç yarın'
     if(state==='SOURCE_UNAVAILABLE')return 'Fikstür alınamadı'
     if(state==='SCHEDULE_CONFLICT')return 'Fikstür uyuşmazlığı'
     return 'Fikstür doğrulanmadı'
@@ -113,6 +117,21 @@ export default function OverviewPage() {
         </div>
       </section>
 
+      {(activeFilter === 'all' || cupFilter) && <section aria-labelledby="next-cups-title" className="flex flex-col gap-3">
+        <div className="flex items-end justify-between gap-3">
+          <div>
+            <h2 id="next-cups-title" className="text-sm font-semibold">Yarın · {cupFilter ? archiveLeagues.find(l=>l.key===activeFilter)?.name : 'UEFA maçları'}</h2>
+            <p className="text-xs text-muted-foreground">Konferans, Avrupa ve Şampiyonlar Ligi. Analiz bağlantısı doğrulanmış maç kimliğini kullanır.</p>
+          </div>
+          <Link href="/mac-merkezi" className="shrink-0 text-xs font-medium text-primary hover:underline">Maç merkezi</Link>
+        </div>
+        {nextCups.length ? <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {nextCups.map(m=><MatchCard key={m.id} match={m}/>)}
+        </div> : <p className="rounded-xl border p-4 text-sm text-muted-foreground" role="status">
+          {tomorrowFailed ? 'Yarının UEFA fikstürü okunamadı.' : !tomorrowLoaded ? 'Yarının fikstürü yükleniyor…' : 'Yarın için doğrulanmış UEFA fikstürü bulunamadı; bu, maç olmadığı anlamına gelmez.'}
+        </p>}
+      </section>}
+      
       <div className="grid gap-5 xl:grid-cols-3">
         <Panel className="xl:col-span-2" aria-labelledby="league-title">
           <PanelHeader id="league-title" title="Lig özeti" description="Bugünkü maç sayısı ve sezon ortalamaları" />

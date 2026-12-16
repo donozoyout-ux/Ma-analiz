@@ -51,7 +51,7 @@ export function MatchCard({ match }: { match: Match }) {
         <div className="flex min-w-0 items-center gap-2">
           <MatchStatusLabel match={match} />
           <span aria-hidden="true" className="h-3 w-px bg-border" />
-          <span className="truncate text-xs text-muted-foreground">{match.league}{match.experimental && ' · Deneysel'}</span>
+          <span className="truncate text-xs text-muted-foreground">{match.league}{match.displayOnly ? ' · Kaynak fikstürü' : match.experimental ? ' · Deneysel' : ''}</span>
         </div>
         <EligibilityPill value={match.eligibility} />
       </div>
