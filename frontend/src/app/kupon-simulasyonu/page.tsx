@@ -1,12 +1,13 @@
 'use client'
 import { useEffect, useState } from 'react'
+import VirtualCoupon from '@/components/virtual-coupon'
 import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
 import { dayKey, read } from '@/lib/data'
 import { candidates, summarize, sampleCoupon, legResult, readSaved, type SavedCoupon, type Fixture, type Publication, type Leg } from '@/lib/paper-coupon'
 
 const storageKey='mac-analisti-paper-coupons-v1'
 const fmt = new Intl.NumberFormat('tr-TR',{maximumFractionDigits:2})
-export default function CouponPage() {
+function LegacyCouponPage() {
   const [offset,setOffset]=useState(0)
   const [data,setData]=useState<{fixtures:Fixture[];predictions:Publication[]}|null>(null)
   const [error,setError]=useState(false)
@@ -82,5 +83,16 @@ export default function CouponPage() {
     <Panel><PanelHeader title="Yerel sanal kupon geçmişi" description="Bu tarayıcıya kaydedilen örnekler. İki kaynakla doğrulanmayan sonuçlar bekler." />
       {!saved.length?<p className="p-4 text-sm">Henüz yerel kayıt yok.</p>:saved.map(c=>{const results=c.legs.map(l=>legResult(l,data?.predictions??[],now));return <article key={c.id} className="border-t p-4"><h3 className="font-semibold">{new Date(c.createdAt).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'})} · {c.legs.length} maç</h3><p className="text-sm">{results.includes('Tutmadı')?'En az bir seçim tutmadı':results.every(r=>r==='Tuttu')?'Tüm seçimler doğrulandı':'Sonuç doğrulaması bekleniyor'}</p>{c.legs.map((l,i)=><p key={l.id} className="mt-1 text-sm text-muted-foreground">{l.match} · {l.label} {l.selection} · {results[i]}</p>)}</article>})}
     </Panel>
+  </div>
+}
+
+export default function CouponPage(){
+  const [legacy,setLegacy]=useState(false)
+  return <div className="flex flex-col gap-4">
+    <nav aria-label="Kupon görünümü" className="flex flex-wrap gap-2">
+      <button className="rounded-lg border px-4 py-2 text-sm aria-pressed:border-primary aria-pressed:bg-primary/10" aria-pressed={!legacy} onClick={()=>setLegacy(false)}>Sanal TL kuponu</button>
+      <button className="rounded-lg border px-4 py-2 text-sm aria-pressed:border-primary aria-pressed:bg-primary/10" aria-pressed={legacy} onClick={()=>setLegacy(true)}>Model örnekleri ve eski kayıtlar</button>
+    </nav>
+    {legacy?<LegacyCouponPage/>:<VirtualCoupon/>}
   </div>
 }

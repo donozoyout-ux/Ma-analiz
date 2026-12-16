@@ -43,3 +43,60 @@ test('saved simulation checks actual verified selection rather than top model pi
   assert.equal(legResult(legs[0],[p],later),'Tutmadı')
   assert.equal(legResult(legs[0],[{...p,data_sha256:'b'.repeat(64)}],later),'Doğrulama bekliyor')
 })
+
+const paper=await moduleUrl('../src/lib/paper-coupon.ts',{"'./odds-list'":JSON.stringify(odds)})
+const { moneyInput, decimalOdds, availableFixtures, makePick, estimate, balance, addTicket, readWallet, settleWallet, chronologicalExample }=await import(await moduleUrl('../src/lib/virtual-wallet.ts',{"'./paper-coupon'":JSON.stringify(paper),"'./odds-list'":JSON.stringify(odds)}))
+test('virtual wallet separates user-entered scenario odds from verified market observations',()=>{
+  const f=fixture('a')
+  assert.equal(makePick(f,'1X2',0,now),null)
+  const obs={observed_at:'2026-12-15T10:00:00Z',provider_last_polled_at:'2026-12-15T09:59:00Z',odds:{home_win:1.8}}
+  const source={...f,odds_summary:{first:obs,latest:obs,observations:1,distinct_polls:1}}
+  assert.equal(makePick(source,'1X2',0,now).source,'observed')
+  assert.equal(makePick(source,'1X2',0,now).odds,1.8)
+  const manual=makePick(f,'1X2',0,now,'1,75')
+  assert.equal(manual.source,'manual')
+  assert.equal(manual.observedAt,null)
+  assert.equal(manual.odds,1.75)
+  assert.equal(makePick(f,'1X2',0,now,'1'),null)
+  assert.equal(makePick({...f,score:[0,0]},'1X2',0,now,'2'),null)
+  assert.equal(availableFixtures([f,f],now).length,0)
+  assert.equal(chronologicalExample([f,fixture('b')],now).length,0)
+})
+test('virtual TL arithmetic, balance, and local schema fail closed',()=>{
+  assert.equal(moneyInput('100,50'),10050)
+  for (const invalid of ['-1','0','1e4','Infinity','1.001','1000001'])assert.equal(moneyInput(invalid),null)
+  assert.equal(decimalOdds('NaN'),null)
+  const p=makePick(fixture('a'),'1X2',0,now,'1.80')
+  const q=makePick(fixture('b'),'BTTS',1,now,'2.10')
+  assert.deepEqual(estimate([p,q],10000,now),{totalOdds:3.78,gross:37800,net:27800})
+  assert.equal(estimate([p,p],10000,now),null)
+  assert.equal(estimate([p],10000,Date.parse(kickoff)),null)
+  const w={initial:100000,tickets:[]}
+  const t={id:'v1',createdAt:now,stake:10000,picks:[p,q],result:'pending'}
+  const next=addTicket(w,t)
+  assert.equal(balance(next),90000)
+  assert.equal(addTicket(next,t),null)
+  assert.equal(addTicket(w,{...t,stake:100001}),null)
+  assert.deepEqual(readWallet(JSON.stringify(next)),next)
+  assert.equal(readWallet(JSON.stringify({...next,initial:1})),null)
+  assert.equal(readWallet('{"bad":true}'),null)
+})
+test('verified settlement credits once and does not infer from unsigned or missing results',()=>{
+ const p=makePick(fixture('a'),'1X2',0,now,'1.8')
+ const q=makePick(fixture('b'),'BTTS',1,now,'2.1')
+ const w=addTicket({initial:100000,tickets:[]},{id:'v1',createdAt:now,stake:10000,picks:[p,q],result:'pending'})
+ const later=Date.parse(kickoff)+3600000
+ const a={...forecast('a'),evaluation:{'1X2':{status:'correct',actual:0,verified:true}}}
+ const b={...forecast('b'),evaluation:{BTTS:{status:'correct',actual:1,verified:true}}}
+ assert.equal(settleWallet(w,[a],later),w)
+ assert.equal(settleWallet(w,[a,{...b,publishable:true}],later),w)
+ assert.equal(settleWallet(w,[a,{...b,home_team:'different'}],later),w)
+ assert.equal(settleWallet(w,[a,b],now),w)
+ const won=settleWallet(w,[a,b],later)
+ assert.equal(won.tickets[0].result,'won')
+ assert.equal(balance(won),127800)
+ assert.equal(settleWallet(won,[a,b],later),won)
+ const lost=settleWallet(w,[{...a,evaluation:{'1X2':{status:'incorrect',actual:2,verified:true}}}],later)
+ assert.equal(lost.tickets[0].result,'lost')
+ assert.equal(balance(lost),90000)
+})
