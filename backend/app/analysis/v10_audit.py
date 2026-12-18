@@ -1,0 +1,125 @@
+"""Run from backend: python -m app.analysis.v10_audit --as-of 2026-12-18 --open-dir DIR
+or --pinned for the configured read-only archive. Never publish or train.
+"""
+import argparse
+from collections import Counter, defaultdict
+from datetime import date
+from itertools import groupby
+import json
+from math import exp
+from pathlib import Path
+
+from app.analysis.v9 import examples, pair, outcome, poisson_result
+
+OPEN = {"nl.1": ("Netherlands Eredivisie 2026/27", 306),
+        "en.2": ("English Championship 2026/27", 552)}
+LEAGUES = "en.pl es.1 de.bl1 it.1 fr.1 tr.1 be.1 nl.1 en.2 uefa.cl uefa.el uefa.ecl".split()
+
+
+def season_input(league, body, cutoff):
+    name, count = OPEN[league]
+    if body["name"] != name or len(body["matches"]) != count:
+        raise ValueError("SEASON_SCOPE")
+    seen, games, gaps = set(), [], []
+    for row in body["matches"]:
+        day = row["date"]
+        home, away = row["team1"], row["team2"]
+        if (date.fromisoformat(day).isoformat() != day or not "2026-07-01" <= day < "2027-07-01"
+                or not all(isinstance(x, str) and x.strip() for x in (home, away))
+                or home == away or (home, away) in seen):
+            raise ValueError("FIXTURE_IDENTITY")
+        seen.add((home, away))
+        if day >= cutoff:
+            continue
+        score = row.get("score")
+        ft = score.get("ft") if isinstance(score, dict) else None
+        if str(row.get("status", "")).upper() not in ("", "FT", "FINISHED", "FINAL") or ft is None:
+            gaps.append([day, home, away])
+            continue
+        if not isinstance(ft, list) or len(ft) != 2 or pair(*ft) is None:
+            raise ValueError("SCORE")
+        games.append((day, home, away, *ft, home, away))
+    return dict(scored=len(games), missing_or_unresolved=len(gaps), last_score=max(
+        (r[0] for r in games), default=None), review=sorted(gaps)), list(examples(games, league))
+
+
+def markets(row):
+    # v9 form features contain only the previous five games per team.
+    x = max(.05, min(6, (row[6] + row[10]) / 10))
+    y = max(.05, min(6, (row[7] + row[9]) / 10))
+    h, a = row[4:6]
+    yield "1X2", poisson_result(x, y), outcome(h, a)
+    both = (1 - exp(-x)) * (1 - exp(-y))
+    yield "BTTS", (1-both, both), int(min(h, a) > 0)
+    mass = under = exp(-x-y)
+    for k in (1, 2, 3):
+        mass *= (x+y)/k
+        under += mass
+        yield f"OVER_{k}.5", (under, 1-under), int(h+a > k)
+
+
+def replay(pool, cutoff):
+    """Retrospective final scores only. Never use this as live performance."""
+    results, prior = defaultdict(Counter), {}
+    rows = sorted((r for r in pool if r[0] < cutoff), key=lambda r: r[0])
+    for _, batch in groupby(rows, key=lambda r: r[0]):
+        updates = []
+        for row in batch:
+            for market, probs, label in markets(row):
+                key = row[1], market
+                counts = prior.setdefault(key, [1]*len(probs))
+                baseline = [v/sum(counts) for v in counts]
+                stats = results[key]
+                stats["n"] += 1
+                stats["hits"] += int(max(range(len(probs)), key=probs.__getitem__) == label)
+                for method, dist in (("model", probs), ("league", baseline)):
+                    stats[method] += sum((p - (i == label))**2 for i, p in enumerate(dist))
+                updates.append((counts, label))
+        for counts, label in updates:
+            counts[label] += 1
+    return [dict(league=league, market=market, n=s["n"], hits=s["hits"],
+                 accuracy_pct=round(100*s["hits"]/s["n"], 2),
+                 brier=round(s["model"]/s["n"], 5), league_brier=round(s["league"]/s["n"], 5))
+            for (league, market), s in sorted(results.items())]
+
+
+def pinned(cutoff):
+    from os import getenv
+    from app.api.local_archive import _candidate
+    from app.analysis.v9_index import load_base, load_history, pins
+    archive = _candidate()
+    if not archive or getenv("MA_ANALIZ_V75_HISTORY_PIN") != pins.PIN:
+        raise ValueError("PIN_REQUIRED")
+    games, pool = load_base(archive)
+    pool, extra = load_history(archive, pool)
+    coverage = {}
+    for league in LEAGUES:
+        rows = [g for g in games if g.league == league and g.season == "2026-2027" and g.day < cutoff]
+        coverage[league] = dict(scored=len(rows), last_score=max((g.day for g in rows), default=None),
+                                missing={k: sum(k not in g.tech for g in rows)
+                                         for k in ("corners", "half_corners", "red", "yellow")})
+    return dict(base_loaded=len(games), historical_loaded=extra, season=coverage), pool
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--as-of", required=True, type=date.fromisoformat)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--open-dir", type=Path)
+    mode.add_argument("--pinned", action="store_true")
+    args = parser.parse_args()
+    cutoff = args.as_of.isoformat()
+    if args.pinned:
+        coverage, pool = pinned(cutoff)
+    else:
+        coverage, pool = {}, []
+        for league in OPEN:
+            body = json.loads((args.open_dir / (league+".json")).read_text(encoding="utf-8"))
+            coverage[league], rows = season_input(league, body, cutoff)
+            pool.extend(rows)
+    print(json.dumps(dict(mode="retrospective_only", before=cutoff, coverage=coverage,
+                          tests=replay(pool, cutoff)), ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()
