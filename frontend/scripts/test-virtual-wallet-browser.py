@@ -34,6 +34,9 @@ def exercise(browser,width):
                 route.fulfill(json={"matches":[{**fixtures[0],"odds_summary":None},fixtures[1]],"odds_refresh":"LOADING"})
             else:
                 route.fulfill(json={"matches":fixtures,"odds_refresh":"IDLE"})
+        elif u.path.endswith("/coupon-models"):
+            route.fulfill(json={"state":"READY","items":[dict(id="test-a",league="uefa.ecl",home="Test Ev A",away="Test Dep A",kickoff=kickoff.isoformat(),
+              sample=[10,8],latest=["2025-10-10","2025-10-15"],simulation=dict(trials=10000,outcomes=[6000,2500,1500],over25=5000,btts=6000))]})
         elif u.path.endswith("/v6/daily/predictions"):
             route.fulfill(json={"status":"EXPERIMENTAL","storage":"R2_VERIFIED","publishable":False,"predictions":[]})
         else: route.fulfill(json={})
@@ -49,6 +52,13 @@ def exercise(browser,width):
         expect(a).to_contain_text("1,80",timeout=15000)
         expect(page.get_by_text("Piyasa oranları yükleniyor…")).to_have_count(0)
         expect(page.get_by_text("Bzzoiro · Son kontrol",exact=False)).to_be_visible()
+        wizard=page.get_by_role("region",name="Akıllı kupon sihirbazı")
+        expect(wizard).to_contain_text("1 uygun maç",timeout=18000)
+        expect(wizard).to_contain_text("%60")
+        wizard.get_by_label("Sihirbaz tutarı (sanal TL)").fill("100")
+        wizard.get_by_role("button",name="Sanal kupona aktar").click()
+        expect(page.get_by_text("₺180,00",exact=True)).to_be_visible()
+        page.get_by_role("button",name="Temizle",exact=True).click()
         page.get_by_role("button",name="Kendi oranımı gir").click()
         a.click()
         expect(page.get_by_label("Senaryo oranı",exact=True)).to_be_visible()
