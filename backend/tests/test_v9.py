@@ -64,3 +64,16 @@ def test_public_display_is_bound_and_read_only(monkeypatch):
     assert result.json()==dict(id=mid,metrics=[],meetings=[])
     assert client.get(path+'?team=arbitrary').status_code==403
     assert client.post(path).status_code==405
+
+
+def test_market_lines_share_trials_and_respect_missing_stats():
+    r = simulate('market', (1.5, 1.25))
+    assert 0 < r['over35'] < r['over25'] < r['over15'] < r['trials']
+    sample = [(game(i), 0) for i in range(5)]
+    extra = {str(i): dict(corners=(5, 5), yellow=(2, 2), red=(0, 0)) for i in range(5)}
+    m = measurements(sample, extra)
+    assert m['corners']['over9'] == 1 and m['corners']['over10'] == 0
+    assert m['yellow']['over3'] == 1 and m['yellow']['over4'] == 0
+    assert m['red']['over0'] == 0
+    del extra['1']['red']
+    assert measurements(sample, extra)['red'] == {'n': 4}

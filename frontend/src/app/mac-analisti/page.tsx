@@ -9,7 +9,8 @@ import { FormStrip, Meter, ProbabilityBar, TeamBadge } from '@/components/ds/foo
 import { StatusPill, Tag, type Tone } from '@/components/ds/status'
 
 import { EligibilityPill, MatchStatusLabel } from '@/components/match/match-parts'
-import { ArchiveLab } from '@/components/analyst/archive-lab'
+import { ArchiveMarkets } from '@/components/analyst/archive-markets'
+import { ArchiveLab, useArchiveModel } from '@/components/analyst/archive-lab'
 import { MatchPicker } from '@/components/analyst/match-picker'
 import { MatchH2HAnalysis } from '@/components/match-h2h-analysis'
 import { buildInsights } from '@/lib/statistical-insights'
@@ -23,7 +24,7 @@ export default function AnalystPage({
   const params = use(searchParams)
   const router = useRouter()
   const selected = params.mac ?? params.archive
-  const { matches, loaded, failed, archive } = useFeed(true, params.week === '1')
+  const { publications, matches, loaded, failed, archive } = useFeed(true, params.week === '1')
   const fixture = selected ? matches.find((m) => m.id === selected) : matches[0]
   const [result, setResult] = useState<Report>()
   const [error, setError] = useState('')
@@ -46,6 +47,8 @@ export default function AnalystPage({
     }
   }, [fixture?.id, attempt])
   const data = fixture && result?.id === fixture.id ? result : undefined
+  const activeFixture = fixture && data && fixture.status !== 'ertelendi' ? fixture : undefined
+  const archiveModel = useArchiveModel(activeFixture,size,venue)
   const missing = failed ? 'Bağlantı hatası' : loaded && archive ? 'Maç bulunamadı' : 'Veri bekleniyor'
   const placeholder = {name:'—', short:'—', form:[]}
   const match = fixture ? (data ? withReport(fixture, data) : fixture) : {
@@ -140,7 +143,7 @@ export default function AnalystPage({
             {match.eligibility ? <EligibilityPill value={match.eligibility} /> : <StatusPill tone="neutral">Veri bekleniyor</StatusPill>}
           </div>
         </header>
-        {fixture && data && fixture.status !== 'ertelendi' && <ArchiveLab key={fixture.id} match={fixture} history={data.odds_history} size={size} venue={venue} changeSize={changeSize} changeVenue={changeVenue}/>}
+        {fixture && data && fixture.status !== 'ertelendi' && <ArchiveLab archive={archiveModel} key={fixture.id} match={fixture} history={data.odds_history} size={size} venue={venue} changeSize={changeSize} changeVenue={changeVenue}/>}
 
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
           <section aria-labelledby="markets-title" className="flex min-w-0 flex-col gap-3">
@@ -149,10 +152,13 @@ export default function AnalystPage({
                 Market değerlendirmeleri
               </h2>
               <p className="text-xs text-muted-foreground">
-                Kartlarda deneysel olasılıklar, veri yeterliliği ve kullanılan model gösterilir.
+                Gol ve maç sonucu tahminleri yukarıdaki simülasyondan gelir. Diğer kartlar iki takımın geçmiş maçlarında görülen sıklıkları gösterir.
               </p>
             </div>
-            <div className="grid gap-3 md:grid-cols-2">
+            {activeFixture && <ArchiveMarkets model={archiveModel.d} failed={archiveModel.failed} match={activeFixture} publications={publications}/>}
+            <details open={!activeFixture} className="rounded-xl border p-3">
+              <summary className="cursor-pointer text-xs font-medium">Maç öncesi kayıtlar · Ayrı model</summary>
+              <div className="mt-3 grid gap-3 md:grid-cols-2">
               {data?.analysis ? data.analysis.cards.map((card) => (
                 <article key={card.key} data-market={card.key} className="flex flex-col gap-3 rounded-xl border bg-card/80 p-4">
                   <div className="flex items-start justify-between gap-2">
@@ -226,7 +232,8 @@ export default function AnalystPage({
                   </div>
                 </article>
               ))}
-            </div>
+              </div>
+            </details>
           </section>
 
           <div className="flex min-w-0 flex-col gap-5">

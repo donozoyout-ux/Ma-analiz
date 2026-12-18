@@ -10,14 +10,14 @@ import { observations, marketSnapshot, type OddsHistory, type OddsObservation } 
 import { validSummary } from '@/lib/odds-list'
 
 type Metric = {n:number; [key:string]:number}
-type Model = {
+export type Model = {
   id:string; day:string; teams:string[]; state:string; base:number; extra:number; cutoff:string; latest:string
   technical:string; eligible:number; sample:number[]; metrics:Record<string,Metric>[]
   power:({attack:number; defence:number; form:number; total:number}|null)[]
   nearest_outcomes:number[]|null
   meetings?:{day:string;league:string;home:string;away:string;score:number[]}[]
   similar:{day:string;league:string;home:string;away:string;score:number[];distance:number}[]
-  simulation:{trials:number; outcomes:number[]; goals:number[]; over25:number; btts:number; top:{score:number[];count:number}[]}|null
+  simulation:{trials:number; outcomes:number[]; goals:number[]; over15:number; over25:number; over35:number; btts:number; top:{score:number[];count:number}[]}|null
   benchmark:{n:number;hits:number[];brier:number[]|null}
 }
 const fields:Record<string,string> = {
@@ -41,7 +41,7 @@ function Markets({match,history,model}:{match:Match;history?:OddsHistory;model:M
   const [previous,setPrevious]=useState('')
   const score=match.score?.join(' – ')??''
   useEffect(()=>{
-    if(match.day!=='bugun' && match.day!=='yarin') return
+    if(match && match.day!=='bugun' && match.day!=='yarin') return
     return watchFixtureOdds<Fixture>(match.iso,data=>{
       const row=data.matches.find(r=>r.id===match.id && r.home_team===match.home.name && r.away_team===match.away.name && !r.schedule_conflict)
       const s=validSummary(row?.odds_summary,match.kickoff)
@@ -119,16 +119,16 @@ function Technical({data:d}:{data:Model}){
   </div>
 }
 
-export function ArchiveLab({match,history,size,venue,changeSize,changeVenue}:{match:Match;history?:OddsHistory;size:string;venue:string;changeSize:(v:string)=>void;changeVenue:(v:string)=>void}){
-  const [tab,setTab]=useState(0)
+export function useArchiveModel(match:Match|undefined,size:string,venue:string){
   const [scope,setScope]=useState('all')
-  const [data,setData]=useState<Model>()
+  const [data,setData]=useState<{path:string;value:Model}>()
   const [failed,fail]=useState(false)
   const [attempt,retry]=useState(0)
   const query=new URLSearchParams({size,venue,competition:scope})
-  if(match.day!=='arsiv')query.set('day',match.iso)
-  const path='/api/v1/local-archive/'+encodeURIComponent(match.id)+'/insights?'+query
+  if(match && match.day!=='arsiv')query.set('day',match.iso)
+  const path='/api/v1/local-archive/'+encodeURIComponent(match?.id??"")+'/insights?'+query
   useEffect(()=>{
+    if(!match)return
     let active=true, timer:number|undefined, tries=0
     const abort=new AbortController()
     setData(undefined)
@@ -139,8 +139,8 @@ export function ArchiveLab({match,history,size,venue,changeSize,changeVenue}:{ma
         if(!res.ok)throw Error()
         const d:Model=await res.json()
         if(!active)return
-        if(d.id!==match.id||d.day!==match.iso||d.teams[0]!==match.home.name||d.teams[1]!==match.away.name||d.state==='ERROR')throw Error()
-        setData(d)
+        if(!match||d.id!==match.id||d.day!==match.iso||d.teams[0]!==match.home.name||d.teams[1]!==match.away.name||d.state==='ERROR')throw Error()
+        setData({path,value:d})
         if(['LOADING','EXPANDING'].includes(d.state)||d.technical==='LOADING'){
           if(++tries>50)fail(true)
           else timer=window.setTimeout(poll,d.base?4500:2000)
@@ -149,8 +149,15 @@ export function ArchiveLab({match,history,size,venue,changeSize,changeVenue}:{ma
     }
     void poll()
     return ()=>{active=false;abort.abort();window.clearTimeout(timer)}
-  },[path,attempt,match.home.name,match.away.name,match.id,match.iso])
-  const d=data?.metrics?data:undefined
+  },[path,attempt,match?.home.name,match?.away.name,match?.id,match?.iso])
+  const d=match && data?.path===path && data.value.metrics && data.value.day===match.iso &&
+    data.value.teams[0]===match.home.name && data.value.teams[1]===match.away.name ? data.value : undefined
+  return {d,scope,setScope,failed,retry}
+}
+
+export function ArchiveLab({match,history,size,venue,changeSize,changeVenue,archive}:{archive:ReturnType<typeof useArchiveModel>;match:Match;history?:OddsHistory;size:string;venue:string;changeSize:(v:string)=>void;changeVenue:(v:string)=>void}){
+  const [tab,setTab]=useState(0)
+  const {d,scope,setScope,failed,retry}=archive
   return <Panel data-archive-lab="">
     <PanelHeader title="Arşiv analizi" description={d?fmt(d.base+d.extra)+' maç tarandı · Takım arşivi '+d.latest+' tarihine kadar':'Doğrulanmış maç geçmişi'}
       action={<div className="flex flex-wrap gap-2">

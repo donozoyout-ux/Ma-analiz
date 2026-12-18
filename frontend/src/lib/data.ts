@@ -289,6 +289,7 @@ export function useFeed(detail = false, week = false) {
     note: value ?? 'Veri bekleniyor',
   }))
   return {
+    publications,
     today,
     tomorrow,
     loaded: !!days[0],
