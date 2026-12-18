@@ -28,6 +28,8 @@ def telegram(token, method, payload):
             data = json.loads(response.read(65536))
             if data.get("ok") is True:
                 return data["result"]
+        if method == "getChat":
+            LOG.warning("V101_TG CHAT_HTTP_%d", response.status)
         return {}
     finally:
         conn.close()
@@ -35,6 +37,7 @@ def telegram(token, method, payload):
 
 def private(token, chat):
     if not re.fullmatch(r"[1-9][0-9]{0,15}", chat):
+        LOG.warning("V101_TG INVALID_CHAT_FORMAT")
         return False
     target = telegram(token, "getChat", {"chat_id":chat})
     return target.get("type") == "private" and str(target.get("id")) == chat
