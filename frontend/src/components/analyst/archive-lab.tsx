@@ -18,7 +18,7 @@ export type Model = {
   nearest_outcomes:number[]|null
   meetings?:{day:string;league:string;home:string;away:string;score:number[]}[]
   similar:{day:string;league:string;home:string;away:string;score:number[];distance:number}[]
-  simulation:{trials:number; outcomes:number[]; goals:number[]; over15:number; over25:number; over35:number; btts:number; top:{score:number[];count:number}[]}|null
+  simulation:{trials:number;home_by_two?:number;away_by_two?:number; outcomes:number[]; goals:number[]; over15:number; over25:number; over35:number; btts:number; top:{score:number[];count:number}[]}|null
   benchmark:{n:number;hits:number[];brier:number[]|null}
 }
 const fields:Record<string,string> = {

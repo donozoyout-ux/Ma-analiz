@@ -126,6 +126,8 @@ def simulate(seed, means):
     for score, count in scores.items():
         wins[outcome(*score)] += count
     return dict(trials=TRIALS, goals=means, outcomes=wins,
+                home_by_two=sum(n for (h,a),n in scores.items() if h-a>=2),
+                away_by_two=sum(n for (h,a),n in scores.items() if a-h>=2),
                 over15=sum(n for s, n in scores.items() if sum(s) > 1),
                 over35=sum(n for s, n in scores.items() if sum(s) > 3),
                 over25=sum(n for s, n in scores.items() if sum(s) > 2),

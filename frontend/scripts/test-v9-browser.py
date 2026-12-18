@@ -87,10 +87,22 @@ def exercise(browser,width):
                    odds=dict(home_win=2.13,draw=3.17,away_win=3.88))
         match.update(kickoff_time=(now+timedelta(hours=1)).isoformat(),
                      odds_summary=dict(first=point,latest=point,distinct_polls=1,observations=1))
+        for metrics in info['metrics']:
+            metrics.update(corners=dict(n=6,total=9.2,own=5,against=4.2,over9=.5),yellow=dict(n=6,total=4,over3=.5),red=dict(n=4))
+        info['simulation'].update(home_by_two=1800,away_by_two=1200)
         page.goto(BASE+'/oran-analizi?mac=demo')
         comparison=page.get_by_role('table',name='Maç sonucu model ve piyasa karşılaştırması')
         expect(comparison).to_contain_text('2,13',timeout=15000)
         expect(comparison).to_contain_text('%45,0')
+        tabs=page.get_by_role('group',name='Pazarlar')
+        for label,value in [('Korner','9,5 üst'),('Sarı Kart','3,5 üst'),('İlk Yarı','0,5 üst'),('Handikap','Ev −1,5 handikap'),('Muhtemel Skor','Muhtemel skorlar')]:
+            tabs.get_by_role('button',name=label,exact=True).click()
+            expect(page.get_by_text(value,exact=True).first).to_be_visible()
+        expect(tabs.get_by_role('button',name='Kırmızı Kart')).to_have_count(0)
+        match.update(calendar_model=info['season_model'])
+        page.goto(BASE+'/')
+        expect(page.get_by_text('%45',exact=True).first).to_be_visible(timeout=15000)
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         import json
         page.goto((ROOT.parent/"backend/app/analysis/v10_admin.html").as_uri())
         example=dict(period="all",market="1X2",n=450,hits=225,misses=225,accuracy_pct=50,
