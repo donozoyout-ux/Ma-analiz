@@ -73,3 +73,64 @@ class Audit(unittest.TestCase):
             rows[1] = rows[0]
             with self.assertRaises(ValueError):
                 season_input("nl.1", body, "2026-12-18")
+
+
+class TechnicalReplay(unittest.TestCase):
+    def game(self, i, **kwargs):
+        from app.analysis.v9 import Game
+        data = dict(day=f"2026-09-{i:02}", league="be.1", season="2026-2027",
+                    home="A", away="B", home_id=1, away_id=2, event=str(i),
+                    kickoff="", score=(2, 0), tech={"corners": (4, 5),
+                    "half_corners": (2, 3), "half_goals": (1, 0),
+                    "yellow": (2, 2), "red": (0, 0)})
+        return Game(**{**data, **kwargs})
+
+    def run_report(self, rows):
+        from app.analysis.v10_technical import technical_replay
+        return technical_replay(rows, "2026-09-08")
+
+    def test_boundaries_missing_and_real_zeros(self):
+        from app.analysis.v10_technical import totals
+        game = self.game(1, tech={"corners": (4, None), "red": (0, 0), "half_goals": (0, 1)})
+        self.assertEqual(totals(game), {"red": 0})
+        self.assertEqual(totals(self.game(2))["cards"], 4)
+        rows = [self.game(i) for i in range(1, 9)]
+        report = self.run_report(rows)
+        self.assertEqual(report["coverage"][0]["scored"], 7)
+        tests = {r["market"]: r for r in report["tests"]}
+        for key in ["corners_over_8.5", "half_corners_over_4.5", "red_over_0.5",
+                    "cards_over_3.5", "half_goals_over_0.5", "second_goals_over_0.5"]:
+            self.assertEqual(tests[key]["hits"], 2)
+        self.assertNotIn("half_yellow_over_0.5", tests)
+
+    def test_incomplete_team_history_is_not_imputed(self):
+        rows = [self.game(i) for i in range(1, 5)] + [self.game(5, tech={}), self.game(6)]
+        report = self.run_report(rows)
+        self.assertFalse(report["tests"])
+        self.assertEqual(report["coverage"][0]["missing"]["yellow"], 1)
+
+    def test_no_same_day_or_cross_season_leakage(self):
+        rows = [self.game(i) for i in range(1, 5)] + [self.game(5), self.game(5, away_id=3)]
+        rows += [self.game(6, season="other")]
+        self.assertFalse(self.run_report(rows)["tests"])
+        self.assertEqual(self.run_report(rows), self.run_report(rows[::-1]))
+        with self.assertRaises(ValueError):
+            self.run_report(rows + [rows[0]])
+
+
+class ReadBudget(unittest.TestCase):
+    def test_scope_and_size_before_download(self):
+        from unittest.mock import Mock
+        from app.analysis.v10_read_audit import Budget
+        client = Mock()
+        budget = Budget(client)
+        with self.assertRaises(ValueError):
+            budget.read("other/unknown")
+        client.get_object.assert_not_called()
+        body = Mock()
+        client.get_object.return_value = {"Body": body, "ContentLength": 2}
+        budget.used = 127999999
+        with self.assertRaises(ValueError):
+            budget.read("v75/history/en.2/2024-2025/" + "a"*64 + ".parquet")
+        body.read.assert_not_called()
+        body.close.assert_called_once()
