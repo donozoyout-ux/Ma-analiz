@@ -203,6 +203,15 @@ def _display_profile(rows, target, side, now, *, bzzoiro=False):
     pid = target.get(side + "_provider_team_id")
     if bzzoiro and type(pid) is int and 0 < pid <= 2**31 - 1:
         result["logo_url"] = f"https://sports.bzzoiro.com/img/team/{pid}/"
+    # Normalize technical statistics: fill missing with None (to distinguish from real 0)
+    for side_key in ("home", "away"):
+        t = target.get(side_key, {})
+        for field in ("corners", "first_half_corners", "yellow_cards", "red_cards"):
+            val = t.get(field)
+            # Keep real 0 values, convert missing None to a sentinel -1
+            # (caller must check for -1 meaning "missing data")
+            if val is None:
+                t[field] = -1  # sentinel: missing, not zero
     return result
 
 

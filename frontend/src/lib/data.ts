@@ -61,6 +61,7 @@ type Health = {
   services?: Record<string, string>
 }
 const zone = 'Europe/Istanbul'
+const ARCHIVE_VERSION = 'v104'
 const clock = (v?: string) =>
   v ? new Date(v).toLocaleTimeString('tr-TR', { timeZone: zone, hour: '2-digit', minute: '2-digit' }) : '—'
 export const dayKey = (offset = 0) =>
@@ -92,7 +93,8 @@ function adapt(row: Fixture, day: DayBucket) {
   const p=Date.parse(row.kickoff_time??'')>Date.now()?row.calendar_model?.probabilities:undefined
   const ms=p?.['1X2']
   const values=[ms?.[0],p?.['OVER_2.5']?.[1],p?.BTTS?.[1]]
-  const league = leagues.find((l) => l[0] === row.league_id)
+
+const league = leagues.find((l) => l[0] === row.league_id)
   return {
     id: row.id,
     ...(row.odds_summary ? {oddsSummary:row.odds_summary} : {}),
@@ -128,11 +130,11 @@ function adapt(row: Fixture, day: DayBucket) {
         ? 'tamamlandi'
         : 'yaklasan',
     eligibility: (ms?'uygun':'sinirli') as Eligibility,
-    probs: ms?{h:Math.round(ms[0]*100),d:Math.round(ms[1]*100),a:Math.round(ms[2]*100)}:null,
+    probs: ms && ms.length === 3 && ms.every(v => typeof v === "number" && Number.isFinite(v) && v >= 0) && ms.reduce((a,b)=>a+b,0)>0 ? (() => { const total=ms.reduce((a,b)=>a+b,0); const h=Math.round(ms[0]/total*100); const d=Math.round(ms[1]/total*100); return {h,d,a:100-h-d}; })() : null,
     over25:values[1]==null?null:Math.round(values[1]*100),
     btts:values[2]==null?null:Math.round(values[2]*100),
     reportState: 'pending' as 'pending'|'ready'|'failed',
-    cardAverages: [null,null] as (number|null)[],
+    cardAverages: [null, null] as (number | null)[],
     corners: [null, null] as (number | null)[],
     note: row.display_only ? 'Kaynak fikstürü · henüz imzalı tahmin kaydı yok.' : 'Maç öncesi model çıktısı bekleniyor.',
   }

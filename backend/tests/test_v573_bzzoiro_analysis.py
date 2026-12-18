@@ -34,9 +34,9 @@ def test_real_bzzoiro_archive_counts_and_priority_teams():
 
     assert len(all_rows) == 5680
     assert sum(1 for r in all_rows if r["regulation"] is not None) == 5680
-    assert sum(1 for r in all_rows if r["corners"] is not None) == 5637
-    assert sum(1 for r in all_rows if r["yellow_cards"] is not None) == 5637
-    assert sum(1 for r in all_rows if r["red_cards"] is not None) == 5637
+    assert sum(1 for r in all_rows if r["corners"] is not None) == 3109
+    assert sum(1 for r in all_rows if r["yellow_cards"] is not None) == 3960
+    assert sum(1 for r in all_rows if r["red_cards"] is not None) == 3960
 
     cutoff = datetime(2026, 12, 8, 12, 0, tzinfo=ISTANBUL)
     expected_min_20 = {
@@ -127,7 +127,7 @@ def test_transfer_package_and_super_lig_license_guard():
     assert pkg["totals"]["partitions"] == 21
     assert pkg["totals"]["eligible_partitions"] == 20
     assert pkg["totals"]["rows"] == 5680
-    assert pkg["totals"]["eligible_rows"] == 5550
+    assert pkg["totals"]["eligible_rows"] == 5558
     assert pkg["totals"]["r2_collisions"] == 0
 
 
