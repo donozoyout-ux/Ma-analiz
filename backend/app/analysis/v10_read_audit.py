@@ -75,6 +75,10 @@ def run(cutoff):
         report = metrics.report()
         del report["latest"]
         print("V10_MODEL", market, report)
+    from app.analysis.v10_challenger import compare
+    for row in compare(pool, cutoff):
+        print("V10_COMPARE", *(row[k] for k in ("period", "market", "model", "n", "hits",
+                                                "accuracy_pct", "brier", "league_brier", "skill_pct")))
     from app.analysis.v10_audit import LEAGUES
     for league in LEAGUES:
         days = [g.day for g in games if g.league == league and g.season == "2026-2027" and g.day < cutoff]

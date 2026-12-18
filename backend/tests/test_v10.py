@@ -170,3 +170,49 @@ class SkillTests(unittest.TestCase):
         self.assertEqual(len(summary), 5)
         self.assertEqual(summary["1X2"].report()["n"], 2)
         self.assertAlmostEqual(summary["1X2"].report()["league_brier"], 2/3, places=4)
+
+
+class ChallengerTests(unittest.TestCase):
+    row = ("2026-07-01", "nl.1", "a", "b", 2, 0, 7, 3, 9, 2, 4, 6)
+
+    def compare(self, rows, cutoff="2026-07-03"):
+        from app.analysis.v10_challenger import compare
+        return {(r["period"], r["market"], r["model"]): r for r in compare(rows, cutoff)}
+
+    def test_matched_samples_and_boundaries(self):
+        rows = [("2026-06-30", *self.row[1:]), self.row, ("2026-07-03", *self.row[1:])]
+        result = self.compare(rows)
+        self.assertEqual(len(result), 20)
+        for (scope, market, model), item in result.items():
+            self.assertEqual(item["n"], 2 if scope == "all" else 1)
+            self.assertEqual(item["league_brier"], result[scope, market, "original"]["league_brier"])
+            if model == "original" and scope == "all":
+                old = next(r for r in replay(rows, "2026-07-03") if r["market"] == market)
+                self.assertEqual(item["brier"], old["brier"])
+
+    def test_no_same_day_or_future_results(self):
+        second = (*self.row[:2], "c", "d", *self.row[4:])
+        changed = (*self.row[:4], 0, 8, *self.row[6:])
+        before = self.compare([self.row, second])
+        after = self.compare([second, changed, ("2026-07-03", *changed[1:])])
+        for key in before:
+            self.assertEqual(before[key]["latest"], after[key]["latest"])
+
+    def test_league_isolation_and_team_seed(self):
+        from app.analysis.v10_challenger import Season
+        season = Season()
+        first = season.rates(self.row)
+        season.record(self.row)
+        self.assertNotEqual(first, season.rates(self.row))
+        self.assertEqual(season.teams["a"].games, 6)
+        self.assertEqual(season.teams["a"].scored, 9)
+        other = ("2026-06-30", "en.2", *self.row[2:])
+        self.assertEqual(self.compare([other, self.row])["recent", "1X2", "candidate"],
+                         self.compare([self.row])["recent", "1X2", "candidate"])
+
+    def test_reset_venue_and_team_rates_at_july_boundary(self):
+        # Same labels keep the empirical league reference identical.
+        a = ("2026-06-30", *self.row[1:])
+        b = (*a[:4], 8, 0, *a[6:])
+        key = ("recent", "1X2", "candidate")
+        self.assertEqual(self.compare([a, self.row])[key], self.compare([b, self.row])[key])

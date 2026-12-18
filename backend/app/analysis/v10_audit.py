@@ -56,10 +56,12 @@ def season_input(league, body, cutoff, *, start=2026, technical=None):
         (r[0] for r in games), default=None), review=sorted(gaps)), list(examples(games, league))
 
 
-def markets(row):
+def markets(row, rates=None):
     # v9 form features contain only the previous five games per team.
     x = max(.05, min(6, (row[6] + row[10]) / 10))
     y = max(.05, min(6, (row[7] + row[9]) / 10))
+    if rates is not None:
+        x, y = rates
     h, a = row[4:6]
     yield "1X2", poisson_result(x, y), outcome(h, a)
     both = (1 - exp(-x)) * (1 - exp(-y))
@@ -133,10 +135,12 @@ def main():
                 key = f"{year}/{league}" if args.previous else league
                 coverage[key], rows = season_input(league, body, cutoff, start=start, technical=games)
                 pool.extend(rows)
+    from app.analysis.v10_challenger import compare, RECENT
     summary = defaultdict(Metrics)
     tests = replay(pool, cutoff, summary=summary)
     print(json.dumps(dict(mode="retrospective_only", before=cutoff, coverage=coverage,
                           technical=technical_replay(games, cutoff),
+                          recent_from=RECENT, comparison=compare(pool, cutoff),
                           tests=tests, overall={k: v.report() for k, v in summary.items()}), ensure_ascii=False))
 
 
