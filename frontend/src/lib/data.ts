@@ -93,7 +93,8 @@ function adapt(row: Fixture, day: DayBucket) {
   const p=Date.parse(row.kickoff_time??'')>Date.now()?row.calendar_model?.probabilities:undefined
   const ms=p?.['1X2']
   const values=[ms?.[0],p?.['OVER_2.5']?.[1],p?.BTTS?.[1]]
-  const toNumber = (v) => v === -1 ? null : v;\n  const league = leagues.find((l) => l[0] === row.league_id)
+  const toNumber = (v) => v === -1 ? null : v;
+const league = leagues.find((l) => l[0] === row.league_id)
   return {
     id: row.id,
     ...(row.odds_summary ? {oddsSummary:row.odds_summary} : {}),
