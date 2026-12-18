@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from app.api.cup_fixture_display import BASE, CACHE, IST, SEASON, instant, season_for
+from app.api.cup_fixture_display import BASE, IST, SEASON, instant, season_for
 from app.archive.bzzoiro_reader import BZZOIRO_LEAGUE_IDS, BZZOIRO_SEASON_IDS
 from app.core.config import get_settings
 from app.providers.bzzoiro import BzzoiroProvider
@@ -48,13 +48,13 @@ def parse_open(key, body, today):
     return result
 
 
-def turkey(today):
+def bsd_schedule(today, league):
     # BSD API data license v4 §2, in-app fixture display only. No OpenFootball TR import.
     if not get_settings().bzzoiro_api_key:
         raise ValueError("offline")
-    native = BZZOIRO_LEAGUE_IDS["tr.1"]
-    season = BZZOIRO_SEASON_IDS["tr.1", SEASON]
-    provider = BzzoiroProvider(base_url=BASE, timeout_seconds=5, daily_request_limit=1, cache_enabled=False)
+    native = BZZOIRO_LEAGUE_IDS[league]
+    season = BZZOIRO_SEASON_IDS[league, SEASON]
+    provider = BzzoiroProvider(base_url=BASE, timeout_seconds=10, daily_request_limit=1, cache_enabled=False)
     try:
         page = provider.list_events(league_id=native, season_id=season, date_from=today-timedelta(days=1),
                                     date_to=today+timedelta(days=6), limit=200)
@@ -83,15 +83,8 @@ def turkey(today):
 
 def load(key, now):
     today = now.date()
-    if key=="be.1":
-        rows = CACHE.load(today, key, now)
-        if rows is None:
-            raise ValueError("unavailable")
-        return [fixture(r["date"], r["home_team"], r["away_team"],
-                        instant(r["kickoff_time"]).astimezone(IST).strftime("%H:%M"))
-                for r in rows if r["status"] not in {"POSTPONED","CANCELLED","CANCELED","REPLACED"}]
-    if key=="tr.1":
-        return turkey(today)
+    if key in ("be.1","tr.1"):
+        return bsd_schedule(today, key)
     if key not in OPEN:
         raise ValueError("league")
     response = httpx.get(f"https://raw.githubusercontent.com/openfootball/football.json/master/2026-27/{key}.json",
@@ -113,10 +106,12 @@ def calendar():
                 if not saved or saved[0]!=today or monotonic()>=saved[1]:
                     try:
                         rows = sorted(load(key, now), key=lambda r:(r["day"],r["time"] or "99",r["home"]))
-                    except Exception:
+                    except Exception as exc:
+                        import logging
+                        logging.getLogger(__name__).warning("Calendar unavailable %s (%s)", key, type(exc).__name__)
                         rows = None
-                    # Bound provider reads even on failures. Reuse the existing Belgian cache.
-                    ttl = 21600 if rows is not None or key=="tr.1" else 900
+                    # Bound provider reads even on failures. The bulletin cache is independent.
+                    ttl = 21600 if rows is not None or key in ("tr.1","be.1") else 900
                     SAVED[key] = today, monotonic()+ttl, rows
                 result[key] = SAVED[key][2]
         return {"day":str(today), "leagues":result}
