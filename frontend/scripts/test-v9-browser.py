@@ -83,6 +83,14 @@ def exercise(browser,width):
         page.goto(BASE+'/mac-merkezi')
         expect(page.get_by_text('Takım B',exact=True).first).to_be_visible(timeout=15000)
         extra_rows.clear()
+        point=dict(observed_at=now.isoformat(),provider_last_polled_at=now.isoformat(),
+                   odds=dict(home_win=2.13,draw=3.17,away_win=3.88))
+        match.update(kickoff_time=(now+timedelta(hours=1)).isoformat(),
+                     odds_summary=dict(first=point,latest=point,distinct_polls=1,observations=1))
+        page.goto(BASE+'/oran-analizi?mac=demo')
+        comparison=page.get_by_role('table',name='Maç sonucu model ve piyasa karşılaştırması')
+        expect(comparison).to_contain_text('2,13',timeout=15000)
+        expect(comparison).to_contain_text('%45,0')
         import json
         page.goto((ROOT.parent/"backend/app/analysis/v10_admin.html").as_uri())
         example=dict(period="all",market="1X2",n=450,hits=225,misses=225,accuracy_pct=50,
