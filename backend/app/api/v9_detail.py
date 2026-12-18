@@ -151,7 +151,10 @@ def model(mid, league, cutoff, ids, size, venue, same, state):
     games,pool,extra,_ = INDEX.snapshot
     selected = [g for g in games if g.day<cutoff and (not same or g.league==league)]
     samples = [list(islice(side_games(selected,p,venue),size)) for p in ids]
-    return samples, assess(mid,league,cutoff,samples,pool)
+    result = assess(mid,league,cutoff,samples,pool)
+    result["meetings"] = [dict(day=g.day, league=g.league, home=g.home, away=g.away, score=g.score)
+                          for g in selected if {g.home_id,g.away_id}==set(ids)][:10]
+    return samples, result
 
 
 def report(archive,mid,target,size,venue,same):

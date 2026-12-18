@@ -15,6 +15,7 @@ type Model = {
   technical:string; eligible:number; sample:number[]; metrics:Record<string,Metric>[]
   power:({attack:number; defence:number; form:number; total:number}|null)[]
   nearest_outcomes:number[]|null
+  meetings?:{day:string;league:string;home:string;away:string;score:number[]}[]
   similar:{day:string;league:string;home:string;away:string;score:number[];distance:number}[]
   simulation:{trials:number; outcomes:number[]; goals:number[]; over25:number; btts:number; top:{score:number[];count:number}[]}|null
   benchmark:{n:number;hits:number[];brier:number[]|null}
@@ -94,6 +95,10 @@ function Summary({data:d}:{data:Model}) {
       </div>
       {sim.top.map(r=><div key={r.score.join()} className="flex items-center gap-3 font-mono text-xs"><span>{r.score.join(' – ')}</span><div className="h-2 flex-1 rounded bg-muted"><div className="h-full rounded bg-primary/80" style={{width:100*r.count/sim.top[0].count+'%'}}/></div><span>{pct(r.count/sim.trials)}</span></div>)}
     </>:<p>Simülasyon için her takımın en az 5 maçı gerekiyor. Kapsamı veya saha filtresini genişletin.</p>}
+    <details className="rounded-lg border p-3 text-xs">
+      <summary className="cursor-pointer font-semibold">İkili rekabet · son 10 karşılaşma</summary>
+      {d.meetings?.length?d.meetings.map((r,i)=><div key={i} className="flex items-center justify-between gap-2 border-t py-2"><span>{r.day} · {r.home} – {r.away}</span><b className="shrink-0">{r.score.join(' – ')}</b></div>):<p className={muted}>Seçili turnuva kapsamında kayıt yok.</p>}
+    </details>
     <details className={muted}><summary className="cursor-pointer">Hesaplama yöntemi</summary>Güç puanında form %40, hücum ve savunma %30 ağırlıklı. Hücum ve savunma maç başına 3 gol ölçeğinde. Poisson simülasyonu takımın attığı ve rakibin yediği gollerin ortalamasını kullanır. En az 5 benzer maç varsa bunların gol ortalaması %20 ağırlık alır. Yorum bu sonuçlardan kurallarla üretilir. Bu deneysel çalışma kayıtlı tahminleri değiştirmez.</details>
   </div>
 }

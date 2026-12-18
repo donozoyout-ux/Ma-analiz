@@ -46,3 +46,21 @@ def test_identity():
     assert allowed(path,QueryParams('size=10&venue=away'))
     for args in ['size=100','team=id','day=2000-01-01','venue=home&venue=home']:
         assert not allowed(path,QueryParams(args))
+
+
+def test_public_display_is_bound_and_read_only(monkeypatch):
+    from app.main import app
+    from fastapi.testclient import TestClient
+    from app.api import v9_detail
+    monkeypatch.setenv("MA_ANALIZ_R2_READ_ONLY", "1")
+    client = TestClient(app)
+    mid = '00000000-0000-0000-0000-000000000001'
+    path = '/api/v1/local-archive/'+mid+'/insights'
+    def display(match,day,size,venue,competition):
+        assert (match,day,size,venue,competition)==(mid,None,5,'home','same')
+        return dict(id=mid,metrics=[],raw='private',meetings=[])
+    monkeypatch.setattr(v9_detail,'match_insights',display)
+    result=client.get(path+'?size=5&venue=home&competition=same')
+    assert result.json()==dict(id=mid,metrics=[],meetings=[])
+    assert client.get(path+'?team=arbitrary').status_code==403
+    assert client.post(path).status_code==405

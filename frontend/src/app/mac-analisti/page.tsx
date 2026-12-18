@@ -307,7 +307,7 @@ export default function AnalystPage({
                 </tbody>
               </table>
             </Panel>
-            {h2hMatch && <MatchH2HAnalysis key={match.id} match={h2hMatch} />}
+            {h2hMatch && !(fixture?.displayOnly && !fixture.leagueKey.startsWith("uefa.")) && <MatchH2HAnalysis key={match.id} match={h2hMatch} />}
 
             <Panel aria-labelledby="live-title">
               <PanelHeader id="live-title" title="İstatistiksel maç yorumu" description="Doğrulanmış takım profilleri · Kural tabanlı, harici AI yok" />
