@@ -126,6 +126,8 @@ def simulate(seed, means):
     for score, count in scores.items():
         wins[outcome(*score)] += count
     return dict(trials=TRIALS, goals=means, outcomes=wins,
+                over15=sum(n for s, n in scores.items() if sum(s) > 1),
+                over35=sum(n for s, n in scores.items() if sum(s) > 3),
                 over25=sum(n for s, n in scores.items() if sum(s) > 2),
                 btts=sum(n for s, n in scores.items() if min(s) > 0),
                 top=[dict(score=s, count=n) for s, n in scores.most_common(5)])

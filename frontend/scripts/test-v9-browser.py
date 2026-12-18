@@ -22,20 +22,29 @@ def exercise(browser,width):
     info=dict(id='demo',teams=names,day=day,state='READY',technical='IDLE',base=300,extra=400,
         eligible=12,sample=[6,6],latest=day,cutoff=day,metrics=[{'half_goals':{'n':6,'total':1.25,'over0':.75}}]*2,
         power=[dict(form=55,attack=60,defence=70,total=61)]*2,similar=[],
-        simulation=dict(trials=10000,outcomes=[4000,3000,3000],goals=[1,1],top=[dict(score=[1,0],count=1000)],over25=4000,btts=4000),
+        simulation=dict(trials=10000,outcomes=[4000,3000,3000],goals=[1,1],top=[dict(score=[1,0],count=1000)],over15=7000,over35=2000,over25=4000,btts=4000),
         benchmark=dict(n=8,hits=[4,3],brier=[.52,.63]))
+    records=[dict(match_id=str(i),league='en.pl' if i!=6 else 'it.1',publishable=True,
+        kickoff='2024-01-01T13:00:00Z',created_at='2024-01-01T12:00:00Z',output={'1X2':[.5,.3,.2]},
+        evaluation={'1X2':dict(status='correct' if i<4 else 'incorrect',actual=0 if i<4 else 1,verified=i!=5,pick=0)}) for i in range(7)]
     def intercept(route):
         path=urlsplit(route.request.url).path
         if path.endswith('/daily'): route.fulfill(json={'matches':[match] if 'day='+day in route.request.url else []})
         elif path.endswith('/demo'): route.fulfill(json=dict(id='demo',teams=teams))
         elif path.endswith('/insights'): route.fulfill(json=info)
         elif path.endswith('/local-archive'): route.fulfill(json=dict(items=[],partitions=[],total=0))
-        elif path.endswith('/predictions'): route.fulfill(json=dict(predictions=[]))
+        elif path.endswith('/predictions'): route.fulfill(json=dict(predictions=records))
         else: route.fulfill(status=404)
     page.route('**/api/v1/**',intercept)
     try:
         page.goto(BASE+'/mac-analisti?mac=demo')
         expect(page.get_by_text('10.000 skor simülasyonu')).to_be_visible(timeout=18000)
+        cards=page.locator('[data-archive-market]')
+        expect(cards).to_have_count(18)
+        for key,text in [('1x2','4/5 doğru · %80'),('o15','%70'),('o25','%40'),('o35','%20'),('btts','%40'),('half_goals0','%75'),('corners9','Yetersiz veri')]:
+            card=page.locator(f'[data-archive-market="{key}"]')
+            expect(card).to_contain_text(text)
+            assert card.evaluate('(e)=>e.scrollWidth<=e.clientWidth+2')
         lab=page.locator('[data-archive-lab]')
         for name,content in [('Gol, korner ve kart','İlk yarı gol'),('Benzer maçlar','12 aday'),('Canlı ve oranlar','Oran geçmişi mevcut değil'),('Model testi','Brier')]:
             lab.get_by_role('button',name=name).click()
