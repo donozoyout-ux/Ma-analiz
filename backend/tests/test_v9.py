@@ -77,3 +77,19 @@ def test_market_lines_share_trials_and_respect_missing_stats():
     assert m['red']['over0'] == 0
     del extra['1']['red']
     assert measurements(sample, extra)['red'] == {'n': 4}
+
+
+def test_cold_index_uses_only_current_league_before_cutoff(monkeypatch):
+    from types import SimpleNamespace
+    from app.api import v9_detail as d, coupon_models as c
+    from app.analysis.v9 import Game
+    archive = SimpleNamespace(parts=[dict(league='en.pl',season='2026-2027'),dict(league='de.bl1',season='2026-2027')])
+    games = [Game(f"2026-09-{i:02}",'de.bl1',"A","B",(1,0),1,2,str(i),"2026-2027","") for i in range(9,1,-1)]
+    monkeypatch.setattr(d.INDEX,"get",lambda a:([],[],0,'LOADING'))
+    monkeypatch.setattr(c,"season_part",lambda a,i:(games,[]) if i==1 else ([],[]))
+    monkeypatch.setattr(d.DETAIL,"view",lambda s:({},'IDLE'))
+    target = dict(date='2026-09-08',league='de.bl1',home_team='A',away_team='B',
+                  home_provider_team_id=1,away_provider_team_id=2)
+    result = d.report(archive,'test',target,10,'all',False)
+    assert result['state']=='EXPANDING' and result['sample']==[6,6]
+    assert result['simulation']['trials']==10000 and result['latest']=='2026-09-07'

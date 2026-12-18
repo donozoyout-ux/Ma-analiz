@@ -170,11 +170,30 @@ def report(archive,mid,target,size,venue,same):
     games,pool,extra,state = INDEX.get(archive)
     head = dict(id=mid,state=state,base=len(games),extra=extra,day=target['date'],
                 teams=[target[k+'_team'] for k in ('home','away')])
-    if not games:
-        return head
     ids = tuple(target[k+'_provider_team_id'] for k in ('home','away'))
     cutoff = min(target['date'],datetime.now(IST).date().isoformat())
-    samples, output = model(mid,target['league'],cutoff,ids,size,venue,same,state)
+    if not games:
+        # Show the selected league while the complete cross-league index warms up.
+        from app.api.coupon_models import season_part
+        year = int(cutoff[:4]) - int(cutoff[5:7] < '07')
+        selected = next((i for i,p in enumerate(archive.parts)
+                         if p["league"]==target["league"] and p["season"]==f"{year}-{year+1}"),None)
+        if selected is None:
+            return head
+        try:
+            games, pool = season_part(archive,selected)
+        except Exception:
+            return head
+        games = [g for g in games if g.day < cutoff]
+        if not games:
+            return head
+        samples = [list(islice(side_games(games,p,venue),size)) for p in ids]
+        output = assess(mid,target["league"],cutoff,samples,pool)
+        output["meetings"] = [dict(day=g.day,league=g.league,home=g.home,away=g.away,score=g.score)
+                              for g in games if {g.home_id,g.away_id}==set(ids)][:10]
+        head.update(base=len(games),state="EXPANDING" if state=="LOADING" else "PARTIAL")
+    else:
+        samples, output = model(mid,target['league'],cutoff,ids,size,venue,same,state)
     additions, loading = DETAIL.view(samples)
     metrics = [measurements(s,additions) for s in samples]
     return dict(**head,**output,metrics=metrics,technical=loading,cutoff=cutoff,
