@@ -4,7 +4,9 @@ import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ConsensusHistory } from '@/components/match/consensus-history'
 import { observations, marketSnapshot, type OddsObservation } from '@/lib/odds-history'
-import { MatchH2HAnalysis } from '@/components/match-h2h-analysis'
+import { useArchiveModel } from '@/components/analyst/archive-lab'
+import { validSummary } from '@/lib/odds-list'
+import { MARKET_FIELDS } from '@/lib/odds-history'
 import Link from 'next/link'
 import { ArrowLeft, ArrowRight, Clock, Info, RefreshCw } from 'lucide-react'
 import { Brand } from '@/components/shell/brand'
@@ -98,7 +100,10 @@ function MarketTable({card,updated,rows}: {card:Card;updated?:string;rows:OddsOb
   return <section className="flex flex-col gap-3">
     <div className="flex flex-wrap justify-between gap-2"><h3 className="text-sm font-semibold">{card.title}</h3>
       <span className="text-xs text-muted-foreground">{card.model} · Ev/Dep örnek: {card.samples.join(' / ')}</span></div>
-    {!p ? <Empty title="Model verisi yetersiz" description="Bu pazar için geçerli olasılık kaydı bulunamadı."/> :
+    {!p&&quote?.current.some(v=>v!==null)?<div className="space-y-2">
+      {card.labels.map((label,i)=><div className="flex justify-between gap-2 border-b py-2" key={label}><strong>{label}</strong><span>İlk {fmt(quote.first[i])} · Son {fmt(quote.current[i])}</span><b>{pct(quote.normalized?.[i]??null)}</b></div>)}
+      <p className="text-xs text-muted-foreground">Yüzdeler marjı çıkarılmış piyasa olasılığıdır. Model tahmini varsa ayrıca gösterilir.</p>
+    </div>:!p ? <Empty title="Model verisi yetersiz" description="Bu pazar için geçerli olasılık kaydı bulunamadı."/> :
       <>
         {card.key==='scores' && <><ScoreGrid card={card} p={p}/><p className="text-xs text-muted-foreground">Diğer, birden fazla skorun toplam olasılığıdır; tek bir skor oranı değildir.</p></>}
         <div className="-mx-3 overflow-x-auto px-3">
@@ -161,12 +166,31 @@ function OddsDetail({requested}:{requested:string}) {
   },[fixture?.id,fixture?.iso,attempt])
   const data=fixture && report?.id===fixture.id ? report : undefined
   const analysis=data?.analysis
-  const oddsRows=observations(data?.odds_history,fixture?.kickoff??NaN)
+  const archive=useArchiveModel(fixture,'10','all')
+  const d=archive.d
+  const saved=observations(data?.odds_history,fixture?.kickoff??NaN)
+  const quotes=fixture?validSummary(fixture.oddsSummary,fixture.kickoff):null
+  const live=quotes?(quotes.distinct_polls>1?[quotes.first,quotes.latest]:[quotes.latest]):[]
+  const oddsRows=[...new Map([...saved,...live].map(r=>[Date.parse(r.provider_last_polled_at),r])).values()].sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at))
   // Use the existing adapter only with its required sample windows.
   const match=fixture && data && data.teams.every(t=>t.samples['all-5']?.form && t.samples['all-5']?.metrics) ? withReport(fixture,data) : fixture
-  const cards=analysis?.cards??[]
+  const cards:Card[]=[...(analysis?.cards??[])]
+  const sim=d?.simulation
+  const season=d?.season_model
+  const modelKeys:Record<string,string>={'1x2':'1X2',o15:'OVER_1.5',o25:'OVER_2.5',o35:'OVER_3.5',btts:'BTTS'}
+  for(const [key,spec] of Object.entries(MARKET_FIELDS)){
+    const old=cards.findIndex(c=>c.key===key)
+    if(old>=0&&probabilities(cards[old]))continue
+    const preview=season?.probabilities[modelKeys[key]]
+    const yes=sim?({o15:sim.over15,o25:sim.over25,o35:sim.over35,btts:sim.btts} as Record<string,number>)[key]:null
+    const values=preview??(sim?(key==='1x2'?sim.outcomes.map(v=>v/sim.trials):yes==null?null:[1-yes/sim.trials,yes/sim.trials]):null)
+    if(!values&&!marketSnapshot(oddsRows,key,spec.labels)?.current.some(p=>p!==null))continue
+    const card={key,title:spec.title,labels:spec.labels,values,samples:(preview?season?.sample:d?.sample)??[],model:preview?'V10 · Sezon önizlemesi':values?'Arşiv simülasyonu':'Bzzoiro · Piyasa'}
+    if(old<0)cards.push(card)
+    else cards[old]=card
+  }
   const shown=cards.filter(c=>group(c)===market)
-  const available=cards.filter(c=>probabilities(c)!==null)
+  const available=cards.filter(c=>probabilities(c)!==null||marketSnapshot(oddsRows,c.key,c.labels)?.current.some(v=>v!==null))
   const selected=shown.length===1 ? shown[0] : undefined
   const pending=!!fixture&&!data&&!error
   return <div className="flex min-h-dvh flex-col">
@@ -179,7 +203,7 @@ function OddsDetail({requested}:{requested:string}) {
       <nav aria-label="Oran modülü" className="flex flex-wrap gap-2 text-xs"><Link href="/oran-analizi/maclar" className="rounded-md border px-3 py-2 text-muted-foreground">Maç Listesi</Link><span aria-current="page" className="rounded-md border border-primary/30 bg-primary/10 px-3 py-2 font-semibold text-primary">Oran Analizi</span></nav>
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
         <div><p className="font-mono text-[10px] uppercase tracking-widest text-muted-foreground">Analiz / Oranlar</p><h1 className="text-xl font-semibold md:text-2xl">Oran Analizi</h1></div>
-        <p className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs leading-relaxed md:max-w-md"><Info className="mt-0.5 size-3.5 shrink-0 text-primary"/>Deneysel, kayıtlı model verileri. Piyasa gözlemleri varsa ayrıca gösterilir. Olasılık sonuç garantisi değildir.</p>
+        <p className="flex items-start gap-2 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs leading-relaxed md:max-w-md"><Info className="mt-0.5 size-3.5 shrink-0 text-primary"/>Kayıtlı tahminler, sezon önizlemeleri ve piyasa gözlemleri ayrı etiketlenir. Olasılık sonuç garantisi değildir.</p>
       </div>
       <Panel className="flex flex-col gap-4 p-4">
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr]">
@@ -211,9 +235,9 @@ function OddsDetail({requested}:{requested:string}) {
                 </button>)}
               </div></div>
               <div className="flex flex-1 flex-col gap-5 p-3 md:p-4">
-                {error?<div role="alert" className="text-sm">Analiz alınamadı. <button className="inline-flex items-center gap-1 underline" onClick={()=>retry(n=>n+1)}><RefreshCw className="size-3"/>Tekrar dene</button></div>:
-                  pending?<p role="status" className="text-sm text-muted-foreground">Model verisi yükleniyor…</p>:
-                  shown.length?shown.map(c=><MarketTable key={c.key} card={c} updated={analysis?.created_at} rows={oddsRows}/>):
+                {error&&!shown.length?<div role="alert" className="text-sm">Analiz alınamadı. <button className="inline-flex items-center gap-1 underline" onClick={()=>retry(n=>n+1)}><RefreshCw className="size-3"/>Tekrar dene</button></div>:
+                  pending&&!shown.length?<p role="status" className="text-sm text-muted-foreground">Model verisi yükleniyor…</p>:
+                  shown.length?shown.map(c=><MarketTable key={c.key} card={c} updated={analysis?.cards.includes(c)?analysis.created_at:undefined} rows={oddsRows}/>):
                   <Empty title="Bu pazar için veri yok" description={market==='iy'?'İlk yarı gol modeli henüz bağlı değil. İlk yarı korner kaydı varsa burada gösterilir.':'Bu maçın ilgili kayıtlı model çıktısı bulunamadı.'}/>}
               </div>
             </Panel>
@@ -234,7 +258,7 @@ function OddsDetail({requested}:{requested:string}) {
               <Block title="Veri yeterliliği">
                 {cards.length>0?<><div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{width:available.length/cards.length*100+'%'}}/></div><p className="text-xs">{available.length} / {cards.length} model pazarı geçerli</p><p className="text-xs text-muted-foreground">Pazar kapsamıdır; arşiv eksiksizliği veya model doğruluğu değildir.</p></>:<p className="text-sm text-muted-foreground">Veri yok</p>}
               </Block>
-              <Block title="Karşılıklı maç geçmişi"><MatchH2HAnalysis key={fixture.id} match={{id:fixture.id,league_id:fixture.leagueKey,league_name:fixture.league,home_team:fixture.home.name,away_team:fixture.away.name,status:fixture.status,start_time:Number.isFinite(fixture.kickoff)?new Date(fixture.kickoff).toISOString():''}}/></Block>
+              <Block title="Karşılıklı maç geçmişi">{d?.meetings?.length?d.meetings.map((r,i)=><p key={i} className="border-b py-2 text-sm">{r.day} · {r.home} {r.score.join(' – ')} {r.away}</p>):<p className="text-sm text-muted-foreground">{archive.failed?'Geçmiş alınamadı.':d?'Bu arşivde önceki karşılaşma bulunamadı.':'Geçmiş taranıyor…'}</p>}</Block>
               <Block title="Olasılık belirsizliği" className="xl:col-span-2"><Empty title="Güven aralığı hesaplanmadı" description="Model için doğrulanmış belirsizlik tahmini mevcut değil. Varsayımsal aralık gösterilmez."/></Block>
             </div>
           </Panel>

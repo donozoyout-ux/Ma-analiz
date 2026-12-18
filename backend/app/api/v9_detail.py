@@ -34,7 +34,13 @@ def stats(raw, event):
 
 
 def verify(g, raw):
-    league, season = scope(g.league, g.season)
+    from app.api.home_calendar import EXTRA, SEASON, BZZOIRO_LEAGUE_IDS, BZZOIRO_SEASON_IDS
+    if g.season == SEASON and g.league in EXTRA:
+        league, season = EXTRA[g.league]
+    elif g.season == SEASON and g.league == 'tr.1':
+        league, season = BZZOIRO_LEAGUE_IDS[g.league], BZZOIRO_SEASON_IDS[g.league, SEASON]
+    else:
+        league, season = scope(g.league, g.season)
     if (str(raw['id']) != g.event or str(raw['league_id']) != league or str(raw['season_id']) != season
             or instant(raw['event_date']) != instant(g.kickoff)
             or (raw['home_team_id'], raw['away_team_id']) != (g.home_id, g.away_id)
@@ -129,7 +135,7 @@ class Details:
                     if not item:
                         continue
                     g = item[0]
-                    if not g.event.isdecimal() or g.league=='tr.1':
+                    if not g.event.isdecimal() or (g.league=='tr.1' and g.season!='2026-2027'):
                         continue
                     ids.add(g.event)
                     if (g.event not in self.cache and len(self.pending)<80

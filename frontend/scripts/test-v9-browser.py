@@ -16,6 +16,7 @@ def exercise(browser,width):
     now=datetime.now(timezone.utc)
     day=(now+timedelta(hours=3)).date().isoformat()
     names=['Test Ev','Test Dep']
+    extra_rows=[]
     match={'id':'demo','date':day,'home_team':names[0],'away_team':names[1],'league_id':'en.pl','kickoff_time':day+'T18:00:00Z','status':'SCHEDULED'}
     sample={'form':{'matches':6,'wins':3},'metrics':{}}
     teams=[dict(name=n,samples={f'{v}-{k}':sample for v in ('all','away','home') for k in (5,10,20)}) for n in names]
@@ -33,7 +34,7 @@ def exercise(browser,width):
         path=urlsplit(route.request.url).path
         if path.endswith('/home-calendar'):
             route.fulfill(json=dict(day=day,leagues={k:[dict(day=day,home='Home '+k,away='Away',time='20:00')] for k in ['tr.1','en.2','be.1','nl.1']}))
-        elif path.endswith('/daily'): route.fulfill(json={'matches':[match] if 'day='+day in route.request.url else []})
+        elif path.endswith('/daily'): route.fulfill(json={'matches':[match,*extra_rows] if 'day='+day in route.request.url else []})
         elif path.endswith('/demo'): route.fulfill(json=dict(id='demo',teams=teams))
         elif path.endswith('/insights'): route.fulfill(json=info)
         elif path.endswith('/local-archive'): route.fulfill(json=dict(items=[],partitions=[],total=0))
@@ -60,8 +61,8 @@ def exercise(browser,width):
             assert lab.evaluate('(e)=>e.scrollWidth <= e.clientWidth + 2')
         page.goto(BASE+'/')
         links=page.get_by_role('navigation',name='Liglere hızlı erişim')
-        expect(links.get_by_role('link')).to_have_count(4)
-        links.get_by_role('link',name='Championship').click()
+        expect(links).to_have_count(0)
+        page.goto(BASE+'/genel-bakis?lig=en.2')
         expect(page.get_by_text('Home en.2 – Away',exact=True)).to_be_visible(timeout=15000)
         expect(page.get_by_text('3 / 4 ana tahmin',exact=True)).to_be_visible()
         expect(page.locator('#league-title,#sys-title,#rec-title,#bulletin-leagues-title')).to_have_count(0)
@@ -78,6 +79,10 @@ def exercise(browser,width):
         page.locator('[data-league-filter="be.1"]').click()
         expect(page.locator('[data-league-filter="be.1"]')).to_contain_text('1 maç bültende')
         expect(page.get_by_text('Home be.1 – Away',exact=True)).to_have_count(0)
+        extra_rows.append(dict(match,id='added',league_id='tr.1',home_team='Takım B',away_team='Takım C',calendar_fixture=True))
+        page.goto(BASE+'/mac-merkezi')
+        expect(page.get_by_text('Takım B',exact=True).first).to_be_visible(timeout=15000)
+        extra_rows.clear()
         import json
         page.goto((ROOT.parent/"backend/app/analysis/v10_admin.html").as_uri())
         example=dict(period="all",market="1X2",n=450,hits=225,misses=225,accuracy_pct=50,

@@ -1,7 +1,7 @@
 name: V10 analysis checks
 on:
   push:
-    branches: ['codex/v10-primary-audit']
+    branches: ['codex/v10-primary-audit','codex/v101-unified-fixtures']
 permissions:
   contents: read
 jobs:

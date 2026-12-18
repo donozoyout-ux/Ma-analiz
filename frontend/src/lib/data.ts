@@ -3,7 +3,7 @@
 import { publishedMatch, usePublications } from './v0-predictions'
 import { useEffect, useState } from 'react'
 import type { OddsHistory } from './odds-history'
-import type { OddsSummary } from './odds-list'
+import { validSummary, type OddsSummary } from './odds-list'
 import { watchFixtureOdds } from './fixture-odds'
 
 export type FormResult = 'G' | 'B' | 'M'
@@ -30,6 +30,9 @@ type Fixture = {
   schedule_conflict?: boolean
   display_only?: boolean
   odds_summary?: OddsSummary
+  calendar_fixture?:boolean
+  calendar_model?:{probabilities:Record<string,number[]>}
+  recent_form?:FormResult[][]
 }
 type Sample = {
   form: { matches: number; form?: string[]; wins?: number }
@@ -68,6 +71,7 @@ const leagues = [
   ['fr.1', 'Ligue 1', 'Fransa'],
   ['be.1', 'Pro League', 'Belçika'],
   ['tr.1', 'Süper Lig', 'Türkiye'],
+  ['en.2','Championship','İngiltere'], ['nl.1','Eredivisie','Hollanda'],
   ['uefa.cl', 'Şampiyonlar Ligi', 'Avrupa'],
   ['uefa.el', 'Avrupa Ligi', 'Avrupa'],
   ['uefa.ecl', 'Konferans Ligi', 'Avrupa'],
@@ -83,6 +87,9 @@ const team = (name: string) => ({
   logoUrl: undefined as string | undefined,
 })
 function adapt(row: Fixture, day: DayBucket) {
+  const p=Date.parse(row.kickoff_time??'')>Date.now()?row.calendar_model?.probabilities:undefined
+  const ms=p?.['1X2']
+  const values=[ms?.[0],p?.['OVER_2.5']?.[1],p?.BTTS?.[1]]
   const league = leagues.find((l) => l[0] === row.league_id)
   return {
     id: row.id,
@@ -90,7 +97,8 @@ function adapt(row: Fixture, day: DayBucket) {
     leagueKey: row.league_id,
     experimental: false,
     displayOnly: row.display_only === true,
-    rawOdds: [] as (number | null)[],
+    rawOdds: values.map(v=>v&&v>0?Number((1/v).toFixed(2)):null),
+    calendarFixture:row.calendar_fixture===true,
     kickoff: Date.parse(row.kickoff_time ?? row.kickoff_utc ?? ''),
     model: '—',
     markets: {} as Record<string, number | null>,
@@ -104,8 +112,8 @@ function adapt(row: Fixture, day: DayBucket) {
     time: clock(row.kickoff_time ?? row.kickoff_utc),
     league: league?.[1] ?? row.league_name ?? row.league_id,
     country: league?.[2] ?? '—',
-    home: team(row.home_team),
-    away: team(row.away_team),
+    home: {...team(row.home_team),form:row.recent_form?.[0]??[]},
+    away: {...team(row.away_team),form:row.recent_form?.[1]??[]},
     score: row.live_score_observed_at ? row.score ?? undefined : row.score ?? row.regulation,
     minute:row.minute, ht:row.ht, liveStats:row.live_stats,
     liveScoreStatus: row.live_score_status,
@@ -117,10 +125,10 @@ function adapt(row: Fixture, day: DayBucket) {
       : /^(FINISHED|FINAL|FT|SOURCE_SCORE_REPORTED)$/.test(row.status)
         ? 'tamamlandi'
         : 'yaklasan',
-    eligibility: 'sinirli' as Eligibility,
-    probs: null as null | { h: number; d: number; a: number },
-    over25: null as number | null,
-    btts: null as number | null,
+    eligibility: (ms?'uygun':'sinirli') as Eligibility,
+    probs: ms?{h:Math.round(ms[0]*100),d:Math.round(ms[1]*100),a:Math.round(ms[2]*100)}:null,
+    over25:values[1]==null?null:Math.round(values[1]*100),
+    btts:values[2]==null?null:Math.round(values[2]*100),
     corners: [null, null] as (number | null)[],
     note: row.display_only ? 'Kaynak fikstürü · henüz imzalı tahmin kaydı yok.' : 'Maç öncesi model çıktısı bekleniyor.',
   }
@@ -186,7 +194,7 @@ export function useFeed(detail = false, week = false) {
     const full = detail && !['/mac-analisti', '/oran-analizi', '/oran-analizi/maclar'].includes(location.pathname)
     for (const offset of week ? [0, 1, 2, 3, 4, 5, 6] : detail ? [0, 1] : [0]) {
       const day = dayKey(offset)
-      const odds=location.pathname==='/oran-analizi/maclar'&&offset<=1
+      const odds=['/','/oran-analizi','/oran-analizi/maclar'].includes(location.pathname)&&offset<=1
       if(odds){
         watches.push(watchFixtureOdds<Fixture>(day,body=>{
           if(!active)return
@@ -337,7 +345,7 @@ export function oddsRows(matches: Match[], length: number, short = false) {
           : m.home.name + ' – ' + m.away.name
         : 'Veri bekleniyor',
       market: ['1X2 · Ev', 'Over 2.5', 'KG Var'][i % 3],
-      market_p: null as number | null,
+      market_p: m ? validSummary(m.oddsSummary,m.kickoff)?.latest.odds[['home_win','over_25_goals','btts_yes'][i%3]]??null:null,
       model_p: m?.rawOdds[i % 3] ?? null,
     }
   })

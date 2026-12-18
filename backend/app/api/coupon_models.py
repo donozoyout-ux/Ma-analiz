@@ -8,7 +8,8 @@ from time import monotonic
 import httpx
 
 from app.analysis.v9 import assess, side_games, pair
-from app.analysis.v9_index import INDEX, IST
+from app.analysis.v9_index import IST, base_part
+from app.api.home_calendar import EXTRA
 from app.api.cup_fixture_display import NAMES, approved, extend_report, match_id, SEASON, BASE, FINAL
 from app.api.daily_prediction import nearby_fixtures
 from app.api.v751_history_coverage import BASE_PIN
@@ -17,11 +18,27 @@ from app.core.config import get_settings
 from app.jobs.v74_consensus_pilot import instant, quota, MIN_REMAINING
 
 
+@lru_cache(maxsize=24)
+def season_part(archive, i):
+    games, rows = base_part(archive.parts[i],archive.partition(i),datetime.now(timezone.utc))
+    return sorted(games,key=lambda g:g.day,reverse=True), rows[::-1]
+
+
 @lru_cache(maxsize=256)
 def forecast(uid, league, cutoff, home, away):
-    games, pool, _, state = INDEX.snapshot
-    if state != 'READY':
+    from app.api.local_archive import _candidate
+    archive = _candidate()
+    if not archive or archive.pin != BASE_PIN:
         return None
+    games,pool = [],[]
+    for i, part in sorted(enumerate(archive.parts),key=lambda x:x[1]["season"],reverse=True):
+        if part["league"] != league:
+            continue
+        part_games, part_rows = season_part(archive,i)
+        games.extend(part_games)
+        pool.extend(part_rows)
+        if all(sum(g.day < cutoff and pid in (g.home_id,g.away_id) for g in games)>=10 for pid in (home,away)):
+            break
     prior = [g for g in games if g.league == league and g.day < cutoff]
     samples = [list(islice(side_games(prior, pid, 'all'),10)) for pid in (home,away)]
     if min(map(len,samples)) < 5:
@@ -37,9 +54,6 @@ def models(day):
     archive = _candidate()
     if not archive or archive.pin != BASE_PIN:
         return dict(state='ERROR',items=[])
-    _,_,_,state = INDEX.get(archive)
-    if state != 'READY':
-        return dict(state=state,items=[])
     report = extend_report(nearby_fixtures(day,now),day,now)
     items = []
     for f in report['matches']:
@@ -53,11 +67,23 @@ def models(day):
         if result:
             items.append(dict(id=f['id'],league=f['league_id'],home=f['home_team'],away=f['away_team'],
                               kickoff=f['kickoff_time'], **result))
+    from app.api.season_display import additional,lookup,detail
+    for f in additional(str(day),report["matches"]):
+        if f["league_id"] not in EXTRA or not f.get("calendar_model") or instant(f["kickoff_time"])<=now:
+            continue
+        found = lookup(f["id"],str(day))
+        if not found:
+            continue
+        model = detail(f["id"], *found, {}, True, enrich=False)
+        if model.get("simulation"):
+            items.append(dict(id=f["id"],league=f["league_id"],home=f["home_team"],away=f["away_team"],
+                kickoff=f["kickoff_time"],simulation=model["simulation"],sample=model["sample"],
+                latest=model["season_model"]["through"],similar=len(model["similar"])))
     return dict(state='READY',items=items)
 
 
 def final_rows(payload, league, day, now):
-    native,season = scope(league,SEASON)
+    native,season = EXTRA[league] if league in EXTRA else scope(league,SEASON)
     rows = payload['results']
     if payload.get('next') or payload['count']!=len(rows) or len(rows)>200:
         return {}
@@ -95,7 +121,7 @@ def result(uid,league,day):
     global _budget_day,_used
     now = datetime.now(IST)
     token = get_settings().bzzoiro_api_key
-    if not token or league not in NAMES or not now.date()-timedelta(days=14)<=day<=now.date():
+    if not token or league not in (*NAMES,*EXTRA) or not now.date()-timedelta(days=14)<=day<=now.date():
         return {}
     with _lock:
         today = now.astimezone(timezone.utc).date()
@@ -110,7 +136,7 @@ def result(uid,league,day):
             return {}
         _used+=1
         _cache[key]=monotonic()+600,{}
-        native,season=scope(league,SEASON)
+        native,season=EXTRA[league] if league in EXTRA else scope(league,SEASON)
         try:
             with httpx.stream('GET',BASE+'events/',headers={'Authorization':'Token '+token.get_secret_value()},
                               params=dict(league_id=native,season_id=season,date_from=str(day-timedelta(days=1)),

@@ -35,6 +35,10 @@ def fixture_key(row, day, now):
             or row.get("live_score_observed_at") or row.get("status") not in UPCOMING):
         return None
     try:
+        if row.get("calendar_fixture"):
+            from app.api.season_display import odds_key
+            key = odds_key(row)
+            return key if key and key[1]>now else None
         i = identity(row)
         league, season = scope(i["league"], row["season"])
         kickoff = instant(i["kickoff"])

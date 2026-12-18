@@ -1,13 +1,14 @@
 'use client'
 
 import { useEffect,useState } from 'react'
+import Link from 'next/link'
 import { dayKey } from '@/lib/data'
 
 export const homeLeagues:Record<string,string>={
   'tr.1':'Süper Lig','nl.1':'Eredivisie','be.1':'Pro League','en.2':'Championship',
 }
 export const isHomeLeague=(key:string)=>Object.hasOwn(homeLeagues,key)
-type Row={day:string;time:string|null;home:string;away:string;source?:string;kickoff?:string;halves?:number[]
+type Row={id?:string;day:string;time:string|null;home:string;away:string;source?:string;kickoff?:string;halves?:number[]
   preview?:{probabilities:Record<string,number[]>;sample:number[];through:string[];reference:number}}
 type Schedule={day:string;leagues:Record<string,Row[]|null>}
 
@@ -52,6 +53,7 @@ export function CalendarRows({league,rows,today}:{league:string;rows:Row[];today
           <p className="text-muted-foreground">Bu sezonun lig verileriyle hesaplanan önizleme. İsabet kaydına katılmaz.</p>
         </div>
       </details>:<span className="text-xs text-muted-foreground">{r.source??(['nl.1','en.2'].includes(league)?'OpenFootball':'Bzzoiro')} · Yalnızca fikstür</span>}
+      {r.id&&<Link className="mt-3 block text-right text-xs font-semibold text-primary" href={'/mac-analisti?week=1&mac='+encodeURIComponent(r.id)}>Maç analizi ↗</Link>}
     </article>)}
   </div>
 }

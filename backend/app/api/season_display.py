@@ -1,0 +1,95 @@
+"""Read-only detail for verified calendar fixtures. Never extend the signed ledger."""
+from datetime import datetime
+from itertools import islice
+
+from app.analysis.v9 import assess, measurements, side_games, oriented, examples
+from app.api.cup_fixture_display import IST, SEASON, match_id
+
+LABELS = {"en.2":"Championship", "nl.1":"Eredivisie", "tr.1":"Süper Lig", "be.1":"Pro League"}
+
+
+def profile(games, team, name):
+    samples = {}
+    for venue in ("all","home","away"):
+        for size in (5,10,20):
+            sample = list(islice(side_games(games,team,venue),size))
+            scores = [oriented(*item) for item in reversed(sample)]
+            form = ["W" if a>b else "D" if a==b else "L" for a,b in scores]
+            metrics = measurements(sample,{})
+            values = {}
+            for key,field,label in (("goals","own","Atılan gol"),("goals","against","Yenilen gol"),
+                                    ("half_goals","own","İlk yarı gol"),("second_goals","own","İkinci yarı gol"),
+                                    ("corners","own","Korner"),("cards","own","Tüm kartlar")):
+                m = metrics.get(key,{})
+                values[label] = dict(average=m.get(field),sample_size=m.get("n",0))
+            samples[f"{venue}-{size}"] = dict(form=dict(matches=len(scores),wins=form.count("W"),form=form),
+                                               metrics=values)
+    return dict(name=name,samples=samples)
+
+
+def lookup(mid, day):
+    from app.api.home_calendar import SAVED
+    today = datetime.now(IST).date()
+    for league in ("nl.1","en.2","tr.1"):
+        saved = SAVED.get(league)
+        if saved and saved[0] == today:
+            for item in saved[2] or []:
+                if item.get("id")==mid and item["day"]==day and item.get("_context"):
+                    return league,item
+    return None
+
+
+def detail(mid, league, item, query, insights, enrich=True):
+    games, ids, native, season, event = item["_context"]
+    teams = [item["home"], item["away"]]
+    if not insights:
+        return dict(id=mid,source="Bzzoiro",teams=[profile(games,t,n) for t,n in zip(ids,teams)])
+    size, venue = int(query.get("size",10)), query.get("venue","all")
+    samples = [list(islice(side_games(games,t,venue),size)) for t in ids]
+    pool = list(examples([(g.day,g.home,g.away,*g.score,g.home_id,g.away_id) for g in games],league))
+    cutoff = str(datetime.now(IST).date())
+    model = assess(mid,league,cutoff,samples,pool[::-1])
+    from app.api.v9_detail import DETAIL
+    extras,technical = DETAIL.view(samples) if enrich else ({}, "IDLE")
+    model.update(id=mid,teams=teams,day=item["day"],cutoff=cutoff,base=len(games),extra=0,
+                 state="READY",technical=technical,metrics=[measurements(s,extras) for s in samples],
+                 latest=games[0].day if games else None,season_model=item.get("preview"),
+                 meetings=[dict(day=g.day,league=league,home=g.home,away=g.away,score=g.score)
+                           for g in games if {g.home_id,g.away_id}==set(ids)][:10])
+    return model
+
+
+def additional(day, existing):
+    from app.api.home_calendar import calendar, SAVED
+    calendar()
+    added = []
+    known = {r["id"] for r in existing}
+    for league in ("tr.1","nl.1","en.2"):
+        cached = SAVED.get(league)
+        if not cached or cached[0]!=datetime.now(IST).date():
+            continue
+        for item in cached[2] or []:
+            if item["day"]!=day or not item.get("_context") or item["id"] in known:
+                continue
+            games, ids, native, season, event = item["_context"]
+            known.add(item["id"])
+            added.append(dict(id=item["id"],date=day,league_id=league,league_name=LABELS[league],
+                home_team=item["home"],away_team=item["away"],kickoff_time=item["kickoff"],
+                status=item["status"],score=item.get("score"),source="bzzoiro",source_match_id=event,
+                home_provider_team_id=ids[0],away_provider_team_id=ids[1],provider_season_id=season,
+                season=SEASON,display_only=True,calendar_model=item.get("preview"),calendar_fixture=True,
+                recent_form=item["form"]))
+    return added
+
+
+def odds_key(row):
+    from app.storage.r2_daily import instant
+    found = lookup(row["id"],row["date"])
+    if not found:
+        return None
+    league,item = found
+    _,ids,native,season,event = item["_context"]
+    if (league!=row["league_id"] or item["kickoff"]!=row["kickoff_time"] or
+            item["home"]!=row["home_team"] or item["away"]!=row["away_team"] or match_id(event)!=row["id"]):
+        return None
+    return int(event),instant(item["kickoff"]),*ids,native,season

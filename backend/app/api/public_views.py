@@ -39,7 +39,7 @@ def allowed(path, params):
     if path.endswith('/coupon-final') and MATCH.fullmatch(path[:-13]):
         from app.api.cup_fixture_display import NAMES
         today = datetime.now(IST).date()
-        return (set(params)=={'day','league'} and params['league'] in NAMES
+        return (set(params)=={'day','league'} and params['league'] in (*NAMES,'nl.1','en.2')
                 and params['day'] in {str(today-timedelta(days=i)) for i in range(15)})
     if path in STATIC:
         return not params
@@ -82,7 +82,7 @@ def display(path, body):
                     partitions=[pick(p, "league season updated counts blocked") for p in body["partitions"]])
     if path == "fixtures/daily":
         result=dict(matches=[pick(r, "id date league_id league_name status kickoff_time kickoff_utc "
-                                  "home_team away_team score regulation source_observed_at schedule_conflict live_score_status live_score_observed_at display_only minute ht live_stats")
+                                  "home_team away_team score regulation source_observed_at schedule_conflict live_score_status live_score_observed_at display_only minute ht live_stats calendar_fixture calendar_model recent_form")
                              for r in body["matches"]])
         # A daily snapshot is not a certified complete calendar.
         leagues = ("de.bl1","en.pl","es.1","it.1","fr.1","be.1","tr.1","uefa.cl","uefa.el","uefa.ecl")
@@ -165,6 +165,15 @@ async def serve(request, call_next):
         else:
             data=await run_in_threadpool(result,route.split('/')[1],request.query_params['league'],day)
         return JSONResponse(data,headers={"Cache-Control":"private, no-store"})
+    if (route.startswith("local-archive/") and request.query_params.get("day")
+            and (route.endswith("/insights") or MATCH.fullmatch(route))):
+        from app.api.season_display import lookup, detail
+        from starlette.concurrency import run_in_threadpool
+        mid = route.split("/")[1]
+        found = lookup(mid, request.query_params["day"])
+        if found:
+            data = await run_in_threadpool(detail,mid,*found,request.query_params,route.endswith("/insights"))
+            return JSONResponse(display(route,data),headers={"Cache-Control":"private, no-store"})
     if route.endswith("/insights"):
         from starlette.concurrency import run_in_threadpool
         from app.api.v9_detail import match_insights
@@ -185,4 +194,20 @@ async def serve(request, call_next):
         raw.extend(chunk)
         if len(raw) > 4_000_000:
             return JSONResponse({"detail":"DISPLAY_LIMIT"}, status_code=503)
-    return JSONResponse(display(route, json.loads(raw)), headers={"Cache-Control":"private, no-store"})
+    body = json.loads(raw)
+    if route=="fixtures/daily":
+        from app.api.season_display import additional
+        from starlette.concurrency import run_in_threadpool
+        day = request.query_params["day"]
+        extra = await run_in_threadpool(additional,day,body["matches"])
+        if extra and request.query_params.get("odds")=="true":
+            from app.api.prematch_odds import supplement, utcnow
+            quotes, state = supplement(date.fromisoformat(day),extra,utcnow(),{})
+            for row in extra:
+                if row["id"] in quotes:
+                    row["odds_summary"] = quotes[row["id"]]
+            if state=="LOADING":
+                body["odds_refresh"]=state
+        body["matches"].extend(extra)
+        body["matches"].sort(key=lambda r:r.get("kickoff_time") or r.get("kickoff_utc") or "Z")
+    return JSONResponse(display(route,body),headers={"Cache-Control":"private, no-store"})

@@ -92,7 +92,14 @@ def bsd_schedule(today, league, *, preview=False):
         if today <= local.date() < today+timedelta(days=7) and season_for(local.date()) == SEASON:
             result.append(fixture(local.date(), item["home_team"], item["away_team"], local.strftime("%H:%M")))
             if preview:
-                result[-1]["source"] = "Bzzoiro"
+                from app.api.cup_fixture_display import match_id
+                status = str(item["status"]).upper()
+                if status in ("NOTSTARTED","NS"):
+                    status = "NOT_STARTED"
+                result[-1].update(source="Bzzoiro", id=match_id(mid), kickoff=local.isoformat(),
+                                  status=status, _context=(games,teams,native,season,mid))
+                if status in ("FT","FINAL","FINISHED"):
+                    result[-1]["score"] = pair(item.get("home_score"),item.get("away_score"))
                 if str(item["status"]).upper() in {"NOT_STARTED","NOTSTARTED","SCHEDULED","NS"}:
                     targets.append((result[-1], teams, local))
         elif (preview and start <= local.date() < today and str(item["status"]).upper() in {"FINISHED","FT","FINAL"}
@@ -104,6 +111,14 @@ def bsd_schedule(today, league, *, preview=False):
             tech = {"half_goals":half} if half and all(h<=f for h,f in zip(half,score)) else {}
             games.append(Game(str(local.date()), league, item["home_team"], item["away_team"],
                               score, *teams, mid, SEASON, local.isoformat(), tech))
+    games.sort(key=lambda g:g.day,reverse=True)
+    if preview:
+        from app.analysis.v9 import oriented, side_games
+        for item in result:
+            item["form"] = []
+            for team in item["_context"][1]:
+                scores = [oriented(*g) for g in list(side_games(games,team,"all"))[:5]]
+                item["form"].append(["G" if h>a else "B" if h==a else "M" for h,a in reversed(scores)])
     if targets:
         pool = list(examples([(g.day, g.home_id, g.away_id, *g.score, g.home_id, g.away_id)
                               for g in games], league))
@@ -161,7 +176,8 @@ def calendar():
                     # Bound provider reads even on failures. The bulletin cache is independent.
                     ttl = 21600
                     SAVED[key] = today, monotonic()+ttl, rows
-                return key, SAVED[key][2]
+                rows = SAVED[key][2]
+                return key, None if rows is None else [{k:v for k,v in row.items() if not k.startswith("_")} for row in rows]
             with ThreadPoolExecutor(max_workers=2) as executor:
                 result.update(executor.map(cached, ("tr.1","nl.1","en.2","be.1")))
         return {"day":str(today), "leagues":result}
