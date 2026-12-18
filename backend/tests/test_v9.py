@@ -68,6 +68,8 @@ def test_public_display_is_bound_and_read_only(monkeypatch):
 
 def test_market_lines_share_trials_and_respect_missing_stats():
     r = simulate('market', (1.5, 1.25))
+    assert 0 < r['home_by_two'] <= r['outcomes'][0]
+    assert 0 < r['away_by_two'] <= r['outcomes'][2]
     assert 0 < r['over35'] < r['over25'] < r['over15'] < r['trials']
     sample = [(game(i), 0) for i in range(5)]
     extra = {str(i): dict(corners=(5, 5), yellow=(2, 2), red=(0, 0)) for i in range(5)}

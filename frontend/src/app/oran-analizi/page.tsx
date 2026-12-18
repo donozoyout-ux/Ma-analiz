@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState, type ReactNode } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { ConsensusHistory } from '@/components/match/consensus-history'
 import { observations, marketSnapshot, type OddsObservation } from '@/lib/odds-history'
-import { useArchiveModel } from '@/components/analyst/archive-lab'
+import { useArchiveModel, type Model } from '@/components/analyst/archive-lab'
 import { validSummary } from '@/lib/odds-list'
 import { MARKET_FIELDS } from '@/lib/odds-history'
 import Link from 'next/link'
@@ -17,7 +17,7 @@ import { StatusPill } from '@/components/ds/status'
 import { reportFor, useFeed, withReport, type Match, type Report } from '@/lib/data'
 
 // Adapted from the supplied v0 odds terminal. No sample-data imports or
-// generated quote history. Every displayed probability comes from a frozen report.
+// generated quote history. Separate archive frequencies from model outputs.
 type Card = NonNullable<Report['analysis']>['cards'][number]
 const tabs = [
   ['ms', 'Maç Sonucu'], ['gol', 'Gol'], ['iy', 'İlk Yarı'],
@@ -29,7 +29,7 @@ function group(c: Card): Tab | null {
   if (c.key === '1x2') return 'ms'
   if (/^o[123]5$/.test(c.key)) return 'gol'
   if (c.key === 'btts') return 'kg'
-  if (c.key === 'asian') return 'handikap'
+  if (c.key === 'asian'||c.key.startsWith('margin_')) return 'handikap'
   if (c.key.startsWith('first_half_corners')) return 'iy'
   if (c.key.startsWith('corners')) return 'korner'
   if (c.key.startsWith('yellow_cards')) return 'sari'
@@ -80,10 +80,44 @@ function HeaderTeam({team,away=false,logoUrl}: {team:Match['home'];away?:boolean
     </div>
   </div>
 }
+const historyFields:Partial<Record<Tab, [string,string][]>>={
+  iy:[['half_goals','İlk yarı gol'],['half_corners','İlk yarı korner'],['half_yellow','İlk yarı sarı kart']],
+  korner:[['corners','Korner'],['half_corners','İlk yarı korner'],['second_corners','İkinci yarı korner']],
+  sari:[['yellow','Sarı kart'],['half_yellow','İlk yarı sarı kart']],
+  kirmizi:[['red','Kırmızı kart'],['half_red','İlk yarı kırmızı kart']],
+}
+function historyRows(d:Model|undefined,tab:Tab){
+  return (historyFields[tab]??[]).flatMap(([key,title])=>{
+    const stats=d?.metrics.map(team=>team[key])??[]
+    if(!stats.some(m=>m?.n>=5 && Number.isFinite(m.total)))return []
+    const lines=[...new Set(stats.flatMap(m=>Object.keys(m??{}).filter(k=>k.startsWith('over'))))].sort((a,b)=>Number(a.slice(4))-Number(b.slice(4)))
+    return [{key,title,stats,lines}]
+  })
+}
+
+function HistoryTable({data,tab}:{data:Model;tab:Tab}){
+  const rows=historyRows(data,tab)
+  if(!rows.length)return null
+  return <section className="space-y-3" aria-label="Geçmiş maç istatistikleri">
+    <div><h3 className="text-sm font-semibold">Son 10 maç · Doğrulanmış kayıtlar</h3>
+      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Her sütun o takımın maçlarındaki iki takımın toplamını gösterir. Yüzdeler geçmiş maçlarda eşiğin aşılma sıklığıdır.</p></div>
+    {rows.map(({key,title,stats,lines})=><table key={key} className="w-full table-fixed text-right text-xs">
+      <caption className="mb-2 text-left text-sm font-medium text-primary">{title}</caption>
+      <thead><tr><th className="w-[32%] text-left font-normal text-muted-foreground">Örnek</th>
+        {data.teams.map((team,i)=><th key={i} className="break-words px-1 pb-2">{team}<span className="block font-normal text-muted-foreground">{stats[i]?.n??0} maç</span></th>)}</tr></thead>
+      <tbody>{['total','own','against',...lines].map(field=><tr key={field} className="border-t">
+        <th className="py-2.5 text-left font-normal text-muted-foreground">{field==='total'?'Maç ortalaması':field==='own'?'Takım ort.':field==='against'?'Rakip ort.':field.slice(4)+',5 üst'}</th>
+        {stats.map((m,i)=><td key={i} className="px-1 font-mono">{!m||m.n<5||!Number.isFinite(m[field])?'—':field.startsWith('over')?pct(m[field]):fmt(m[field])}</td>)}
+      </tr>)}</tbody>
+    </table>)}
+    <p className="text-xs text-muted-foreground">En az 5 kayıt gerekir. Eksik veriler sıfır sayılmaz.</p>
+  </section>
+}
+
 function ScoreGrid({card,p}: {card:Card;p:number[]}) {
   const byScore = new Map(card.labels.map((label,i)=>[label.replace(/[–−]/g,'-'),p[i]]))
   return <figure className="flex flex-col gap-2">
-    <figcaption className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Model skor dağılımı · satır: ev, sütun: dep. Yalnızca kayıtlı skorlar.</figcaption>
+    <figcaption className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Model skor dağılımı · satır: ev, sütun: dep. Gösterilen skorlar ve diğer sonuçlar aşağıda listelenir.</figcaption>
     <div className="grid w-full max-w-sm grid-cols-[auto_repeat(4,minmax(0,1fr))] gap-1 text-xs font-mono">
       <span/>{[0,1,2,3].map(n=><span key={n} className="text-center text-muted-foreground">{n}</span>)}
       {[0,1,2,3].map(h=><div key={h} className="contents"><span className="self-center text-muted-foreground">{h}</span>
@@ -189,8 +223,22 @@ function OddsDetail({requested}:{requested:string}) {
     if(old<0)cards.push(card)
     else cards[old]=card
   }
-  const shown=cards.filter(c=>group(c)===market)
+  if(sim && sim.trials>0){
+    const add=(key:string,title:string,labels:string[],counts:number[])=>{
+      if(counts.some(n=>!Number.isInteger(n)||n<0)||counts.reduce((a,b)=>a+b,0)!==sim.trials)return
+      if(!cards.some(c=>c.key===key&&probabilities(c)))cards.push({key,title,labels,values:counts.map(n=>n/sim.trials),samples:d?.sample??[],model:'Arşiv simülasyonu'})
+    }
+    for(const [key,label,n] of [['home','Ev',sim.home_by_two],['away','Deplasman',sim.away_by_two]] as const){
+      if(n!=null)add('margin_'+key,label+' −1,5 handikap',['En az 2 farkla kazanır','Diğer sonuçlar'],[n,sim.trials-n])
+    }
+    if(sim.top.length)add('scores','Muhtemel skorlar',[...sim.top.map(r=>r.score.join('-')),'Diğer'],
+      [...sim.top.map(r=>r.count),sim.trials-sim.top.reduce((sum,r)=>sum+r.count,0)])
+  }
   const available=cards.filter(c=>probabilities(c)!==null||marketSnapshot(oddsRows,c.key,c.labels)?.current.some(v=>v!==null))
+  const visibleTabs=tabs.filter(([key])=>available.some(c=>group(c)===key)||historyRows(d,key).length>0)
+  const active=visibleTabs.some(([key])=>key===market)?market:visibleTabs[0]?.[0]??'ms'
+  const shown=available.filter(c=>group(c)===active)
+  const history=historyRows(d,active)
   const selected=shown.length===1 ? shown[0] : undefined
   const pending=!!fixture&&((!data&&!error)||(!archive.failed&&!d))
   return <div className="flex min-h-dvh flex-col">
@@ -226,19 +274,21 @@ function OddsDetail({requested}:{requested:string}) {
         <>
           <div className="grid gap-4 xl:grid-cols-12">
             <Panel className="flex min-w-0 flex-col xl:col-span-7">
-              <PanelHeader title="Oran karşılaştırma" action={<StatusPill tone="neutral">{available.length}/{cards.length} pazar</StatusPill>}/>
-              <div className="overflow-x-auto border-b px-2"><div role="group" aria-label="Pazarlar" className="flex min-w-max">
-                {tabs.map(([key,label])=><button key={key} type="button" aria-pressed={market===key} onClick={()=>setMarket(key)}
-                  className={'relative flex items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-sm '+(market===key?'text-foreground':'text-muted-foreground')}>
-                  {label}{!available.some(c=>group(c)===key)&&<span className="size-1 rounded-full bg-muted-foreground/50" aria-label="veri yok"/>}
-                  {market===key&&<span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-primary"/>}
+              <PanelHeader title="Oran karşılaştırma" action={<StatusPill tone="neutral">{visibleTabs.length} kategori</StatusPill>}/>
+              <div className="border-b px-2"><div role="group" aria-label="Pazarlar" className="flex flex-wrap">
+                {visibleTabs.map(([key,label])=><button key={key} type="button" aria-pressed={active===key} onClick={()=>setMarket(key)}
+                  className={'relative flex items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-sm '+(active===key?'text-foreground':'text-muted-foreground')}>
+                  {label}
+                  {active===key&&<span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-primary"/>}
                 </button>)}
               </div></div>
               <div className="flex flex-1 flex-col gap-5 p-3 md:p-4">
-                {error&&archive.failed&&!shown.length?<div role="alert" className="text-sm">Analiz alınamadı. <button className="inline-flex items-center gap-1 underline" onClick={()=>{retry(n=>n+1);archive.retry(n=>n+1)}}><RefreshCw className="size-3"/>Tekrar dene</button></div>:
-                  pending&&!shown.length?<p role="status" className="text-sm text-muted-foreground">Model verisi yükleniyor…</p>:
-                  shown.length?shown.map(c=><MarketTable key={c.key} card={c} updated={analysis?.cards.includes(c)?analysis.created_at:undefined} rows={oddsRows}/>):
-                  <Empty title="Bu pazar için veri yok" description={market==='iy'?'İlk yarı gol modeli henüz bağlı değil. İlk yarı korner kaydı varsa burada gösterilir.':'Bu maçın ilgili kayıtlı model çıktısı bulunamadı.'}/>}
+                {shown.map(c=><MarketTable key={c.key} card={c} updated={analysis?.cards.includes(c)?analysis.created_at:undefined} rows={oddsRows}/>)}
+                {d&&history.length>0&&<HistoryTable key={active} data={d} tab={active}/>}
+                {d?.technical==='LOADING'&&<p role="status" className="text-xs text-muted-foreground">İlk yarı, korner ve kart kayıtları kontrol ediliyor…</p>}
+                {!visibleTabs.length&&(pending?<p role="status">Model verisi yükleniyor…</p>:<div role="alert" className="text-sm">
+                  {error||archive.failed?'Analiz alınamadı.':'Bu maçta yeterli örnek veya doğrulanmış oran bulunamadı.'}
+                  <button className="ml-2 underline" onClick={()=>{retry(n=>n+1);archive.retry(n=>n+1)}}><RefreshCw className="inline size-3"/> Tekrar dene</button></div>)}
               </div>
             </Panel>
             <Panel className="flex min-w-0 flex-col xl:col-span-5">
@@ -254,7 +304,7 @@ function OddsDetail({requested}:{requested:string}) {
             <PanelHeader title="İstatistiksel değerlendirme" action={<StatusPill tone="neutral">Deneysel</StatusPill>}/>
             <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
               <Block title="Model · piyasa karşılaştırması">{(()=>{const p=selected?probabilities(selected):null;const q=selected?marketSnapshot(oddsRows,selected.key,selected.labels):null;return p&&q?.normalized?<><span className="font-mono text-2xl">{fmt(p.reduce((sum,v,i)=>sum+Math.abs(v-q.normalized![i]),0)/2*100,1)} puan</span><p className="text-xs text-muted-foreground">Toplam olasılık farkının yarısı. Aynı pazarın normalize edilmiş konsensüs oranları ile kayıtlı model karşılaştırılır; başarı veya kâr tahmini değildir.</p></>:<><span className="font-mono text-2xl">—</span><p className="text-xs text-muted-foreground">{p?'Piyasa oranları eksik.':pending?'Model verisi yükleniyor…':'Eşleşen model çıktısı yok.'}</p></>})()}</Block>
-              <Block title="Geçmiş örnek sayısı"><span className="font-mono text-2xl">{selected?.samples.length?selected.samples.join(' / '):'—'}</span><p className="text-xs text-muted-foreground">{shown.length>1?'Birden fazla pazar var; örnek sayıları her tablonun başlığında ayrı gösterilir.':'Seçili pazar · Ev / Dep. Her pazarın kendi örnek sayısı kullanılır.'}</p></Block>
+              <Block title="Geçmiş örnek sayısı"><span className="font-mono text-2xl">{history.length?history[0].stats.map(m=>m?.n??0).join(' / '):shown[0]?.samples.join(' / ')||'—'}</span><p className="text-xs text-muted-foreground">{shown.length>1?'Birden fazla pazar var; örnek sayıları her tablonun başlığında ayrı gösterilir.':'Seçili pazar · Ev / Dep. Her pazarın kendi örnek sayısı kullanılır.'}</p></Block>
               <Block title="Veri yeterliliği">
                 {cards.length>0?<><div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{width:available.length/cards.length*100+'%'}}/></div><p className="text-xs">{cards.filter(c=>probabilities(c)).length} model pazarı · {cards.filter(c=>marketSnapshot(oddsRows,c.key,c.labels)?.current.some(v=>v!==null)).length} pazarda piyasa oranı</p><p className="text-xs text-muted-foreground">Bu sayılar veri kapsamını gösterir.</p></>:<p className="text-sm text-muted-foreground">Veri yok</p>}
               </Block>

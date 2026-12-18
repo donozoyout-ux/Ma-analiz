@@ -1,9 +1,12 @@
 'use client'
 
-import { useFeed, oddsRows } from '@/lib/data'
+import { useFeed, dayKey, type Match } from '@/lib/data'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useState, type MouseEvent } from 'react'
+import { validSummary } from '@/lib/odds-list'
+import { marketSnapshot, MARKET_FIELDS } from '@/lib/odds-history'
+import type { Projection } from '@/lib/virtual-wallet'
+import { useEffect, useState, type MouseEvent } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { BrandMark } from '@/components/shell/brand'
@@ -16,6 +19,18 @@ const EXPAND_MS = 650
 
 export function SplitLanding() {
   const router = useRouter()
+  const {today,loaded,failed}=useFeed()
+  const [models,setModels]=useState<Projection[]>([])
+  const day=dayKey()
+  useEffect(()=>{
+    const controller=new AbortController()
+    fetch('/api/v1/coupon-models?day='+day,{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(65000)])})
+      .then(r=>r.ok?r.json():null).then(body=>{if(Array.isArray(body?.items))setModels(body.items)})
+      .catch(()=>{})
+    return ()=>controller.abort()
+  },[day])
+  const matches=today.map(m=>preview(m,models)).sort((a,b)=>b.rank-a.rank||a.kickoff-b.kickoff)
+  const empty=failed?'Bülten alınamadı':loaded?'Bugün için eşleşen kayıt yok':'Günlük bülten yükleniyor…' 
   const [chosen, setChosen] = useState<Side | null>(null)
   const [hovered, setHovered] = useState<Side | null>(null)
 
@@ -34,7 +49,7 @@ export function SplitLanding() {
   }
 
   return (
-    <div className="relative flex h-dvh flex-col overflow-hidden bg-background md:flex-row">
+    <div className="relative flex min-h-dvh flex-col overflow-x-hidden bg-background md:flex-row">
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-between px-4 py-4 md:px-8">
         <div className="pointer-events-auto flex items-center gap-2.5">
           <BrandMark />
@@ -54,7 +69,7 @@ export function SplitLanding() {
         onSelect={handleSelect('matches', '/genel-bakis')}
         className="split-in-left seam-left border-b bg-background md:border-r md:border-b-0"
       >
-        <MatchesContent />
+        <MatchesContent today={matches} loaded={loaded} empty={empty}/>
       </Half>
 
       <Half
@@ -66,7 +81,7 @@ export function SplitLanding() {
         onSelect={handleSelect('odds', '/oran-analizi/maclar')}
         className="split-in-right seam-right bg-card"
       >
-        <OddsContent />
+        <OddsContent today={matches} empty={empty}/>
       </Half>
 
       <p
@@ -75,7 +90,7 @@ export function SplitLanding() {
           chosen && 'opacity-0',
         )}
       >
-        Model çıktıları istatistiksel değerlendirmedir; kesinlik içermez.
+        Piyasa yüzdeleri marjdan arındırılmıştır. Fark yüzde puanıdır.
       </p>
     </div>
   )
@@ -115,10 +130,10 @@ function Half({
       data-hovered={isHovered || undefined}
       aria-label={side === 'matches' ? 'Maç Analizleri platformuna gir' : 'Oran Analizi modülünü incele'}
       className={cn(
-        'group relative flex min-h-0 basis-0 grow overflow-hidden outline-none',
+        'group relative flex min-h-[460px] basis-auto grow md:basis-0 md:min-h-[600px] overflow-hidden outline-none',
         'transition-[flex-grow,opacity] duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]',
         'focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-        isHovered && 'md:grow-[1.35]',
+
         isChosen && 'grow-[40]',
         isOther && 'grow-0 opacity-0',
         className,
@@ -126,7 +141,7 @@ function Half({
     >
       <div
         className={cn(
-          'flex w-full items-center justify-center px-5 pt-16 pb-6 transition-opacity duration-300 md:px-10 lg:px-16',
+          'flex w-full items-center justify-center px-5 pt-16 pb-8 transition-opacity duration-300 md:px-8 lg:px-12',
           isChosen && 'opacity-0',
         )}
       >
@@ -136,9 +151,33 @@ function Half({
   )
 }
 
-function MatchesContent() {
-  const { today, loaded } = useFeed()
-  const PREVIEW_MATCHES = Array.from({length:3}, (_,i) => today[i])
+function preview(m:Match,models:Projection[]){
+  const future=m.status==='yaklasan'&&m.kickoff>Date.now()
+  const matched=models.filter(v=>v.id===m.id)
+  const model=matched[0]
+  const sim=matched.length===1&&future&&model.home===m.home.name&&model.away===m.away.name&&
+    model.league===m.leagueKey&&Date.parse(model.kickoff)===m.kickoff&&model.sample.length===2&&
+    Math.min(...model.sample)>=5?model.simulation:null
+  const trials=sim?.trials===10000&&sim.outcomes.length===3&&sim.outcomes.reduce((a,b)=>a+b,0)===10000&&
+    [...sim.outcomes,sim.btts,sim.over25].every(v=>Number.isInteger(v)&&v>=0&&v<=10000)?sim:null
+  const probs=m.probs?Object.values(m.probs):trials?.outcomes.map(n=>Math.round(n/100))
+  const quote=validSummary(m.oddsSummary,m.kickoff)
+  const odds=(key:string)=>quote?marketSnapshot([quote.latest],key,MARKET_FIELDS[key].labels)?.normalized:null
+  const ms=odds('1x2')
+  const bars=probs??ms?.map(p=>Math.round(100*p))
+  const comparisons=[
+    ['1X2 · Ev',ms?.[0],probs?.[0]],
+    ['2,5 Üst',odds('o25')?.[1],m.over25??(trials?Math.round(trials.over25/100):null)],
+    ['KG Var',odds('btts')?.[1],m.btts??(trials?Math.round(trials.btts/100):null)],
+  ] as const
+  const rows=comparisons.flatMap(([market,p,v])=>p==null||v==null?[]:[{
+    match:m.home.short+' – '+m.away.short,market,market_p:Math.round(100*p),model_p:v}])
+  return {...m,bars,source:probs?'Model':'Piyasa',rows,rank:(future?4:0)+(rows.length?3:probs?2:bars?1:0)}
+}
+type Preview=ReturnType<typeof preview>
+
+function MatchesContent({today,loaded,empty}:{today:Preview[];loaded:boolean;empty:string}) {
+  const PREVIEW_MATCHES=today.slice(0,3)
   return (
     <div className="flex w-full max-w-md flex-col gap-5">
       <div className="landing-rise flex" style={{ '--d': '200ms' } as React.CSSProperties}>
@@ -161,23 +200,24 @@ function MatchesContent() {
       </div>
 
       <ul
-        className="landing-rise hidden flex-col overflow-hidden rounded-xl border bg-card sm:flex"
+        className="landing-rise flex flex-col overflow-hidden rounded-2xl border bg-card"
         style={{ '--d': '440ms' } as React.CSSProperties}
         aria-label="Bugünün maçlarından örnekler"
       >
+        {!today.length&&<li className="p-4 text-xs text-muted-foreground">{empty}</li>}
         {PREVIEW_MATCHES.map((m, i) => (
           <li key={m?.id ?? i} className="flex flex-col gap-2 border-b px-4 py-3 last:border-b-0">
             <div className="flex items-center justify-between text-xs">
               <span className="flex items-center gap-2">
                 <span className="font-mono text-foreground">{m?.time ?? '—'}</span>
-                <span className="text-muted-foreground">{m?.league ?? 'Veri bekleniyor'}</span>
+                <span className="text-muted-foreground">{m.league}{m.bars?' · '+m.source:''}</span>
               </span>
               <span className="font-mono text-[11px] font-semibold tracking-wide">
                 {m?.home.short ?? '—'} <span className="text-muted-foreground">–</span> {m?.away.short ?? '—'}
               </span>
             </div>
             <div className="flex h-1.5 gap-0.5 overflow-hidden rounded-full">
-              {!m?.probs ? <span aria-label="Olasılık bekleniyor" className="block w-full rounded-full bg-muted motion-safe:animate-pulse"/> : Object.values(m.probs).map((value, j) => (
+              {!m.bars ? <span className="text-[10px] leading-none text-muted-foreground">{m.score?.join(' – ')??'Fikstür'}</span> : m.bars.map((value, j) => (
                 <span
                   key={j}
                   className={cn(
@@ -186,7 +226,7 @@ function MatchesContent() {
                     j === 1 && 'bg-muted-foreground/40',
                     j === 2 && 'bg-foreground/70',
                   )}
-                  style={{ width: `${value}%`, '--d': `${560 + i * 90 + j * 40}ms` } as React.CSSProperties}
+                  title={["Ev","Beraberlik","Dep."][j]+" %"+value} style={{ flexGrow:value, width: 0, '--d': `${560 + i * 90 + j * 40}ms` } as React.CSSProperties}
                 />
               ))}
             </div>
@@ -205,10 +245,8 @@ function MatchesContent() {
   )
 }
 
-function OddsContent() {
-  const TICKER_ROWS = oddsRows(useFeed().today, 6, true)
-  const rows = [...TICKER_ROWS, ...TICKER_ROWS]
-
+function OddsContent({today,empty}:{today:Preview[];empty:string}) {
+  const rows=[0,1,2].flatMap(i=>today.flatMap(m=>m.rows[i]?[m.rows[i]]:[])).slice(0,3)
   return (
     <div className="flex w-full max-w-md flex-col gap-5">
       <div className="landing-rise flex" style={{ '--d': '300ms' } as React.CSSProperties}>
@@ -228,35 +266,36 @@ function OddsContent() {
           className="landing-rise max-w-sm text-sm leading-relaxed text-pretty text-muted-foreground md:text-base"
           style={{ '--d': '460ms' } as React.CSSProperties}
         >
-          Maç öncesi piyasa oranlarını modelin hesapladığı oranlarla karşılaştır.
+          Piyasa oranlarından hesaplanan olasılıkları modelle karşılaştır, değişimleri zaman içinde izle.
         </p>
       </div>
 
       <div
-        className="landing-rise hidden overflow-hidden rounded-xl border bg-background sm:block"
+        className="landing-rise overflow-hidden rounded-2xl border bg-background"
         style={{ '--d': '540ms' } as React.CSSProperties}
-        aria-hidden="true"
+        aria-label="Piyasa ve model olasılıkları"
       >
         <div className="flex items-center justify-between border-b px-4 py-2 text-[10px] font-medium tracking-wider text-muted-foreground uppercase">
           <span>Maç · market</span>
-          <span className="flex gap-6">
+          <span className="flex gap-4">
             <span>Piyasa</span>
-            <span>Teorik</span>
+            <span>Model</span><span>Fark</span>
           </span>
         </div>
-        <div className="ticker-mask h-36 overflow-hidden">
-          <ul className="ticker flex flex-col">
+        <div className="overflow-hidden">
+          <ul className="flex flex-col">
+            {!rows.length&&<li className="p-4 text-xs text-muted-foreground">{today.length?'Piyasa ve model eşleşmeleri henüz hazır değil.':empty}</li>}
             {rows.map((r, i) => {
               const diff = r.model_p!=null && r.market_p!=null ? r.model_p-r.market_p : null
               return (
-                <li key={i} className="flex items-center justify-between border-b px-4 py-2.5 text-xs">
+                <li key={i} className="flex items-center justify-between border-b px-4 py-2.5 text-xs last:border-b-0">
                   <span className="flex flex-col">
                     <span className="font-mono font-semibold">{r.match}</span>
                     <span className="text-muted-foreground">{r.market}</span>
                   </span>
                   <span className="flex items-center gap-4 font-mono tabular-nums">
-                    <span className="w-8 text-right text-muted-foreground">{r.market_p ?? '—'}</span>
-                    <span className="w-8 text-right">{r.model_p ?? '—'}</span>
+                    <span className="w-8 text-right text-muted-foreground">%{r.market_p}</span>
+                    <span className="w-8 text-right">%{r.model_p}</span>
                     <span
                       className={cn(
                         'w-8 text-right text-[11px]',
