@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r backend/requirements.txt
-      - run: python -m pytest -q tests/test_v10.py tests/test_home_calendar.py tests/test_coupon_models.py tests/test_v9.py tests/test_v721_gates.py tests/test_v86_prematch_odds.py tests/test_v84_cup_fixture_display.py tests/test_v722_public_views.py tests/test_v781_live_scores.py tests/test_local_archive.py
+      - run: python -m pytest -q tests/test_v10.py tests/test_v10_package.py tests/test_home_calendar.py tests/test_coupon_models.py tests/test_v9.py tests/test_v721_gates.py tests/test_v86_prematch_odds.py tests/test_v84_cup_fixture_display.py tests/test_v722_public_views.py tests/test_v781_live_scores.py tests/test_local_archive.py
         working-directory: backend
   frontend:
     runs-on: ubuntu-latest
