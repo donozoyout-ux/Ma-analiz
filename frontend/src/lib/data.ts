@@ -18,6 +18,9 @@ type Fixture = {
   kickoff_time?: string
   kickoff_utc?: string
   score?: [number, number] | null
+  minute?:number
+  ht?:number[]
+  live_stats?:Record<string,number[]>
   live_score_status?: string
   live_score_observed_at?: string
   regulation?: [number, number]
@@ -104,6 +107,7 @@ function adapt(row: Fixture, day: DayBucket) {
     home: team(row.home_team),
     away: team(row.away_team),
     score: row.live_score_observed_at ? row.score ?? undefined : row.score ?? row.regulation,
+    minute:row.minute, ht:row.ht, liveStats:row.live_stats,
     liveScoreStatus: row.live_score_status,
     liveScoreObservedAt: row.live_score_observed_at,
     status: /^(POSTPONED|REPLACED|CANCELLED|CANCELED)$/.test(row.status)

@@ -1,0 +1,66 @@
+"""Browser-local wallet smoke test using synthetic fixture/odds data only."""
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+import os
+import subprocess
+import time
+from urllib.parse import urlsplit, parse_qs
+from urllib.request import urlopen
+from playwright.sync_api import sync_playwright, expect
+
+ROOT=Path(__file__).resolve().parents[1]
+BASE="http://127.0.0.1:3115"
+def exercise(browser,width):
+    context=browser.new_context(viewport={"width":width,"height":900},timezone_id="Europe/Istanbul",locale="tr-TR")
+    page=context.new_page()
+    now=datetime.now(timezone.utc)
+    day=(now+timedelta(hours=3)).date().isoformat()
+    names=['Test Ev','Test Dep']
+    match={'id':'demo','date':day,'home_team':names[0],'away_team':names[1],'league_id':'en.pl','kickoff_time':day+'T18:00:00Z','status':'SCHEDULED'}
+    sample={'form':{'matches':6,'wins':3},'metrics':{}}
+    teams=[dict(name=n,samples={f'{v}-{k}':sample for v in ('all','away','home') for k in (5,10,20)}) for n in names]
+    info=dict(id='demo',teams=names,day=day,state='READY',technical='IDLE',base=300,extra=400,
+        eligible=12,sample=[6,6],latest=day,cutoff=day,metrics=[{'half_goals':{'n':6,'total':1.25,'over0':.75}}]*2,
+        power=[dict(form=55,attack=60,defence=70,total=61)]*2,similar=[],
+        simulation=dict(trials=10000,outcomes=[4000,3000,3000],goals=[1,1],top=[dict(score=[1,0],count=1000)],over25=4000,btts=4000),
+        benchmark=dict(n=8,hits=[4,3],brier=[.52,.63]))
+    def intercept(route):
+        path=urlsplit(route.request.url).path
+        if path.endswith('/daily'): route.fulfill(json={'matches':[match] if 'day='+day in route.request.url else []})
+        elif path.endswith('/demo'): route.fulfill(json=dict(id='demo',teams=teams))
+        elif path.endswith('/insights'): route.fulfill(json=info)
+        elif path.endswith('/local-archive'): route.fulfill(json=dict(items=[],partitions=[],total=0))
+        elif path.endswith('/predictions'): route.fulfill(json=dict(predictions=[]))
+        else: route.fulfill(status=404)
+    page.route('**/api/v1/**',intercept)
+    try:
+        page.goto(BASE+'/mac-analisti?mac=demo')
+        expect(page.get_by_text('10.000 skor simülasyonu')).to_be_visible(timeout=18000)
+        lab=page.locator('[data-archive-lab]')
+        for name,content in [('Gol, korner ve kart','İlk yarı gol'),('Benzer maçlar','12 aday'),('Canlı ve oranlar','Oran geçmişi mevcut değil'),('Model testi','Brier')]:
+            lab.get_by_role('button',name=name).click()
+            expect(lab).to_contain_text(content)
+            assert lab.evaluate('(e)=>e.scrollWidth <= e.clientWidth + 2')
+        print('V9 UI',width,'PASS')
+    finally: context.close()
+
+def main():
+    env={**os.environ,"PORT":"3115","HOSTNAME":"127.0.0.1"}
+    process=subprocess.Popen(["node",".next/standalone/server.js"],cwd=ROOT,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    try:
+        for _ in range(80):
+            try:
+                with urlopen(BASE+"/mac-analisti",timeout=2) as r:
+                    if r.status==200:break
+            except Exception: time.sleep(.5)
+        else: raise RuntimeError("Next server not ready")
+        with sync_playwright() as p:
+            browser=p.chromium.launch()
+            try:
+                for width in (390,1280):exercise(browser,width)
+            finally:browser.close()
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+if __name__=="__main__":main()
