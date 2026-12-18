@@ -93,7 +93,7 @@ function adapt(row: Fixture, day: DayBucket) {
   const p=Date.parse(row.kickoff_time??'')>Date.now()?row.calendar_model?.probabilities:undefined
   const ms=p?.['1X2']
   const values=[ms?.[0],p?.['OVER_2.5']?.[1],p?.BTTS?.[1]]
-  const toNumber = (v) => v === -1 ? null : v;
+
 const league = leagues.find((l) => l[0] === row.league_id)
   return {
     id: row.id,
@@ -130,12 +130,12 @@ const league = leagues.find((l) => l[0] === row.league_id)
         ? 'tamamlandi'
         : 'yaklasan',
     eligibility: (ms?'uygun':'sinirli') as Eligibility,
-    // Probability calculations (normalized to 100% after rounding)\nlet probH = Math.round(ms[0]*100)\nlet probD = Math.round(ms[1]*100)\nlet probA = Math.round(ms[2]*100)\nlet probS = probH + probD + probA\n// Normalize to 100% after rounding\nif probS > 100 { probA -= probS - 100 }\nelse if probS < 100 { probA += 100 - probS }\nprobs: ms?{ h: probH, d: probD, a: probA }:null,
+    probs: ms && ms.length === 3 && ms.every(v => typeof v === "number" && Number.isFinite(v) && v >= 0) && ms.reduce((a,b)=>a+b,0)>0 ? (() => { const total=ms.reduce((a,b)=>a+b,0); const h=Math.round(ms[0]/total*100); const d=Math.round(ms[1]/total*100); return {h,d,a:100-h-d}; })() : null,
     over25:values[1]==null?null:Math.round(values[1]*100),
     btts:values[2]==null?null:Math.round(values[2]*100),
     reportState: 'pending' as 'pending'|'ready'|'failed',
-    cardAverages: [toNumber(match.cardAverages[0]), toNumber(match.cardAverages[1])] as (number|null),
-    corners: [toNumber(match.corners[0]), toNumber(match.corners[1])] as (number | null),
+    cardAverages: [null, null] as (number | null)[],
+    corners: [null, null] as (number | null)[],
     note: row.display_only ? 'Kaynak fikstürü · henüz imzalı tahmin kaydı yok.' : 'Maç öncesi model çıktısı bekleniyor.',
   }
 }
