@@ -9,6 +9,7 @@ import { FormStrip, Meter, ProbabilityBar, TeamBadge } from '@/components/ds/foo
 import { StatusPill, Tag, type Tone } from '@/components/ds/status'
 
 import { EligibilityPill, MatchStatusLabel } from '@/components/match/match-parts'
+import { ArchiveLab } from '@/components/analyst/archive-lab'
 import { MatchPicker } from '@/components/analyst/match-picker'
 import { MatchH2HAnalysis } from '@/components/match-h2h-analysis'
 import { buildInsights } from '@/lib/statistical-insights'
@@ -139,6 +140,7 @@ export default function AnalystPage({
             {match.eligibility ? <EligibilityPill value={match.eligibility} /> : <StatusPill tone="neutral">Veri bekleniyor</StatusPill>}
           </div>
         </header>
+        {fixture && data && fixture.status !== 'ertelendi' && <ArchiveLab key={fixture.id} match={fixture} history={data.odds_history} size={size} venue={venue} changeSize={changeSize} changeVenue={changeVenue}/>}
 
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
           <section aria-labelledby="markets-title" className="flex min-w-0 flex-col gap-3">
@@ -305,7 +307,7 @@ export default function AnalystPage({
                 </tbody>
               </table>
             </Panel>
-            {h2hMatch && <MatchH2HAnalysis key={match.id} match={h2hMatch} />}
+            {h2hMatch && !(fixture?.displayOnly && !fixture.leagueKey.startsWith("uefa.")) && <MatchH2HAnalysis key={match.id} match={h2hMatch} />}
 
             <Panel aria-labelledby="live-title">
               <PanelHeader id="live-title" title="İstatistiksel maç yorumu" description="Doğrulanmış takım profilleri · Kural tabanlı, harici AI yok" />

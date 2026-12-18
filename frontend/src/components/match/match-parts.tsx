@@ -23,7 +23,7 @@ export function MatchStatusLabel({ match }: { match: Match }) {
     return (
       <span className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-primary">
         <span className="size-1.5 animate-pulse rounded-full bg-primary" />
-        Canlı{match.liveScoreObservedAt && <span className="text-muted-foreground" title="Son sağlayıcı sorgusu">{new Date(match.liveScoreObservedAt).toLocaleTimeString("tr-TR",{timeZone:"Europe/Istanbul",hour:"2-digit",minute:"2-digit"})}</span>}
+        Canlı {match.minute!=null && match.minute+"′"}{match.liveScoreObservedAt && <span className="text-muted-foreground" title="Son sağlayıcı sorgusu">{new Date(match.liveScoreObservedAt).toLocaleTimeString("tr-TR",{timeZone:"Europe/Istanbul",hour:"2-digit",minute:"2-digit"})}</span>}
       </span>
     )
   if (match.status === 'tamamlandi') return <span className="font-mono text-xs text-muted-foreground">MS</span>

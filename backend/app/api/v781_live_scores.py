@@ -72,7 +72,14 @@ def observation(row, raw, ident, now):
     score=[raw.get("home_score"),raw.get("away_score")]
     if not all(type(x) is int and 0<=x<=100 for x in score) or status not in LIVE|{"FINISHED","FINAL","FT"}:
         score=None
-    return dict(status=status,score=score,live_score_observed_at=now.isoformat())
+    result = dict(status=status,score=score,live_score_observed_at=now.isoformat())
+    minute = raw.get('current_minute')
+    if type(minute) is int and 0<=minute<=150 and status in LIVE:
+        result['minute'] = minute
+    ht = [raw.get('home_score_ht'),raw.get('away_score_ht')]
+    if score and status not in ('1ST_HALF',) and all(type(v) is int and 0<=v<=s for v,s in zip(ht,score)):
+        result['ht'] = ht
+    return result
 
 
 def refresh(report, day, now, *, provider_factory=BzzoiroProvider):
@@ -117,7 +124,18 @@ def refresh(report, day, now, *, provider_factory=BzzoiroProvider):
                     try:
                         raw=provider.get_event(ident[0])
                         result=observation(row,raw,ident,datetime.now(timezone.utc))
+                        if result['status'] in LIVE and _used + len(todo) < BUDGET:
+                            from app.api.v9_detail import stats
+                            _used += 1
+                            try:
+                                result['live_stats'] = stats(provider.get_event_statistics(ident[0]),ident[0])
+                            except ProviderRateLimited:
+                                _blocked = True
+                            except Exception:
+                                pass
                         _cache[key]=(monotonic(),result,True)
+                        if _blocked:
+                            break
                     except ProviderRateLimited:
                         _blocked=True
                         break
