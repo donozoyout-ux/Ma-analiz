@@ -1,0 +1,55 @@
+<!doctype html><html lang="tr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Maç Analisti · Yerel yönetim</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:980px;padding:28px 16px;background:#081420;color:#edf6ff;font:15px/1.55 system-ui;font-variant-numeric:tabular-nums}h1{font-size:clamp(26px,4vw,40px);margin:.4em 0}h2{font-size:17px}b,header{color:#56e1bf}header{letter-spacing:2px;font-weight:800}section,article{margin:12px 0;border:1px solid #294459;border-radius:16px;padding:18px;background:#102233;min-width:0}p,small{color:#b3c7d8}button,select,input{max-width:100%;padding:10px;border:1px solid #335169;border-radius:9px;color:white;background:#0b1d2c;font:inherit}button,select{cursor:pointer}button{background:#56e1bf;color:#081420;font-weight:700}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px}article b{display:block;font-size:25px}.table{overflow:auto}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #294459;text-align:right;padding:10px;white-space:nowrap}td:first-child,th:first-child{text-align:left}progress{width:100%;accent-color:#56e1bf}.bad{color:#ffb383}#plot{display:flex;height:130px;gap:2px;align-items:center;background:linear-gradient(transparent 49%,#395366 50%,transparent 51%)}i{flex:1;background:#56e1bf;transform:translateY(-50%)}i.down{background:#ffb383;transform:translateY(50%)}
+</style>
+<header>MAÇ ANALİSTİ / V10</header><h1>Yerel yönetim paneli</h1>
+<p>Kayıtlar bu cihazda incelenir. Ağ erişimi kapalıdır. Model testi için V10 denetim çıktısını, günlük kontrol için sıkıştırılmış günlük kaydı açın.</p>
+<div class="row"><input aria-label="Dosya seç" type="file" accept=".json,.gz"><button id="clear">Ekranı temizle</button></div>
+<p id="state" role="status">Dosya bekleniyor</p>
+<div class="row" id="filters" hidden><select id="period" aria-label="Dönem"><option value="all">Tüm dönemler</option><option value="recent">Güncel sezon</option></select><select id="market" aria-label="Pazar"><option value="1X2">Maç sonucu</option><option value="BTTS">Karşılıklı gol</option><option value="OVER_1.5">1,5 Alt / Üst</option><option value="OVER_2.5">2,5 Alt / Üst</option><option value="OVER_3.5">3,5 Alt / Üst</option></select></div>
+<main></main>
+<script>
+const $=s=>document.querySelector(s),out=$('main'),state=$('#state'),file=$('input')
+let data,timer,version=0
+const fmt=n=>typeof n==='number'?n.toLocaleString('tr-TR',{maximumFractionDigits:4}):'—'
+function add(parent,tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;parent.append(e);return e}
+function panel(title){const el=add(out,'section');add(el,'h2',title);return el}
+function cards(rows){let box=add(out,'div','','grid');for(const [label,value] of rows){let a=add(box,'article');add(a,'small',label);add(a,'b',value)}}
+function table(box,cols,rows){const t=add(add(box,'div','','table'),'table');[cols,...rows].forEach((row,i)=>{let tr=add(t,'tr');row.forEach(v=>add(tr,i?'td':'th',v))})}
+function reset(){version++;clearInterval(timer);out.replaceChildren();$('#filters').style.display='none';state.textContent='Dosya bekleniyor';data=null}
+function draw(){
+ clearInterval(timer);out.replaceChildren()
+ if(data.schema==='v10-observations-1'){
+ state.textContent='Günlük gözlem · '+data.day
+ cards([['Bülten maçı',data.fixtures.length],['Skor mevcut',data.fixtures.filter(x=>x.score).length],['Oran mevcut',data.fixtures.filter(x=>x.odds_summary).length]])
+ table(panel('Takvim kapsamı'),['Lig','Fikstür','Model','Devre verisi'],Object.entries(data.calendar).map(([k,v])=>[k,v.length,v.filter(x=>x.preview).length,v.filter(x=>x.halves).length]))
+ add(out,'p','Gözlem kayıtları doğrulanmış sonuç sayılmaz.');return}
+ if(data.mode!=='retrospective_only')throw Error()
+ state.textContent='Geçmiş test · '+data.before+' öncesi'
+ $('#filters').style.display='flex'
+ let rows=data.comparison.filter(x=>x.period===$('#period').value&&x.market===$('#market').value)
+ let a=rows.find(x=>x.model==='candidate'),b=rows.find(x=>x.model==='original')
+ if(!a||!b||a.n!==b.n){add(out,'p','Bu dönem için eşleşmiş test yok.');return}
+ cards([['Maç',fmt(a.n)],['Doğru',fmt(a.hits)],['Yanlış',fmt(a.misses)],['İsabet','%'+fmt(a.accuracy_pct)]])
+ table(panel('Yöntem karşılaştırması'),['Yöntem','İsabet','Brier hatası','Ligden iyileşme'],[['Son beş maç','%'+fmt(b.accuracy_pct),fmt(b.brier),'%'+fmt(b.skill_pct)],['Sezon modeli','%'+fmt(a.accuracy_pct),fmt(a.brier),'%'+fmt(a.skill_pct)]])
+ let v=panel('450 maçlık dönemler'),trend=a.trend||[]
+ add(v,'p','Her sütun ayrı bir dönemi gösterir. Turuncu sütunlar lig referansından daha yüksek hata anlamına gelir.')
+ if(trend.length){let plot=add(v,'div');plot.id='plot';let scale=Math.max(1,...trend.map(t=>Math.abs(t.skill_pct))),label=add(v,'p')
+ const play=()=>{clearInterval(timer);plot.replaceChildren();let j=0;timer=setInterval(()=>{let r=trend[j++],bar=add(plot,'i','',r.skill_pct<0?'down':'');bar.style.height=48*Math.abs(r.skill_pct)/scale+'%';label.textContent=bar.title=r.through+' · '+fmt(r.n)+' maç · %'+fmt(r.skill_pct);if(j>=trend.length)clearInterval(timer)},Math.max(25,2000/trend.length))}
+ add(v,'button','Yeniden oynat').onclick=play;play()}else add(v,'p','En az 450 maç gerekir.')
+ table(panel('Kalibrasyon · beklenen ve gerçekleşen'),['Olasılık bandı','Maç','Tahmin','İsabet'],(a.calibration||[]).map(x=>[x.lower+'–'+(x.lower+10)+'%',x.n,'%'+fmt(x.expected),'%'+fmt(x.observed)]))
+ let coverage=data.coverage.season||data.coverage
+ table(panel('Kaynak denetimi · tüm dönemler'),['Lig','Skorlu','Son skor','Eksik sonuç','Eksik korner'],Object.entries(coverage).map(([k,v])=>[k,fmt(v.scored),v.last_score||'—',fmt(v.missing_or_unresolved),fmt(v.missing?.corners)]))
+}
+function show(){try{draw()}catch{reset();state.textContent='Geçersiz veri biçimi.'}}
+file.onchange=async()=>{reset();let id=version,f=file.files[0];if(!f)return;try{
+ if(f.size>16000000)throw Error()
+ let stream=f.stream();if(f.name.endsWith('.gz'))stream=stream.pipeThrough(new DecompressionStream('gzip'))
+ let reader=stream.getReader(),parts=[],size=0
+ while(true){let {done,value}=await reader.read();if(done)break;size+=value.length;if(size>20000000){await reader.cancel();throw Error()}parts.push(value)}
+ let raw=await new Blob(parts).text();if(id!==version)return;data=JSON.parse(raw);show()
+}catch{if(id===version)state.textContent='Dosya okunamadı veya boyut sınırı aşıldı.'}}
+$('#clear').onclick=()=>{reset();file.value=''};document.querySelectorAll('select').forEach(e=>e.onchange=show);reset()
+</script></html>

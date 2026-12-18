@@ -126,6 +126,9 @@ def load(key, now):
     if key in (*EXTRA, "be.1", "tr.1") and get_settings().bzzoiro_api_key:
         try:
             return bsd_schedule(today, key, preview=True)
+        except ValueError:
+            if key not in EXTRA:
+                return bsd_schedule(today,key)
         except Exception:
             if key not in EXTRA:
                 raise
@@ -145,7 +148,8 @@ def calendar():
         today = now.date()
         result = {}
         if season_for(today) == SEASON:
-            for key in ("tr.1","nl.1","en.2","be.1"):
+            from concurrent.futures import ThreadPoolExecutor
+            def cached(key):
                 saved = SAVED.get(key)
                 if not saved or saved[0]!=today or monotonic()>=saved[1]:
                     try:
@@ -155,7 +159,9 @@ def calendar():
                         logging.getLogger(__name__).warning("Calendar unavailable %s (%s)", key, type(exc).__name__)
                         rows = None
                     # Bound provider reads even on failures. The bulletin cache is independent.
-                    ttl = 21600 if rows is not None or key in ("tr.1","be.1") else 900
+                    ttl = 21600
                     SAVED[key] = today, monotonic()+ttl, rows
-                result[key] = SAVED[key][2]
+                return key, SAVED[key][2]
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                result.update(executor.map(cached, ("tr.1","nl.1","en.2","be.1")))
         return {"day":str(today), "leagues":result}

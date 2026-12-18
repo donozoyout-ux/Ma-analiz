@@ -78,7 +78,7 @@ def compare(pool, cutoff):
             season.record(row)
             for counts, label in labels:
                 counts[label] += 1
-    return [dict(period=scope, market=market, model=model, **stats.report())
+    return [dict(period=scope, market=market, model=model, **stats.report(diagnostic=True))
             for (scope, market, model), stats in sorted(totals.items())]
 
 

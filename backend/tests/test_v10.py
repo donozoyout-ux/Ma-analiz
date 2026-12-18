@@ -238,3 +238,49 @@ class ProjectionTests(unittest.TestCase):
                 dist = live["probabilities"][result["market"]]
                 self.assertAlmostEqual(sum(dist), 1)
                 self.assertEqual(result["latest"]["probability_pct"], round(max(dist)*100, 3))
+
+
+class DiagnosticTests(unittest.TestCase):
+    def test_bins_and_nonoverlapping_windows(self):
+        from app.analysis.v10_metrics import Metrics
+        stats = Metrics()
+        for i in range(900):
+            stats.add("day", (.6,.4), (.5,.5), int(i>=450))
+        r = stats.report(diagnostic=True)
+        self.assertEqual([v["n"] for v in r["trend"]], [450,900])
+        self.assertEqual(r["calibration"], [dict(lower=60, n=900, expected=60, observed=50)])
+        self.assertLess(r["trend"][1]["skill_pct"], 0)
+        self.assertNotIn("calibration", stats.report())
+
+
+class DailySnapshotTests(unittest.TestCase):
+    def test_create_only_today_and_verify(self):
+        from app.jobs.v10_snapshot import collect, persist, IST
+        from datetime import datetime, timedelta
+        from io import BytesIO
+        from unittest.mock import Mock
+        now = datetime(2026,12,18,15,tzinfo=IST)
+        day = "2026-12-18"
+        def get(path):
+            if path=="home-calendar":
+                return dict(day=day, leagues={"tr.1":[dict(day="2026-12-19")]})
+            return dict(matches=[dict(id="one", date=day, private="not stored")])
+        doc = collect(now,get)
+        self.assertEqual(doc["fixtures"],[{"id":"one"}])
+        self.assertEqual(doc["calendar"]["tr.1"],[])
+        client = Mock()
+        def read(**kwargs):
+            req=client.put_object.call_args.kwargs
+            return dict(Body=BytesIO(req["Body"]), Metadata=req["Metadata"])
+        client.get_object.side_effect=read
+        self.assertEqual(persist(client,doc,now),"CREATED_VERIFIED")
+        self.assertEqual(client.put_object.call_args.kwargs["IfNoneMatch"],"*")
+        self.assertEqual(client.put_object.call_args.kwargs["Key"],"v10/daily/2026-12-18/1.json.gz")
+        conflict=RuntimeError()
+        conflict.response={"ResponseMetadata":{"HTTPStatusCode":412}}
+        client.put_object.side_effect=conflict
+        self.assertEqual(persist(client,doc,now),"EXISTING_UNCHANGED")
+        with self.assertRaises(ValueError):
+            persist(client,doc,now+timedelta(days=1))
+        self.assertEqual(client.put_object.call_count,2)
+        client.delete_object.assert_not_called()
