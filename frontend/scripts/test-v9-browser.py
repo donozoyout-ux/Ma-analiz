@@ -35,6 +35,9 @@ def exercise(browser,width):
         elif path.endswith('/demo'): route.fulfill(json=dict(id='demo',teams=teams))
         elif path.endswith('/insights'): route.fulfill(json=info)
         elif path.endswith('/local-archive'): route.fulfill(json=dict(items=[],partitions=[],total=0))
+        elif path.endswith('/performance'):
+            route.fulfill(json=dict(models=[], status='EXPERIMENTAL', primary=dict(
+                overall=dict(correct=3, measured=4, pending=2, accuracy=75), leagues={})))
         elif path.endswith('/predictions'): route.fulfill(json=dict(predictions=records))
         else: route.fulfill(status=404)
     page.route('**/api/v1/**',intercept)
@@ -57,6 +60,12 @@ def exercise(browser,width):
         expect(links.get_by_role('link')).to_have_count(4)
         links.get_by_role('link',name='Championship').click()
         expect(page.get_by_text('Home en.2 – Away',exact=True)).to_be_visible(timeout=15000)
+        expect(page.get_by_text('3 / 4 ana tahmin',exact=True)).to_be_visible()
+        expect(page.locator('#league-title,#sys-title,#rec-title,#bulletin-leagues-title')).to_have_count(0)
+        filters=page.get_by_role('region',name='Lig filtresi')
+        assert filters.evaluate('(el)=>el.scrollWidth <= el.clientWidth + 2')
+        page.get_by_label('Diğer lig ve kupalar').select_option('en.pl')
+        expect(page.locator('#featured-title')).to_contain_text('Premier League')
         for k in ['tr.1','nl.1','be.1','en.2']:
             page.locator(f'[data-league-filter="{k}"]').click()
             expect(page.get_by_text('Home '+k+' – Away',exact=True)).to_have_count(1)

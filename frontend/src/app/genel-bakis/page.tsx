@@ -1,22 +1,18 @@
 'use client'
 import { CalendarRows, homeLeagues, isHomeLeague, useHomeCalendar } from '@/components/landing/home-calendar'
 import { useEffect, useState } from 'react'
-import { HistoryCoverage } from '@/components/landing/history-coverage'
-import {useRecords} from '@/lib/v0-predictions'
+import {usePerformance} from '@/lib/v0-predictions'
 import Link from 'next/link'
 import { ArrowRight } from 'lucide-react'
 import { isCupLeague } from '@/lib/daily-analysis-link'
-import { useFeed, useArchiveTable } from '@/lib/data'
-import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
+import { useFeed } from '@/lib/data'
+import { PageHeader } from '@/components/ds/panel'
 import { StatCard, StatGrid, StatusPill } from '@/components/ds/status'
 import { MatchCard } from '@/components/match/match-parts'
-import { RecordStatus } from '@/components/performance/record-status'
-import { ServiceStatus } from '@/components/system/service-status'
 
 export default function OverviewPage() {
-  const RECORDS=useRecords()
-  const {today,tomorrow,tomorrowLoaded,tomorrowFailed,loaded,failed,date,updated,parts,archive,leagueCoverage,leagues:LEAGUES,services:SERVICES}=useFeed(true)
-  const {coverage}=useArchiveTable()
+  const { primary } = usePerformance(30, 'Tümü')
+  const {today,tomorrow,tomorrowLoaded,tomorrowFailed,loaded,failed,date,updated,leagueCoverage,leagues:LEAGUES}=useFeed(true)
   const [leagueFilter, setLeagueFilter] = useState('all')
   const calendar=useHomeCalendar()
   useEffect(()=>{
@@ -34,18 +30,10 @@ export default function OverviewPage() {
     key,name,country,code:key.slice(0,2).toUpperCase(),today:'—',eligible:'—',avgGoals:null,avgCorners:null,status:'Bekleniyor'
   }))]
   const extra=(key:string)=>today.some(m=>m.leagueKey===key)?[]:(calendar?.leagues[key]??[]).filter(r=>r.day===calendar?.day)
-  const counts = new Map<string, number>()
-  for (const p of parts) {
-    if (Number.isSafeInteger(p.counts.regulation) && p.counts.regulation > 0) {
-      counts.set(p.league, (counts.get(p.league) ?? 0) + p.counts.regulation)
-    }
-  }
-  const keys = new Set([...LEAGUE_LIST.map(l=>l.key), ...counts.keys(), ...today.map(m=>m.leagueKey)])
+  const keys = new Set([...LEAGUE_LIST.map(l=>l.key), ...today.map(m=>m.leagueKey), ...Object.keys(homeLeagues)])
   const archiveLeagues = [...keys].map(key => ({
-    archived: counts.get(key) ?? null,
     key,
-    name: LEAGUE_LIST.find(l => l.key === key)?.name ?? today.find(m=>m.leagueKey===key)?.league ?? key,
-    country: LEAGUE_LIST.find(l => l.key === key)?.country,
+    name: LEAGUE_LIST.find(l => l.key === key)?.name ?? homeLeagues[key] ?? today.find(m=>m.leagueKey===key)?.league ?? key,
     today: today.filter(m => m.leagueKey === key).length + extra(key).length,
   })).sort((a,b) => b.today-a.today || a.name.localeCompare(b.name,'tr'))
   const activeFilter = keys.has(leagueFilter) ? leagueFilter : 'all'
@@ -83,7 +71,7 @@ export default function OverviewPage() {
       <PageHeader
         eyebrow={`Genel Bakış · ${date}`}
         title={today.length||allExtra.length?'Günlük bülten':'Günlük bülten bekleniyor'}
-        description="Bugünün fikstürü, kod tabanlı istatistiksel yorumlar ve model çıktıları tek ekranda. Deneysel tahminler maçtan önce kaydedilir."
+        description="Bugünün maçlarını incele veya seçili liglerin yedi günlük takvimine bak."
         aside={
           <>
             <StatusPill tone="positive">Bülten {updated}</StatusPill>
@@ -98,33 +86,34 @@ export default function OverviewPage() {
         }
       />
 
-      <HistoryCoverage />
-      <StatGrid cols={5}>
-        <StatCard label="Bültendeki maç" value={loaded||allExtra.length?String(today.length+allExtra.length):"—"} hint={new Set([...today.map(m=>m.leagueKey),...allExtra]).size+" lig"} />
-        <StatCard label="Analize uygun" value={eligible?String(eligible):"—"} hint="Veri bekleniyor" />
-        <StatCard label="Son 30 gün isabet" value="—" hint="Veri bekleniyor" />
-        <StatCard label="Ortalama Brier" value="—" hint="Veri bekleniyor" />
-        <StatCard label="Arşiv kapsamı" value={coverage} hint="Skor, korner ve kart alanları" />
+      <StatGrid cols={4}>
+        <StatCard label="Bugünkü maçlar" value={loaded || allExtra.length ? String(today.length + allExtra.length) : '—'}
+          hint={new Set([...today.map(m=>m.leagueKey),...allExtra]).size + ' lig'} />
+        <StatCard label="Analize uygun" value={loaded ? String(eligible) : '—'} hint="Bugünkü bülten" />
+        <StatCard label="Son 30 gün isabet" value={primary?.accuracy == null ? '—' : '%' + primary.accuracy.toLocaleString('tr-TR')}
+          hint={primary?.measured ? primary.correct + ' / ' + primary.measured + ' ana tahmin' : 'Doğrulanmış sonuç bekleniyor'} />
+        <StatCard label="Sonuç bekleyen" value={primary ? String(primary.pending) : '—'} hint="Son 30 gün · Ana tahmin" />
       </StatGrid>
 
-      <section aria-labelledby="bulletin-leagues-title" className="flex flex-col gap-3">
-        <div className="flex items-end justify-between gap-2">
-          <div>
-            <h2 id="bulletin-leagues-title" className="text-sm font-semibold">Ligler ve günlük bülten</h2>
-            <p className="text-xs text-muted-foreground">Arşiv kaydı ile günlük fikstür kapsamı ayrı gösterilir.</p>
-          </div>
-          <button type="button" aria-pressed={activeFilter === 'all'} onClick={() => selectLeague('all')}
-            className="shrink-0 rounded-lg border px-3 py-2 text-xs font-medium aria-pressed:border-primary aria-pressed:text-primary">Tüm maçlar</button>
-        </div>
-        {archiveLeagues.length ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {archiveLeagues.map(l => <button type="button" key={l.key} data-league-filter={l.key}
-            aria-pressed={activeFilter === l.key} onClick={() => selectLeague(l.key)}
-            className="flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card p-3 text-left hover:border-primary/60 focus-visible:outline-primary aria-pressed:border-primary aria-pressed:bg-primary/10">
-            <span className="break-words text-sm font-semibold">{l.name}</span>
-            <span className="text-[11px] text-muted-foreground">{l.country || 'Arşiv'} · {l.archived===null?'Temel arşiv kaydı doğrulanmadı':l.archived.toLocaleString('tr-TR')+' kayıt'}</span>
-            <span className={'text-xs font-medium '+(loaded && l.today ? 'text-primary' : 'text-muted-foreground')}>{fixtureLabel(l.key,l.today-extra(l.key).length)}</span>
-          </button>)}
-        </div> : <p className="rounded-xl border p-3 text-xs text-muted-foreground">{archive ? 'Doğrulanmış lig kaydı bulunamadı.' : 'Temel arşiv kapsamı bekleniyor.'}</p>}
+      <section aria-label="Lig filtresi" className="flex flex-wrap items-center gap-2">
+        {['all', ...Object.keys(homeLeagues)].map(key => {
+          const count = today.filter(m => m.leagueKey === key).length
+          const info = key === 'all' ? '' : fixtureLabel(key, count)
+          return <button key={key} type="button" data-league-filter={key} title={info}
+            aria-pressed={activeFilter === key} onClick={() => selectLeague(key)}
+            className="min-h-10 rounded-full border px-3 text-xs font-semibold hover:border-primary/60 focus-visible:outline-primary aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary">
+            {key === 'all' ? 'Tüm maçlar' : homeLeagues[key]}
+            {key !== 'all' && <><span className="sr-only"> · {info}</span>
+              {count + extra(key).length > 0 && <span aria-hidden className="ml-2 tabular-nums">{count + extra(key).length}</span>}</>}
+          </button>
+        })}
+        <select aria-label="Diğer lig ve kupalar" value={selectedHome ? 'all' : activeFilter}
+          className="min-h-10 max-w-full rounded-lg border bg-card px-3 text-sm md:ml-auto"
+          onChange={e => selectLeague(e.target.value)}>
+          <option value="all">Diğer lig ve kupalar</option>
+          {archiveLeagues.filter(l => !isHomeLeague(l.key)).map(l =>
+            <option key={l.key} value={l.key}>{l.name}{l.today > 0 ? ' · ' + l.today : ''}</option>)}
+        </select>
       </section>
 
       <section aria-labelledby="featured-title" className="flex flex-col gap-3">
@@ -170,104 +159,6 @@ export default function OverviewPage() {
           {tomorrowFailed ? 'Yarının UEFA fikstürü okunamadı.' : !tomorrowLoaded ? 'Yarının fikstürü yükleniyor…' : 'Yarın için doğrulanmış UEFA fikstürü bulunamadı; bu, maç olmadığı anlamına gelmez.'}
         </p>}
       </section>}
-      
-      <div className="grid gap-5 xl:grid-cols-3">
-        <Panel className="xl:col-span-2" aria-labelledby="league-title">
-          <PanelHeader id="league-title" title="Lig özeti" description="Bugünkü maç sayısı ve sezon ortalamaları" />
-          <div className="scroll-thin overflow-x-auto">
-            <table className="w-full min-w-[560px] text-sm">
-              <thead>
-                <tr className="border-b text-left text-[11px] uppercase tracking-wider text-muted-foreground">
-                  <th scope="col" className="px-4 py-2.5 font-medium md:px-5">Lig</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-medium">Bugün</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-medium">Uygun</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-medium">Ort. gol</th>
-                  <th scope="col" className="px-3 py-2.5 text-right font-medium">Ort. korner</th>
-                  <th scope="col" className="px-4 py-2.5 text-right font-medium md:px-5">Durum</th>
-                </tr>
-              </thead>
-              <tbody>
-                {LEAGUE_LIST.map((l) => (
-                  <tr key={l.name} className="border-b last:border-0 hover:bg-muted/30">
-                    <td className="px-4 py-2.5 md:px-5">
-                      <div className="flex items-center gap-2.5">
-                        <span className="grid h-5 w-7 place-items-center rounded border bg-muted font-mono text-[9px] font-semibold">{l.code}</span>
-                        <span className="font-medium">{l.name}</span>
-                        <span className="hidden text-xs text-muted-foreground sm:inline">{l.country}</span>
-                      </div>
-                    </td>
-                    <td className="tabular px-3 py-2.5 text-right font-mono">{extra(l.key).length||l.today}</td>
-                    <td className="tabular px-3 py-2.5 text-right font-mono text-muted-foreground">{l.eligible}</td>
-                    <td className="tabular px-3 py-2.5 text-right font-mono">{l.avgGoals??'—'}</td>
-                    <td className="tabular px-3 py-2.5 text-right font-mono">{l.avgCorners??'—'}</td>
-                    <td className="px-4 py-2.5 text-right md:px-5">
-                      <StatusPill tone={l.status === 'Aktif' ? 'positive' : 'warning'}>{extra(l.key).length?'Fikstür':l.status}</StatusPill>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Panel>
-
-        <Panel aria-labelledby="sys-title">
-          <PanelHeader
-            id="sys-title"
-            title="Sistem"
-            description="Servis sağlığı"
-            action={
-              <Link href="/sistem" className="text-xs font-medium text-primary hover:underline">
-                Detay
-              </Link>
-            }
-          />
-          <ul className="flex flex-col">
-            {SERVICES.map((s) => (
-              <li key={s.name} className="flex items-center justify-between gap-3 border-b px-4 py-2.5 last:border-0 md:px-5">
-                <span className="text-sm">{s.name}</span>
-                <ServiceStatus status={s.status} />
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      </div>
-
-      <Panel aria-labelledby="rec-title">
-        <PanelHeader
-          id="rec-title"
-          title="Son tahmin kayıtları"
-          description="Deneysel · Maç öncesinde kaydedilen tahminler"
-          action={
-            <Link href="/performans" className="text-xs font-medium text-primary hover:underline">
-              Performans
-            </Link>
-          }
-        />
-        <ul className="grid md:grid-cols-2">
-          {!RECORDS.length && Array.from({length:6},(_,i)=>(
-            <li key={i} className="flex items-center gap-3 border-b px-4 py-3 md:px-5 md:odd:border-r">
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-muted-foreground">
-                <span className="text-sm font-medium">{i===0?'Doğrulanmış kayıt bekleniyor':'—'}</span>
-                <span className="text-xs">— · — · —</span>
-              </div>
-              <span className="font-mono text-xs text-muted-foreground">—</span>
-              <StatusPill tone="neutral" dot={false}>—</StatusPill>
-            </li>
-          ))}
-          {RECORDS.slice(0, 6).map((r) => (
-            <li key={r.id} className="flex items-center gap-3 border-b px-4 py-3 md:px-5 md:odd:border-r">
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate text-sm font-medium">{r.match}</span>
-                <span className="text-xs text-muted-foreground">
-                  {r.market} · {r.pick} · <span className="tabular font-mono">%{r.prob}</span>
-                </span>
-              </div>
-              <span className="tabular hidden font-mono text-xs text-muted-foreground sm:inline">{r.result}</span>
-              <RecordStatus status={r.status} />
-            </li>
-          ))}
-        </ul>
-      </Panel>
     </div>
   )
 }
