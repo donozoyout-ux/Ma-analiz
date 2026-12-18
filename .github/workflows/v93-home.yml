@@ -1,7 +1,7 @@
 name: V93 Home calendar checks
 on:
   push:
-    branches: ['codex/v93-home-leagues']
+    branches: ['codex/v931-belgium-calendar']
 permissions:
   contents: read
 jobs:

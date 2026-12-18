@@ -29,15 +29,16 @@ def test_istanbul_dates(monkeypatch,league,clock):
         c.parse_open(league,body,TODAY)
 
 
-def test_turkish_calendar_only(monkeypatch):
-    item=dict(id=23,league_id=11,season_id=1539,home_team_id=111,away_team_id=222,home_team='A',
+@pytest.mark.parametrize("key,native,season",[("tr.1",11,1539),("be.1",14,1327)])
+def test_display_calendar_only(monkeypatch,key,native,season):
+    item=dict(id=23,league_id=native,season_id=season,home_team_id=111,away_team_id=222,home_team='A',
               away_team='B',event_date='2026-12-18T17:00:00Z',status='NOTSTARTED')
     monkeypatch.setattr(c,'get_settings',lambda: SimpleNamespace(bzzoiro_api_key=True))
     monkeypatch.setattr(c,'BzzoiroProvider',lambda **kw: SimpleNamespace(
         close=lambda:None,list_events=lambda **args:dict(count=1,next=None,results=[item])))
-    assert c.turkey(TODAY)==[dict(day=str(TODAY),time='20:00',home='A',away='B')]
+    assert c.bsd_schedule(TODAY,key)==[dict(day=str(TODAY),time='20:00',home='A',away='B')]
     item['status']='CANCELLED'
-    assert not c.turkey(TODAY)
+    assert not c.bsd_schedule(TODAY,key)
     item['league_id']=12
     with pytest.raises(ValueError):
-        c.turkey(TODAY)
+        c.bsd_schedule(TODAY,key)

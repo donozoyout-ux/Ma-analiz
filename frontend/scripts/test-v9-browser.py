@@ -61,6 +61,11 @@ def exercise(browser,width):
             page.locator(f'[data-league-filter="{k}"]').click()
             expect(page.get_by_text('Home '+k+' – Away',exact=True)).to_have_count(1)
             expect(page.get_by_text('Yalnızca fikstür',exact=False).first).to_be_visible()
+        match['league_id']='be.1'
+        page.reload()
+        page.locator('[data-league-filter="be.1"]').click()
+        expect(page.locator('[data-league-filter="be.1"]')).to_contain_text('1 maç bültende')
+        expect(page.get_by_text('Home be.1 – Away',exact=True)).to_have_count(0)
         print('V93 calendar',width,'PASS')
         print('V9 UI',width,'PASS')
     finally: context.close()

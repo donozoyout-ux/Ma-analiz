@@ -127,7 +127,7 @@ class CupDisplayCache:
             provider = None
             self.used += 1
             try:
-                provider = self.provider_factory(base_url=BASE, timeout_seconds=3,
+                provider = self.provider_factory(base_url=BASE, timeout_seconds=9 if league=="be.1" else 3,
                                                  daily_request_limit=BUDGET, cache_enabled=False)
                 result = collect(provider, league, today, now)
                 self.entries[key] = (monotonic(), True, result)
