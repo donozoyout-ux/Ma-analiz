@@ -42,3 +42,20 @@ def test_display_calendar_only(monkeypatch,key,native,season):
     item['league_id']=12
     with pytest.raises(ValueError):
         c.bsd_schedule(TODAY,key)
+
+
+@pytest.mark.parametrize("key,native,season",[("tr.1",11,1539),("be.1",14,1327),("nl.1",10,1268),("en.2",12,1111)])
+def test_preview_uses_completed_scores_and_valid_halves(monkeypatch,key,native,season):
+    rows=[dict(id=i,league_id=native,season_id=season,home_team_id=111,away_team_id=222,
+               home_team="A",away_team="B",event_date=f"2026-12-{i:02}T17:00:00Z",
+               status="FT",home_score=1,away_score=1,home_score_ht=0,away_score_ht=0) for i in range(10,19)]
+    rows[-1].update(status="NOT_STARTED",home_score=9)
+    monkeypatch.setattr(c,'get_settings',lambda: SimpleNamespace(bzzoiro_api_key=True))
+    monkeypatch.setattr(c,'BzzoiroProvider',lambda **kw: SimpleNamespace(
+        close=lambda:None,list_events=lambda **args:dict(count=len(rows),next=None,results=rows)))
+    item=c.bsd_schedule(TODAY,key,preview=True)[0]
+    assert item["preview"]["sample"]==[8,8]
+    assert item["halves"]==[8,0,2]
+    for row in rows[:5]:
+        row["home_score"]=None
+    assert "preview" not in c.bsd_schedule(TODAY,key,preview=True)[0]

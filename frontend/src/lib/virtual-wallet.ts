@@ -177,7 +177,7 @@ export function chance(picks:Pick[]){
 }
 
 // Bounded search over separate events. Keep the most probable path per log-odds bin.
-export function combine(groups:Rated[][],count:number,target:number){
+export function combine(groups:Rated[][],count:number,target:number,strictDaily=false){
   const paths=Array.from({length:6},()=>new Map<number,{odds:number;prob:number;picks:Rated[]}>())
   paths[0].set(0,{odds:1,prob:1,picks:[]})
   for(const group of groups){
@@ -185,7 +185,8 @@ export function combine(groups:Rated[][],count:number,target:number){
       for(const prev of paths[n-1].values())for(const p of group){
         if(prev.picks.some(v=>v.id===p.id))continue
         const odds=prev.odds*p.odds,prob=prev.prob*p.model.probability
-        const bin=Math.floor(Math.log(odds)*100)
+        if(strictDaily&&odds>4)continue
+        const bin=strictDaily&&odds>=3?10000:Math.floor(Math.log(odds)*100)
         const old=paths[n].get(bin)
         if(!old||prob>old.prob)paths[n].set(bin,{odds,prob,picks:[...prev.picks,p]})
       }
@@ -193,6 +194,8 @@ export function combine(groups:Rated[][],count:number,target:number){
   }
   const options=paths.slice(1).flatMap((m,i)=>count&&i+1!==count?[]:[...m.values()])
   const distance=(v:number)=>Math.abs(Math.log(v/target))
+  if(strictDaily)return options.filter(o=>o.odds>=3&&o.odds<=4)
+    .sort((a,b)=>b.prob-a.prob||distance(a.odds)-distance(b.odds))[0]?.picks??[]
   const near=options.filter(o=>Math.abs(o.odds/target-1)<=.1)
   return (near.length?near.sort((a,b)=>b.prob-a.prob||distance(a.odds)-distance(b.odds)):
     options.sort((a,b)=>distance(a.odds)-distance(b.odds)||b.prob-a.prob))[0]?.picks??[]

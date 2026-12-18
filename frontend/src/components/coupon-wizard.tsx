@@ -28,6 +28,7 @@ export function Wizard({fixtures,day,stake,setStake,apply,names,blocked}:{fixtur
   const [status,setStatus]=useState('LOADING')
   const [retry,setRetry]=useState(0)
   const [league,setLeague]=useState('all')
+  const [daily,setDaily]=useState(false)
   const [target,setTarget]=useState(3)
   const [count,setCount]=useState(0)
   const [start,setStart]=useState('00:00')
@@ -57,9 +58,9 @@ export function Wizard({fixtures,day,stake,setStake,apply,names,blocked}:{fixtur
   const leagues=[...new Set(all.map(g=>g[0].league))]
   const options=useMemo(()=>{
     const groups=all.map(g=>g.filter(p=>(league==='all'||p.league===league)&&(market==='all'||p.market===market)&&time(p.kickoff)>=start&&time(p.kickoff)<=end)).filter(g=>g.length)
-    return [3,5,10,25].map(goal=>({goal,picks:combine(groups,count,goal)}))
-  },[all,league,count,start,end,market])
-  const picks=options.find(o=>o.goal===target)!.picks
+    return (daily?[3.5]:[3,5,10,25]).map(goal=>({goal,picks:combine(groups,count,goal,daily)}))
+  },[all,league,count,start,end,market,daily])
+  const picks=options.find(o=>o.goal===(daily?3.5:target))!.picks
   const cents=moneyInput(stake)
   const calc=estimate(picks,cents??100,now)
   const waiting=status==='LOADING'||!fixtures
@@ -74,21 +75,28 @@ export function Wizard({fixtures,day,stake,setStake,apply,names,blocked}:{fixtur
         <div className="grid grid-cols-4 gap-1">{[50,100,250,500].map(v=><button key={v} aria-pressed={cents===100*v} className={btn} onClick={()=>setStake(String(v))}>{v} ₺</button>)}</div>
         <label className="block">Maç sayısı<select className={field} value={count} onChange={e=>setCount(Number(e.target.value))}>{[0,1,2,3,4,5].map(n=><option key={n} value={n}>{n?n+' maç':'Otomatik · 1–5 maç'}</option>)}</select></label>
         <div className="grid grid-cols-2 gap-2"><label>Başlangıç<input type="time" className={field} value={start} onChange={e=>setStart(e.target.value)}/></label><label>Bitiş<input type="time" className={field} value={end} onChange={e=>setEnd(e.target.value)}/></label></div>
+        <button className={btn} aria-pressed={daily} onClick={()=>setDaily(!daily)}>{daily?'3–4 aralığını kapat':'Günün kuponu · 3–4 oran'}</button>
         <button className={btn} onClick={()=>{setLeague('all');setRetry(v=>v+1)}}>Analizleri yenile</button>
       </Panel>
       <Panel className="overflow-hidden">
         <div className="border-b bg-gradient-to-r from-primary/10 to-transparent p-5"><h3 className="font-semibold">Sanal kupon önizlemesi</h3><p className={sub}>Aynı turnuvadan takım başına en az 5 maç ve gözlemlenmiş Bzzoiro oranı gerekir.</p></div>
         <div className="space-y-4 p-4">
-          {waiting?'Arşiv ve fikstür kontrol ediliyor…':blocked||status==='ERROR'?'Güncel veri doğrulanamadı. Veriyi yenileyin.':!start||!end||start>end?'Aynı gün içinde geçerli bir saat aralığı seçin.':!calc?'Bu filtrelerle yeterli maç ve oran yok. Başka bir saat veya maç sayısı deneyin.':<>
+          {waiting?'Arşiv ve fikstür kontrol ediliyor…':blocked||status==='ERROR'?'Güncel veri doğrulanamadı. Veriyi yenileyin.':!start||!end||start>end?'Aynı gün içinde geçerli bir saat aralığı seçin.':!calc&&daily?'Bu filtrelerde 3–4 aralığında uygun kupon bulunamadı.':!calc?'Bu filtrelerle yeterli maç ve oran yok. Başka bir saat veya maç sayısı deneyin.':<>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{[['Toplam oran',num(calc.totalOdds)],['Sanal tutar',cents?num(cents/100)+' ₺':'—'],['Olası dönüş',cents?num(calc.gross/100)+' ₺':'—'],['Model tahmini',percent(chance(picks))]].map(([title,v])=><div key={title}><p className={sub}>{title}</p><b className="text-lg tabular-nums text-primary">{v}</b></div>)}</div>
-            <h4 className="text-xs font-medium">Hedef oran · her kutu ayrı bir senaryo</h4>
+            {!daily&&<><h4 className="text-xs font-medium">Hedef oran · her kutu ayrı bir senaryo</h4>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{options.map(o=><button key={o.goal} className={btn} aria-pressed={target===o.goal} onClick={()=>setTarget(o.goal)}>{o.goal}×<strong className="block py-1 text-base">{percent(chance(o.picks))}</strong>{num(o.picks.reduce((a,p)=>a*p.odds,1))} oran</button>)}</div>
-            <p className={sub}>{Math.abs(calc.totalOdds/target-1)>.1?'Hedef aralığında kupon yok. Bulunan en yakın oran gösteriliyor. ':'Hedefe ±%10 aralığında bulunan yüksek olasılıklı senaryo. '}Her maç için 10.000 simülasyon kullanılır. Birleşik tahmin maçları bağımsız varsayar. Gerçekleşen başarı oranı aşağıdaki geçmişten hesaplanır.</p>
+            </>}
+            <p className={sub}>{daily?'Toplam oran 3 ile 4 arasında. ':Math.abs(calc.totalOdds/target-1)>.1?'Hedef aralığında kupon yok. Bulunan en yakın oran gösteriliyor. ':'Hedefe ±%10 aralığında bulunan yüksek olasılıklı senaryo. '}Her maç için 10.000 simülasyon kullanılır. Birleşik tahmin maçları bağımsız varsayar. Gerçekleşen başarı oranı aşağıdaki geçmişten hesaplanır.</p>
             {picks.map((p,i)=><div key={p.id} className="flex items-start justify-between gap-2 rounded-xl border border-l-4 border-l-primary bg-muted/20 p-3">
               <div className="min-w-0"><b className="text-sm">{i+1}. {p.home} – {p.away}</b><p className={sub}>{time(p.kickoff)} · {names[p.league]} · {p.model.sample.join(' / ')} maç</p>
               <p className="mt-2 text-sm">{markets[p.market].label} · {markets[p.market].options[p.index]} <strong className="text-primary"> {percent(p.model.probability)}</strong></p><p className={sub}>Son arşiv maçları {p.model.latest.join(' / ')}</p></div>
               <b className="shrink-0 font-mono">{num(p.odds)}</b>
             </div>)}
+            <button className={btn} onClick={()=>{
+              const text=['Maç Analisti · Sanal kupon · '+day,...picks.map(p=>time(p.kickoff)+' '+p.home+' – '+p.away+' · '+markets[p.market].label+' '+markets[p.market].options[p.index]+' · '+num(p.odds)),'Toplam oran '+num(calc.totalOdds)].join('\n')
+              if(navigator.share)void navigator.share({text}).catch(()=>{})
+              else window.prompt('Telegram için metni kopyala',text)
+            }}>Kupon metnini paylaş</button>
             <button className="w-full rounded-lg bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50" disabled={!cents} onClick={()=>apply(picks)}>Sanal kupona aktar</button>
           </>}
         </div>

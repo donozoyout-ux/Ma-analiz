@@ -216,3 +216,25 @@ class ChallengerTests(unittest.TestCase):
         b = (*a[:4], 8, 0, *a[6:])
         key = ("recent", "1X2", "candidate")
         self.assertEqual(self.compare([a, self.row])[key], self.compare([b, self.row])[key])
+
+
+class ProjectionTests(unittest.TestCase):
+    def test_live_matches_replay_and_excludes_future(self):
+        from app.analysis.v9 import Game, examples
+        from app.analysis.v10_challenger import projection, compare
+        games = [Game(f"2026-08-{i:02}", "nl.1", "A", "B", (i%3, 1), 1, 2,
+                      str(i), "2026-2027", "") for i in range(1, 12)]
+        rows = list(examples([(g.day, g.home, g.away, *g.score, 1, 2) for g in games], "nl.1"))
+        def run(source, ids=(1, 2)):
+            return projection(source, rows, "nl.1", "2026-08-10", ids)
+        self.assertIsNone(run(games[:4]))
+        self.assertIsNone(run(games, (1, 3)))
+        self.assertIsNone(run(games + games[:1]))
+        live = run(games)
+        self.assertEqual(live, run(games[:9][::-1]))
+        self.assertEqual(live["sample"], [9, 9])
+        for result in compare(rows, "2026-08-11"):
+            if result["model"] == "candidate":
+                dist = live["probabilities"][result["market"]]
+                self.assertAlmostEqual(sum(dist), 1)
+                self.assertEqual(result["latest"]["probability_pct"], round(max(dist)*100, 3))
