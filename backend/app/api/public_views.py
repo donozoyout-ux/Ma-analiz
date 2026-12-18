@@ -69,7 +69,7 @@ def pick(row, fields):
     return {key:row[key] for key in fields.split() if key in row}
 
 
-def display(path, body):
+def display(path, body, *, calendar_ids=frozenset()):
     if path == "v751/history-coverage":
         result = pick(body, "status base_matches additional_score_matches total_matches full_technical_matches training publishable")
         if body.get("status") == "MANIFEST_VERIFIED":
@@ -87,7 +87,7 @@ def display(path, body):
         from app.api.cup_fixture_display import approved
         from app.api.season_display import logo
         for raw, safe in zip(body["matches"], result["matches"]):
-            if not raw.get("schedule_conflict") and (approved(raw) or raw.get("_calendar_verified") is True):
+            if not raw.get("schedule_conflict") and (approved(raw) or raw.get("id") in calendar_ids):
                 for side in ("home", "away"):
                     url = logo(raw.get(side + "_provider_team_id"))
                     if url:
@@ -203,6 +203,7 @@ async def serve(request, call_next):
         if len(raw) > 4_000_000:
             return JSONResponse({"detail":"DISPLAY_LIMIT"}, status_code=503)
     body = json.loads(raw)
+    calendar_ids = set()
     if route=="fixtures/daily":
         from app.api.season_display import additional
         from starlette.concurrency import run_in_threadpool
@@ -220,8 +221,7 @@ async def serve(request, call_next):
             from app.api.v781_live_scores import refresh
             extra = (await run_in_threadpool(refresh, {"matches": extra},
                                             date.fromisoformat(day), datetime.now(IST)))["matches"]
-            for row in extra:
-                row["_calendar_verified"] = True
+            calendar_ids = {row["id"] for row in extra}
         body["matches"].extend(extra)
         body["matches"].sort(key=lambda r:r.get("kickoff_time") or r.get("kickoff_utc") or "Z")
-    return JSONResponse(display(route,body),headers={"Cache-Control":"private, no-store"})
+    return JSONResponse(display(route,body,calendar_ids=calendar_ids),headers={"Cache-Control":"private, no-store"})

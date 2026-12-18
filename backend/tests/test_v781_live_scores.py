@@ -25,7 +25,7 @@ def payload(**kw):
 def test_calendar_live_and_logos(monkeypatch):
     from app.api import season_display, public_views
     row=fixture(league_id="tr.1", provider_season_id="1539", calendar_fixture=True,
-                home_team="A", away_team="B", _calendar_verified=True)
+                home_team="A", away_team="B")
     item=dict(_context=([],[1,2],"11","1539","123"),kickoff=KICK.isoformat(),home="A",away="B")
     monkeypatch.setattr(season_display,"lookup",lambda *_:("tr.1",item))
     ident=live.identity(row,DAY,NOW)
@@ -34,10 +34,10 @@ def test_calendar_live_and_logos(monkeypatch):
     assert live.observation(row,raw,ident,NOW)["score"]==[0,0]
     assert live.identity(dict(row,home_provider_team_id=3),DAY,NOW) is None
     assert live.identity(dict(row,away_team="C"),DAY,NOW) is None
-    safe=public_views.display("fixtures/daily",dict(matches=[row]))["matches"][0]
+    safe=public_views.display("fixtures/daily",dict(matches=[row]),calendar_ids={row["id"]})["matches"][0]
     assert safe["home_logo_url"]=="https://sports.bzzoiro.com/img/team/1/"
     assert "source_match_id" not in safe and "home_provider_team_id" not in safe
-    assert "_calendar_verified" not in safe
+    assert "home_logo_url" not in public_views.display("fixtures/daily",dict(matches=[row]))["matches"][0]
     monkeypatch.setattr(season_display,"lookup",lambda *_:None)
     assert live.identity(row,DAY,NOW) is None
 
