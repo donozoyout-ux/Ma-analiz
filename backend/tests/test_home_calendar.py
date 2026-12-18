@@ -58,6 +58,12 @@ def test_preview_uses_completed_scores_and_valid_halves(monkeypatch,key,native,s
     from app.api.season_display import detail
     report = detail(item['id'],key,item,{},False)
     assert report['teams'][0]['samples']['all-5']['form']['matches']==5
+    assert report['teams'][0]['logo_url']=="https://sports.bzzoiro.com/img/team/111/"
+    from app.api.v9_detail import DETAIL
+    monkeypatch.setattr(DETAIL,"cache",{str(i):dict(corners=(0,4),yellow=(1,2),red=(0,0)) for i in range(10,18)})
+    measured=detail(item['id'],key,item,{},False)['teams'][0]['samples']['all-10']['metrics']
+    assert measured["Korner"]==dict(average=0,sample_size=8)
+    assert measured["Tüm kartlar"]["average"]==3
     model = detail(item['id'],key,item,{},True,enrich=False)
     assert model["sample"]==[8,8] and model["simulation"]["trials"]==10000
     assert len(model["meetings"])==8

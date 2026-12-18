@@ -41,7 +41,17 @@ function TeamLine({ name, short, form, score, logoUrl }: { name: string; short: 
   )
 }
 
-export function MatchCard({ match }: { match: Match }) {
+function average(values:(number|null)[],divisor=1){
+  const [a,b]=values
+  return a==null||b==null ? null : ((a+b)/divisor).toLocaleString('tr-TR',{minimumFractionDigits:1,maximumFractionDigits:1})
+}
+
+export function MatchCard({ match, overview=false }: { match: Match; overview?:boolean }) {
+  const corners=average(match.corners)
+  const cards=average(match.cardAverages??[],2)
+  const message=match.reportState==='pending'?'İstatistikler yükleniyor…':
+    match.reportState==='failed'?'Maç raporu alınamadı':
+    !corners||!cards?'Eksik istatistikler için takım başına 5 doğrulanmış maç gerekli':null
   return (
     <article className="cursor-pointer flex flex-col gap-3 rounded-xl border bg-card/80 p-4 transition-colors hover:border-primary/30"
                     onClick={(event) => {
@@ -61,6 +71,12 @@ export function MatchCard({ match }: { match: Match }) {
         <TeamLine {...match.away} score={match.score?.[1]} />
       </div>
 
+      {overview && <div className="space-y-1 text-xs text-muted-foreground" aria-live="polite">
+        {match.status==='canli'&&!match.score&&<p>Canlı skor bekleniyor</p>}
+        {match.model==='Simülasyon' && <p>Maç öncesi simülasyon · 10.000 deneme</p>}
+        {!match.probs && <p>{match.kickoff<=Date.now()?'Kayıtlı maç öncesi tahmin yok':'Model önizlemesi henüz yok'}</p>}
+        {message && <p>{message}</p>}
+      </div>}
       <ProbabilityBar
         segments={[
           { label: '1', value: match.probs?.h ?? null },
@@ -73,7 +89,8 @@ export function MatchCard({ match }: { match: Match }) {
         <div className="flex flex-wrap gap-1.5">
           <Tag>2.5Ü {match.over25==null?'—':match.over25+'%'}</Tag>
           <Tag>KG {match.btts==null?'—':match.btts+'%'}</Tag>
-          <Tag>Ort. korner: {match.corners[0]!=null && match.corners[1]!=null ? (match.corners[0] + match.corners[1]).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '—'}</Tag>
+          <Tag>Ort. korner: {corners??'—'}</Tag>
+          {overview && <Tag>Ort. kart: {cards??'—'}</Tag>}
         </div>
         <Link
           href={`/mac-analisti?mac=${encodeURIComponent(match.id)}${match.day==="hafta"?"&week=1":""}`}

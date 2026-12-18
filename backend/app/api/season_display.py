@@ -8,23 +8,32 @@ from app.api.cup_fixture_display import IST, SEASON, match_id
 LABELS = {"en.2":"Championship", "nl.1":"Eredivisie", "tr.1":"Süper Lig", "be.1":"Pro League"}
 
 
+def logo(team):
+    if type(team) is int and 0 < team <= 2**31 - 1:
+        return f"https://sports.bzzoiro.com/img/team/{team}/"
+
+
 def profile(games, team, name):
+    # Reuse verified detail observations without scheduling extra provider reads.
+    from app.api.v9_detail import DETAIL
+    with DETAIL.lock:
+        extras = {g.event: dict(DETAIL.cache[g.event]) for g in games if g.event in DETAIL.cache}
     samples = {}
     for venue in ("all","home","away"):
         for size in (5,10,20):
             sample = list(islice(side_games(games,team,venue),size))
             scores = [oriented(*item) for item in reversed(sample)]
             form = ["W" if a>b else "D" if a==b else "L" for a,b in scores]
-            metrics = measurements(sample,{})
+            metrics = measurements(sample,extras)
             values = {}
             for key,field,label in (("goals","own","Atılan gol"),("goals","against","Yenilen gol"),
                                     ("half_goals","own","İlk yarı gol"),("second_goals","own","İkinci yarı gol"),
-                                    ("corners","own","Korner"),("cards","own","Tüm kartlar")):
+                                    ("corners","own","Korner"),("cards","total","Tüm kartlar")):
                 m = metrics.get(key,{})
                 values[label] = dict(average=m.get(field),sample_size=m.get("n",0))
             samples[f"{venue}-{size}"] = dict(form=dict(matches=len(scores),wins=form.count("W"),form=form),
                                                metrics=values)
-    return dict(name=name,samples=samples)
+    return dict(name=name,samples=samples,logo_url=logo(team))
 
 
 def lookup(mid, day):

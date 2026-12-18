@@ -30,10 +30,12 @@ def exercise(browser,width):
     records=[dict(match_id=str(i),league='en.pl' if i!=6 else 'it.1',publishable=True,
         kickoff='2024-01-01T13:00:00Z',created_at='2024-01-01T12:00:00Z',output={'1X2':[.5,.3,.2]},
         evaluation={'1X2':dict(status='correct' if i<4 else 'incorrect',actual=0 if i<4 else 1,verified=i!=5,pick=0)}) for i in range(7)]
+    projections=[]
     def intercept(route):
         path=urlsplit(route.request.url).path
         if path.endswith('/home-calendar'):
             route.fulfill(json=dict(day=day,leagues={k:[dict(day=day,home='Home '+k,away='Away',time='20:00')] for k in ['tr.1','en.2','be.1','nl.1']}))
+        elif path.endswith('/coupon-models'): route.fulfill(json=dict(items=projections))
         elif path.endswith('/daily'): route.fulfill(json={'matches':[match,*extra_rows] if 'day='+day in route.request.url else []})
         elif path.endswith('/demo'): route.fulfill(json=dict(id='demo',teams=teams))
         elif path.endswith('/insights'): route.fulfill(json=info)
@@ -62,6 +64,14 @@ def exercise(browser,width):
         page.goto(BASE+'/')
         links=page.get_by_role('navigation',name='Liglere hızlı erişim')
         expect(links).to_have_count(0)
+        original=match.copy()
+        logo='https://sports.bzzoiro.com/img/team/111/'
+        page.route(logo,lambda route:route.fulfill(content_type='image/svg+xml',
+                   body='<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><circle cx="8" cy="8" r="6"/></svg>'))
+        match.update(home_logo_url=logo,kickoff_time=(now+timedelta(minutes=10)).isoformat())
+        sample['metrics']={'Korner':dict(average=0,sample_size=5),'Tüm kartlar':dict(average=4,sample_size=4)}
+        projections.append(dict(id='demo',home=names[0],away=names[1],league='en.pl',
+                                kickoff=match['kickoff_time'],simulation=info['simulation'],sample=[6,6]))
         page.goto(BASE+'/genel-bakis?lig=en.2')
         expect(page.get_by_text('Home en.2 – Away',exact=True)).to_be_visible(timeout=15000)
         expect(page.get_by_text('3 / 4 ana tahmin',exact=True)).to_be_visible()
@@ -70,6 +80,15 @@ def exercise(browser,width):
         assert filters.evaluate('(el)=>el.scrollWidth <= el.clientWidth + 2')
         page.get_by_label('Diğer lig ve kupalar').select_option('en.pl')
         expect(page.locator('#featured-title')).to_contain_text('Premier League')
+        expect(page.get_by_text('Maç öncesi simülasyon · 10.000 deneme')).to_be_visible()
+        expect(page.get_by_text('Ort. korner: 0,0',exact=True)).to_be_visible()
+        expect(page.get_by_text('Ort. kart: —',exact=True)).to_be_visible()
+        expect(page.locator(f'img[src="{logo}"]').first).to_be_visible()
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        projections.clear()
+        match.clear()
+        match.update(original)
+        sample['metrics']={}
         for k in ['tr.1','nl.1','be.1','en.2']:
             page.locator(f'[data-league-filter="{k}"]').click()
             expect(page.get_by_text('Home '+k+' – Away',exact=True)).to_have_count(1)

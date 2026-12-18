@@ -24,6 +24,8 @@ type Fixture = {
   live_score_status?: string
   live_score_observed_at?: string
   regulation?: [number, number]
+  home_logo_url?: string
+  away_logo_url?: string
   home_team: string
   away_team: string
   source_observed_at?: string
@@ -112,8 +114,8 @@ function adapt(row: Fixture, day: DayBucket) {
     time: clock(row.kickoff_time ?? row.kickoff_utc),
     league: league?.[1] ?? row.league_name ?? row.league_id,
     country: league?.[2] ?? '—',
-    home: {...team(row.home_team),form:row.recent_form?.[0]??[]},
-    away: {...team(row.away_team),form:row.recent_form?.[1]??[]},
+    home: {...team(row.home_team),logoUrl:row.home_logo_url,form:row.recent_form?.[0]??[]},
+    away: {...team(row.away_team),logoUrl:row.away_logo_url,form:row.recent_form?.[1]??[]},
     score: row.live_score_observed_at ? row.score ?? undefined : row.score ?? row.regulation,
     minute:row.minute, ht:row.ht, liveStats:row.live_stats,
     liveScoreStatus: row.live_score_status,
@@ -129,6 +131,8 @@ function adapt(row: Fixture, day: DayBucket) {
     probs: ms?{h:Math.round(ms[0]*100),d:Math.round(ms[1]*100),a:Math.round(ms[2]*100)}:null,
     over25:values[1]==null?null:Math.round(values[1]*100),
     btts:values[2]==null?null:Math.round(values[2]*100),
+    reportState: 'pending' as 'pending'|'ready'|'failed',
+    cardAverages: [null,null] as (number|null)[],
     corners: [null, null] as (number | null)[],
     note: row.display_only ? 'Kaynak fikstürü · henüz imzalı tahmin kaydı yok.' : 'Maç öncesi model çıktısı bekleniyor.',
   }
@@ -139,7 +143,7 @@ export function read<T>(path: string): Promise<T> {
   for (const [key, entry] of requests) if (Date.now() - entry.time >= 60000) requests.delete(key)
   const old = requests.get(path)
   if (old && Date.now() - old.time < 60000) return old.promise as Promise<T>
-  const promise = fetch('/api/v1/' + path, { cache: 'no-store', signal: AbortSignal.timeout(path.startsWith('fixtures/daily?') ? 60000 : 12000) })
+  const promise = fetch('/api/v1/' + path, { cache: 'no-store', signal: AbortSignal.timeout(/^(fixtures\/daily\?|local-archive\/[^/?]+\?day=)/.test(path) ? 60000 : 12000) })
     .then((r) => {
       if (!r.ok) throw Error(String(r.status))
       return r.json()
@@ -167,14 +171,21 @@ export function reportFor(match: Match) {
 export function withReport(match: Match, data: Report): Match {
   if (data.id !== match.id || data.teams.length !== 2 || data.teams[0].name !== match.home.name || data.teams[1].name !== match.away.name) return match
   const samples = data.teams.map((t) => t.samples['all-5'])
+  const averages = (label:string) => data.teams.map(t=>{
+    const metric=['all-10','all-20','all-5'].map(key=>t.samples[key]?.metrics[label])
+      .find(v=>v && v.sample_size>=5 && v.average!=null)
+    return metric && metric.sample_size>=5 && metric.average!=null && Number.isFinite(metric.average) ? metric.average : null
+  })
   const form = (index: number) =>
     (samples[index].form.form ?? []).map((v) => ({ W: 'G', D: 'B', L: 'M' })[v] as FormResult).filter(Boolean)
   return {
     ...match,
-    home: { ...match.home, form: form(0), logoUrl: data.teams[0].logo_url },
-    away: { ...match.away, form: form(1), logoUrl: data.teams[1].logo_url },
+    home: { ...match.home, form: form(0), logoUrl: data.teams[0].logo_url ?? match.home.logoUrl },
+    away: { ...match.away, form: form(1), logoUrl: data.teams[1].logo_url ?? match.away.logoUrl },
     eligibility: samples.every((s) => s.form.matches >= 5) ? 'uygun' : 'yetersiz',
-    corners: samples.map((s) => s.metrics.Korner?.average ?? null),
+    reportState:'ready',
+    corners: averages('Korner'),
+    cardAverages: averages('Tüm kartlar'),
     note: match.leagueKey.startsWith('uefa.') ? 'Bzzoiro · Aynı UEFA turnuvasındaki arşiv maçları. Güncel geçmiş analizi; yayımlanmış tahmin değildir.' : 'Bzzoiro · Maç gününden önceki sonuçlar. İstatistikler güncel arşivden hesaplandı.',
   }
 }
@@ -183,6 +194,7 @@ export function useFeed(detail = false, week = false) {
   const [days, setDays] = useState<Record<string, Fixture[]>>({})
   const [archive, setArchive] = useState<Archive>()
   const [health, setHealth] = useState<Health>()
+  const [reportErrors,setReportErrors]=useState<Record<string,boolean>>({})
   const [reports, setReports] = useState<Record<string, Report>>({})
   const [failed, setFailed] = useState(false)
   const [tomorrowFailed, setTomorrowFailed] = useState(false)
@@ -217,15 +229,19 @@ export function useFeed(detail = false, week = false) {
           setDays((prev) => ({ ...prev, [offset]: rows }))
           setLeagueCoverage(prev=>({...prev,[offset]:Object.fromEntries((body.league_coverage??[]).map(r=>[r.league_id,r.status]))}))
           if (!full || offset > 1) return
-          for (const row of rows) {
-            if (!active) return
-            try {
-              const data = await reportFor(adapt(row, 'bugun'))
-              if (active) setReports((prev) => ({ ...prev, [row.id]: data }))
-            } catch {
-              /* Individual fixtures can have unresolved provider identities. */
+          let cursor=0
+          const worker=async()=>{
+            while(active && cursor<rows.length){
+              const row=rows[cursor++]
+              try {
+                const data=await reportFor(adapt(row,offset?'yarin':'bugun'))
+                if(active)setReports(prev=>({...prev,[row.id]:data}))
+              } catch {
+                if(active)setReportErrors(prev=>({...prev,[row.id]:true}))
+              }
             }
           }
+          await Promise.all(Array.from({length:offset?1:3},worker))
         })
         .catch(() => {
           if (active && !offset) setFailed(true)
@@ -266,6 +282,7 @@ export function useFeed(detail = false, week = false) {
   }, [detail, week])
   const today = (days[0] ?? []).map((row) => {
     const m = publishedMatch(adapt(row, 'bugun'), publications)
+    if(reportErrors[m.id])m.reportState='failed'
     return reports[m.id] ? withReport(m, reports[m.id]) : m
   })
   const later = [2, 3, 4, 5, 6].flatMap((i) => (days[i] ?? []).map((r) => adapt(r, 'hafta')))
