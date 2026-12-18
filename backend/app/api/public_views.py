@@ -84,6 +84,14 @@ def display(path, body):
         result=dict(matches=[pick(r, "id date league_id league_name status kickoff_time kickoff_utc "
                                   "home_team away_team score regulation source_observed_at schedule_conflict live_score_status live_score_observed_at display_only minute ht live_stats calendar_fixture calendar_model recent_form")
                              for r in body["matches"]])
+        from app.api.cup_fixture_display import approved
+        from app.api.season_display import logo
+        for raw, safe in zip(body["matches"], result["matches"]):
+            if not raw.get("schedule_conflict") and (approved(raw) or raw.get("_calendar_verified") is True):
+                for side in ("home", "away"):
+                    url = logo(raw.get(side + "_provider_team_id"))
+                    if url:
+                        safe[side + "_logo_url"] = url
         # A daily snapshot is not a certified complete calendar.
         leagues = ("de.bl1","en.pl","es.1","it.1","fr.1","be.1","tr.1","en.2","nl.1","uefa.cl","uefa.el","uefa.ecl")
         blocked = {r.get("league_id") for r in body.get("blocked_leagues", [])}
@@ -208,6 +216,12 @@ async def serve(request, call_next):
                     row["odds_summary"] = quotes[row["id"]]
             if state=="LOADING":
                 body["odds_refresh"]=state
+        if extra:
+            from app.api.v781_live_scores import refresh
+            extra = (await run_in_threadpool(refresh, {"matches": extra},
+                                            date.fromisoformat(day), datetime.now(IST)))["matches"]
+            for row in extra:
+                row["_calendar_verified"] = True
         body["matches"].extend(extra)
         body["matches"].sort(key=lambda r:r.get("kickoff_time") or r.get("kickoff_utc") or "Z")
     return JSONResponse(display(route,body),headers={"Cache-Control":"private, no-store"})

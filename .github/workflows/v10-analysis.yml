@@ -1,7 +1,7 @@
 name: V10 analysis checks
 on:
   push:
-    branches: ['codex/v10-primary-audit','codex/v101-unified-fixtures','codex/v101-odds-warmup','codex/v102-market-coverage']
+    branches: ['codex/v10-primary-audit','codex/v101-unified-fixtures','codex/v101-odds-warmup','codex/v102-market-coverage','codex/v103-overview-data']
 permissions:
   contents: read
 jobs:

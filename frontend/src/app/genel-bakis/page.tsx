@@ -8,11 +8,14 @@ import { isCupLeague } from '@/lib/daily-analysis-link'
 import { useFeed } from '@/lib/data'
 import { PageHeader } from '@/components/ds/panel'
 import { StatCard, StatGrid, StatusPill } from '@/components/ds/status'
+import { useFixtureModels, overviewPreview } from '@/lib/fixture-preview'
 import { MatchCard } from '@/components/match/match-parts'
 
 export default function OverviewPage() {
   const { primary } = usePerformance(30, 'Tümü')
-  const {today,tomorrow,tomorrowLoaded,tomorrowFailed,loaded,failed,date,updated,leagueCoverage,leagues:LEAGUES}=useFeed(true)
+  const {today:fixtures,tomorrow,tomorrowLoaded,tomorrowFailed,loaded,failed,date,updated,leagueCoverage,leagues:LEAGUES}=useFeed(true)
+  const models=useFixtureModels()
+  const today=fixtures.map(m=>overviewPreview(m,models))
   const [leagueFilter, setLeagueFilter] = useState('all')
   const calendar=useHomeCalendar()
   useEffect(()=>{
@@ -129,7 +132,7 @@ export default function OverviewPage() {
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
           {loaded && !featured.length && !additional.length && !selectedHome && <p className="col-span-full rounded-xl border p-4 text-sm text-muted-foreground">{activeFilter==='all'?'Bugünkü bülten kaydı doğrulanmadı.':fixtureLabel(activeFilter,0)+'. Bu durum maç olmadığı anlamına gelmez.'}</p>}
           {featured.map((m) => (
-            <MatchCard key={m.id} match={m} />
+            <MatchCard key={m.id} match={m} overview />
           ))}
         </div>
         {Array.from(new Set(additional.map(a=>a.key))).map(key=><CalendarRows key={key} league={key} rows={extra(key)} today={calendar!.day}/>)}

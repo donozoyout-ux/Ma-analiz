@@ -46,7 +46,16 @@ def identity(row, day, now):
     mid = str(row["source_match_id"])
     if not mid.isdecimal() or int(mid)<=0 or row["id"] != str(uuid5(NAMESPACE_URL,f"ma-analiz/bzzoiro/match/{mid}")):
         return None
-    native, season = scope(row["league_id"],row["season"])
+    if row.get("calendar_fixture"):
+        # Only display fixtures verified against the current season calendar.
+        from app.api.season_display import odds_key, SEASON
+        key = odds_key(row)
+        if (not key or row["season"] != SEASON or str(key[0]) != mid
+                or key[2:4] != (row.get("home_provider_team_id"), row.get("away_provider_team_id"))):
+            return None
+        native, season = key[4:]
+    else:
+        native, season = scope(row["league_id"],row["season"])
     if str(row["provider_season_id"]) != season:
         return None
     kickoff = instant(row["kickoff_time"])
@@ -108,7 +117,7 @@ def refresh(report, day, now, *, provider_factory=BzzoiroProvider):
             _cache.clear()
         todo=[]
         for row,ident in candidates:
-            key=(day,row["id"])
+            key=(day,row["id"],ident)
             saved=_cache.get(key)
             if not saved or monotonic()-saved[0]>= (TTL if saved[2] else RETRY):
                 todo.append((row,ident,key,saved))
@@ -147,7 +156,7 @@ def refresh(report, day, now, *, provider_factory=BzzoiroProvider):
                 if provider is not None:
                     provider.close()
         for row,ident in candidates:
-            saved=_cache.get((day,row["id"]))
+            saved=_cache.get((day,row["id"],ident))
             if not saved or not saved[1]:
                 row["live_score_status"]="UNAVAILABLE"
                 continue

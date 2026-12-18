@@ -1,12 +1,13 @@
 'use client'
 
-import { useFeed, dayKey, type Match } from '@/lib/data'
+import { useFixtureModels, verifiedSimulation } from '@/lib/fixture-preview'
+import { useFeed, type Match } from '@/lib/data'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { validSummary } from '@/lib/odds-list'
 import { marketSnapshot, MARKET_FIELDS } from '@/lib/odds-history'
 import type { Projection } from '@/lib/virtual-wallet'
-import { useEffect, useState, type MouseEvent } from 'react'
+import { useState, type MouseEvent } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { BrandMark } from '@/components/shell/brand'
@@ -20,15 +21,7 @@ const EXPAND_MS = 650
 export function SplitLanding() {
   const router = useRouter()
   const {today,loaded,failed}=useFeed()
-  const [models,setModels]=useState<Projection[]>([])
-  const day=dayKey()
-  useEffect(()=>{
-    const controller=new AbortController()
-    fetch('/api/v1/coupon-models?day='+day,{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(65000)])})
-      .then(r=>r.ok?r.json():null).then(body=>{if(Array.isArray(body?.items))setModels(body.items)})
-      .catch(()=>{})
-    return ()=>controller.abort()
-  },[day])
+  const models=useFixtureModels()
   const matches=today.map(m=>preview(m,models)).sort((a,b)=>b.rank-a.rank||a.kickoff-b.kickoff)
   const empty=failed?'Bülten alınamadı':loaded?'Bugün için eşleşen kayıt yok':'Günlük bülten yükleniyor…' 
   const [chosen, setChosen] = useState<Side | null>(null)
@@ -153,13 +146,7 @@ function Half({
 
 function preview(m:Match,models:Projection[]){
   const future=m.status==='yaklasan'&&m.kickoff>Date.now()
-  const matched=models.filter(v=>v.id===m.id)
-  const model=matched[0]
-  const sim=matched.length===1&&future&&model.home===m.home.name&&model.away===m.away.name&&
-    model.league===m.leagueKey&&Date.parse(model.kickoff)===m.kickoff&&model.sample.length===2&&
-    Math.min(...model.sample)>=5?model.simulation:null
-  const trials=sim?.trials===10000&&sim.outcomes.length===3&&sim.outcomes.reduce((a,b)=>a+b,0)===10000&&
-    [...sim.outcomes,sim.btts,sim.over25].every(v=>Number.isInteger(v)&&v>=0&&v<=10000)?sim:null
+  const trials=verifiedSimulation(m,models)
   const probs=m.probs?Object.values(m.probs):trials?.outcomes.map(n=>Math.round(n/100))
   const quote=validSummary(m.oddsSummary,m.kickoff)
   const odds=(key:string)=>quote?marketSnapshot([quote.latest],key,MARKET_FIELDS[key].labels)?.normalized:null
