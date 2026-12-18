@@ -33,6 +33,14 @@ def in_week(value):
 def allowed(path, params):
     if len(params.multi_items()) != len(params) or any(len(v)>128 for v in params.values()):
         return False
+    if path == "coupon-models":
+        today = datetime.now(IST).date()
+        return set(params)=={"day"} and params["day"] in (str(today),str(today+timedelta(days=1)))
+    if path.endswith('/coupon-final') and MATCH.fullmatch(path[:-13]):
+        from app.api.cup_fixture_display import NAMES
+        today = datetime.now(IST).date()
+        return (set(params)=={'day','league'} and params['league'] in NAMES
+                and params['day'] in {str(today-timedelta(days=i)) for i in range(15)})
     if path in STATIC:
         return not params
     if path == "fixtures/daily":
@@ -144,6 +152,15 @@ async def serve(request, call_next):
     route = path[len(ROOT):]
     if not allowed(route, request.query_params):
         return JSONResponse({"detail":"DISPLAY_SCOPE_ONLY"}, status_code=403)
+    if route=="coupon-models" or route.endswith("/coupon-final"):
+        from starlette.concurrency import run_in_threadpool
+        from app.api.coupon_models import models,result
+        day=date.fromisoformat(request.query_params['day'])
+        if route=='coupon-models':
+            data=await run_in_threadpool(models,day)
+        else:
+            data=await run_in_threadpool(result,route.split('/')[1],request.query_params['league'],day)
+        return JSONResponse(data,headers={"Cache-Control":"private, no-store"})
     if route.endswith("/insights"):
         from starlette.concurrency import run_in_threadpool
         from app.api.v9_detail import match_insights

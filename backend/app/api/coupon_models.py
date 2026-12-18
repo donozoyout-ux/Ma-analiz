@@ -1,0 +1,139 @@
+"""Read-only coupon projections. No ticket or wallet data enters the backend."""
+from datetime import date, datetime, timedelta, timezone
+from functools import lru_cache
+from itertools import islice
+from threading import Lock
+from time import monotonic
+
+import httpx
+
+from app.analysis.v9 import assess, side_games, pair
+from app.analysis.v9_index import INDEX, IST
+from app.api.cup_fixture_display import NAMES, approved, extend_report, match_id, SEASON, BASE, FINAL
+from app.api.daily_prediction import nearby_fixtures
+from app.api.v751_history_coverage import BASE_PIN
+from app.archive.versioned_archive import scope
+from app.core.config import get_settings
+from app.jobs.v74_consensus_pilot import instant, quota, MIN_REMAINING
+
+
+@lru_cache(maxsize=256)
+def forecast(uid, league, cutoff, home, away):
+    games, pool, _, state = INDEX.snapshot
+    if state != 'READY':
+        return None
+    prior = [g for g in games if g.league == league and g.day < cutoff]
+    samples = [list(islice(side_games(prior, pid, 'all'),10)) for pid in (home,away)]
+    if min(map(len,samples)) < 5:
+        return None
+    data = assess(uid, league, cutoff, samples, [row for row in pool if row[1]==league])
+    return dict(sample=data['sample'], simulation=data['simulation'],
+                similar=len(data['similar']), latest=[s[0][0].day for s in samples])
+
+
+def models(day):
+    from app.api.local_archive import _candidate
+    now = datetime.now(IST)
+    archive = _candidate()
+    if not archive or archive.pin != BASE_PIN:
+        return dict(state='ERROR',items=[])
+    _,_,_,state = INDEX.get(archive)
+    if state != 'READY':
+        return dict(state=state,items=[])
+    report = extend_report(nearby_fixtures(day,now),day,now)
+    items = []
+    for f in report['matches']:
+        if (not approved(f) or f.get('schedule_conflict') or f.get('score') is not None
+                or f.get('regulation') is not None or f['date']!=day.isoformat()
+                or f.get('status') not in ('NOT_STARTED','TIMED','UPCOMING','SCHEDULED')
+                or instant(f['kickoff_time']) <= now):
+            continue
+        result = forecast(f['id'],f['league_id'],now.date().isoformat(),
+                          f['home_provider_team_id'],f['away_provider_team_id'])
+        if result:
+            items.append(dict(id=f['id'],league=f['league_id'],home=f['home_team'],away=f['away_team'],
+                              kickoff=f['kickoff_time'], **result))
+    return dict(state='READY',items=items)
+
+
+def final_rows(payload, league, day, now):
+    native,season = scope(league,SEASON)
+    rows = payload['results']
+    if payload.get('next') or payload['count']!=len(rows) or len(rows)>200:
+        return {}
+    seen, out = set(), {}
+    for r in rows:
+        if type(r.get('id')) is not int or r['id']<=0:
+            continue
+        uid = match_id(r['id'])
+        if uid in seen:
+            return {}
+        seen.add(uid)
+        score = pair(r.get('home_score'),r.get('away_score'))
+        if (str(r.get('league_id'))!=native or str(r.get('season_id'))!=season
+                or str(r.get('status')).upper() not in FINAL or score is None
+                or r.get('replaced_by') or r.get('penalty_shootout') is not None
+                or r.get('extra_time_score') is not None):
+            continue
+        kick = instant(r['event_date'])
+        if kick.astimezone(IST).date()!=day or kick+timedelta(hours=3)>now:
+            continue
+        out[uid] = dict(id=uid,league=league,home=r['home_team'],away=r['away_team'],
+                        kickoff=kick.isoformat(),score=score,source='BZZOIRO_FINAL')
+    return out
+
+
+_lock = Lock()
+_cache = {}
+_budget_day = None
+_used = 0
+LIMIT = 80
+
+
+def result(uid,league,day):
+    """Only for local simulations, never promote a provider result into the signed ledger."""
+    global _budget_day,_used
+    now = datetime.now(IST)
+    token = get_settings().bzzoiro_api_key
+    if not token or league not in NAMES or not now.date()-timedelta(days=14)<=day<=now.date():
+        return {}
+    with _lock:
+        today = now.astimezone(timezone.utc).date()
+        if today!=_budget_day:
+            _budget_day,_used=today,0
+            _cache.clear()
+        key=league,day
+        until,rows=_cache.get(key,(0,{}))
+        if until>monotonic():
+            return rows.get(uid,{})
+        if _used>=LIMIT:
+            return {}
+        _used+=1
+        _cache[key]=monotonic()+600,{}
+        native,season=scope(league,SEASON)
+        try:
+            with httpx.stream('GET',BASE+'events/',headers={'Authorization':'Token '+token.get_secret_value()},
+                              params=dict(league_id=native,season_id=season,date_from=str(day-timedelta(days=1)),
+                                          date_to=str(day),limit=200),timeout=5,follow_redirects=False) as r:
+                if r.status_code in (401,402,403,429):
+                    _used=LIMIT
+                    return {}
+                r.raise_for_status()
+                try:
+                    if quota(r.headers)<=MIN_REMAINING:
+                        _used=LIMIT
+                        return {}
+                except ValueError:
+                    _used=LIMIT
+                    return {}
+                raw=bytearray()
+                for block in r.iter_bytes():
+                    raw.extend(block)
+                    if len(raw)>3_000_000:
+                        return {}
+            import json
+            rows=final_rows(json.loads(raw),league,day,now)
+            _cache[key]=monotonic()+1800,rows
+            return rows.get(uid,{})
+        except Exception:
+            return {}

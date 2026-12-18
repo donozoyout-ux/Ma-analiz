@@ -45,7 +45,7 @@ test('saved simulation checks actual verified selection rather than top model pi
 })
 
 const paper=await moduleUrl('../src/lib/paper-coupon.ts',{"'./odds-list'":JSON.stringify(odds)})
-const { moneyInput, decimalOdds, availableFixtures, makePick, estimate, balance, addTicket, readWallet, settleWallet, chronologicalExample }=await import(await moduleUrl('../src/lib/virtual-wallet.ts',{"'./paper-coupon'":JSON.stringify(paper),"'./odds-list'":JSON.stringify(odds)}))
+const { moneyInput, decimalOdds, availableFixtures, makePick, estimate, balance, addTicket, readWallet, settleWallet, accuracy, chance, combine, ratedRows, chronologicalExample }=await import(await moduleUrl('../src/lib/virtual-wallet.ts',{"'./paper-coupon'":JSON.stringify(paper),"'./odds-list'":JSON.stringify(odds)}))
 test('virtual wallet separates user-entered scenario odds from verified market observations',()=>{
   const f=fixture('a')
   assert.equal(makePick(f,'1X2',0,now),null)
@@ -88,9 +88,12 @@ test('verified settlement credits once and does not infer from unsigned or missi
  const later=Date.parse(kickoff)+3600000
  const a={...forecast('a'),evaluation:{'1X2':{status:'correct',actual:0,verified:true}}}
  const b={...forecast('b'),evaluation:{BTTS:{status:'correct',actual:1,verified:true}}}
- assert.equal(settleWallet(w,[a],later),w)
- assert.equal(settleWallet(w,[a,{...b,publishable:true}],later),w)
- assert.equal(settleWallet(w,[a,{...b,home_team:'different'}],later),w)
+ const partial=settleWallet(w,[a],later)
+ assert.equal(partial.tickets[0].result,'pending')
+ assert.equal(partial.tickets[0].picks[0].outcome,'won')
+ assert.equal(settleWallet(partial,[b],later).tickets[0].result,'won')
+ assert.equal(settleWallet(w,[a,{...b,publishable:true}],later).tickets[0].result,'pending')
+ assert.equal(settleWallet(w,[a,{...b,home_team:'different'}],later).tickets[0].result,'pending')
  assert.equal(settleWallet(w,[a,b],now),w)
  const won=settleWallet(w,[a,b],later)
  assert.equal(won.tickets[0].result,'won')
@@ -117,4 +120,32 @@ test('real consensus market field order, manual overrides and chronological exam
   const example=chronologicalExample([a,b],now)
   assert.equal(example.length,2)
   assert.equal(estimate(example,10000,now).gross,34969)
+})
+
+test('settled rate excludes pending tickets and source results require exact identity',()=>{
+  assert.equal(accuracy(['pending']).rate,null)
+  assert.deepEqual(accuracy(['won','lost','pending']),{won:1,lost:1,pending:1,rate:.5})
+  const p=makePick(fixture('a'),'1X2',1,now,'3')
+  const w=addTicket({initial:100000,tickets:[]},{id:'v1',createdAt:now,stake:10000,picks:[p],result:'pending'})
+  const f={...p,kickoff,score:[0,0],source:'BZZOIRO_FINAL'}
+  const later=Date.parse(kickoff)+11000000
+  assert.equal(settleWallet(w,[],later,[{...f,league:'other'}]),w)
+  assert.equal(settleWallet(w,[],later,[{...f,score:[null,null]}]),w)
+  assert.equal(settleWallet(w,[],now,[f]),w)
+  const win=settleWallet(w,[],later,[f])
+  assert.equal(win.tickets[0].result,'won')
+  assert.equal(balance(win),120000)
+  assert.equal(settleWallet(win,[],later,[f]),win)
+})
+test('model filters reject small samples and bad counts, no duplicate match',()=>{
+  const stamp='2026-12-15T11:00:00Z'
+  const point={observed_at:stamp,provider_last_polled_at:stamp,odds:{home_win:2,draw:3,away_win:4}}
+  const fs=['a','b'].map(k=>({...fixture(k),odds_summary:{first:point,latest:point,observations:1,distinct_polls:1}}))
+  const ms=fs.map(f=>({id:f.id,home:f.home_team,away:f.away_team,league:f.league_id,kickoff,sample:[5,8],latest:['2026-12-10','2026-12-09'],simulation:{trials:10000,outcomes:[5000,3000,2000],over25:4000,btts:4500}}))
+  const groups=ratedRows(fs,ms,now)
+  assert.equal(groups.length,2)
+  assert.equal(chance(combine(groups,2,4)),.25)
+  assert.equal(combine(groups,3,5).length,0)
+  assert.equal(ratedRows(fs,[{...ms[0],sample:[4,10]}],now).length,0)
+  assert.equal(ratedRows(fs,[{...ms[0],simulation:{...ms[0].simulation,outcomes:[99,0,1]}}],now).length,0)
 })

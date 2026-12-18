@@ -3,6 +3,9 @@ import { validSummary, quote } from './odds-list'
 
 export type Pick = {
   id: string; home: string; away: string; league: string; kickoff: number
+  model?: {probability:number;sample:number[];latest:string[]}
+  outcome?: 'won'|'lost'
+  proof?: 'R2'|'BZZOIRO_FINAL'
   market: keyof typeof markets; index: number; odds: number; source: 'observed' | 'manual'; observedAt: string | null
 }
 export type Ticket = {id:string; createdAt:number; stake:number; picks:Pick[]; result:'pending'|'won'|'lost'}
@@ -46,7 +49,11 @@ export function makePick(f:Fixture,market:keyof typeof markets,index:number,now:
     source:manual===undefined?'observed':'manual',observedAt:manual===undefined?observedAt:null}
 }
 function validPick(p:Pick,createdAt:number):boolean{
-  return !!p&&typeof p.id==='string'&&p.id.length>0&&typeof p.home==='string'&&typeof p.away==='string'
+  return !!p&&(p.outcome===undefined||(['won','lost'].includes(p.outcome)&&['R2','BZZOIRO_FINAL'].includes(p.proof??'')))
+    &&(p.model===undefined||(Number.isFinite(p.model.probability)&&p.model.probability>=0&&p.model.probability<=1
+      &&Array.isArray(p.model.sample)&&p.model.sample.length===2&&p.model.sample.every(x=>Number.isInteger(x)&&x>=5&&x<=10)
+      &&Array.isArray(p.model.latest)&&p.model.latest.length===2&&p.model.latest.every(x=>typeof x==='string')))
+    &&typeof p.id==='string'&&p.id.length>0&&typeof p.home==='string'&&typeof p.away==='string'
     &&typeof p.league==='string'&&Number.isFinite(p.kickoff)&&p.kickoff>createdAt
     &&Number.isInteger(p.index)&&Object.prototype.hasOwnProperty.call(markets,p.market)&&!!markets[p.market]?.options[p.index]
     &&typeof p.odds==='number'&&decimalOdds(String(p.odds))===p.odds
@@ -94,17 +101,37 @@ function resultOf(p:Pick,ps:Publication[],now:number):'won'|'lost'|'pending'{
     ||!Number.isInteger(e.actual)||!markets[p.market].options[e.actual])return 'pending'
   return e.actual===p.index?'won':'lost'
 }
-export function settleWallet(w:Wallet,ps:Publication[],now:number):Wallet{
+export type Final={id:string;home:string;away:string;league:string;kickoff:string;score:number[];source:string}
+function scoreResult(p:Pick,final:Final|undefined,now:number){
+  if(!final||final.source!=='BZZOIRO_FINAL'||final.id!==p.id||final.home!==p.home||final.away!==p.away||
+    final.league!==p.league||Date.parse(final.kickoff)!==p.kickoff||p.kickoff+10800000>now||
+    !Array.isArray(final.score)||final.score.length!==2||!final.score.every(n=>Number.isInteger(n)&&n>=0&&n<=100))return
+  const [a,b]=final.score
+  const actual=p.market==='1X2'?(a>b?0:a===b?1:2):p.market==='BTTS'?Number(a*b>0):p.market==='OVER_2_5'?Number(a+b>2):null
+  if(actual!==null)return actual===p.index?'won':'lost'
+}
+export function settleWallet(w:Wallet,ps:Publication[],now:number,finals:Final[]=[]):Wallet{
   let changed=false
   const tickets=w.tickets.map(t=>{
-    if(t.result!=='pending')return t
-    const results=t.picks.map(p=>resultOf(p,ps,now))
-    const result=results.includes('lost')?'lost':results.every(r=>r==='won')?'won':'pending'
-    if(result===t.result)return t
+    const picks=t.picks.map((p):Pick=>{
+      if(p.outcome)return p
+      const verified=resultOf(p,ps,now)
+      if(verified!=='pending')return {...p,outcome:verified,proof:'R2'}
+      const matched=finals.filter(f=>f.id===p.id)
+      const outcome=matched.length===1?scoreResult(p,matched[0],now):undefined
+      return outcome?{...p,outcome,proof:'BZZOIRO_FINAL'}:p
+    })
+    if(picks.every((p,i)=>p===t.picks[i]))return t
+    const result=t.result!=='pending'?t.result:picks.some(p=>p.outcome==='lost')?'lost':picks.every(p=>p.outcome==='won')?'won':'pending'
     changed=true
-    return {...t,result} as Ticket
+    return {...t,picks,result} as Ticket
   })
   return changed?{...w,tickets}:w
+}
+
+export function accuracy(results:('pending'|'won'|'lost')[]){
+  const won=results.filter(x=>x==='won').length,lost=results.filter(x=>x==='lost').length
+  return {won,lost,pending:results.length-won-lost,rate:won+lost?won/(won+lost):null}
 }
 
 export function chronologicalExample(fixtures:Fixture[],now:number):Pick[]{
@@ -114,4 +141,59 @@ export function chronologicalExample(fixtures:Fixture[],now:number):Pick[]{
     return pick?[pick]:[]
   }).slice(0,2)
   return picks.length===2?picks:[]
+}
+
+export type Projection={id:string;home:string;away:string;league:string;kickoff:string;sample:number[];latest:string[];
+  simulation:{trials:number;outcomes:number[];over25:number;btts:number}}
+export type Rated=Pick&{model:NonNullable<Pick['model']>}
+export function ratedRows(fixtures:Fixture[],models:Projection[],now:number){
+  const groups:Rated[][]=[]
+  for(const f of availableFixtures(fixtures,now)){
+    const hits=models.filter(m=>m.id===f.id)
+    const m=hits[0],s=m?.simulation
+    const time=Date.parse(f.kickoff_time??f.kickoff_utc??'')
+    const stamp=Date.parse(f.odds_summary?.latest.provider_last_polled_at??'')
+    if(hits.length!==1||m.home!==f.home_team||m.away!==f.away_team||m.league!==f.league_id||
+      time!==Date.parse(m.kickoff)||!Number.isFinite(stamp)||now-stamp>8*3600000||stamp>now||
+      !Array.isArray(m.sample)||m.sample.length!==2||!m.sample.every(n=>Number.isInteger(n)&&n>=5&&n<=10)||
+      !Array.isArray(m.latest)||m.latest.length!==2||!m.latest.every(d=>typeof d==='string'&&d<f.date)||
+      s?.trials!==10000||!Array.isArray(s.outcomes)||s.outcomes.length!==3||s.outcomes.reduce((a,b)=>a+b,0)!==s.trials||
+      ![...s.outcomes,s.over25,s.btts].every(n=>Number.isInteger(n)&&n>=0&&n<=s.trials))continue
+    const picks:Rated[]=[]
+    for(const market of ['1X2','OVER_2_5','BTTS'] as const){
+      const counts=market==='1X2'?s.outcomes:market==='BTTS'?[s.trials-s.btts,s.btts]:[s.trials-s.over25,s.over25]
+      counts.forEach((count,i)=>{
+        const p=makePick(f,market,i,now)
+        if(p)picks.push({...p,model:{probability:count/s.trials,sample:m.sample,latest:m.latest}})
+      })
+    }
+    if(picks.length)groups.push(picks)
+  }
+  return groups
+}
+
+export function chance(picks:Pick[]){
+  return picks.length&&picks.every(p=>p.model)?picks.reduce((v,p)=>v*p.model!.probability,1):null
+}
+
+// Bounded search over separate events. Keep the most probable path per log-odds bin.
+export function combine(groups:Rated[][],count:number,target:number){
+  const paths=Array.from({length:6},()=>new Map<number,{odds:number;prob:number;picks:Rated[]}>())
+  paths[0].set(0,{odds:1,prob:1,picks:[]})
+  for(const group of groups){
+    for(let n=count||5;n>=1;n--){
+      for(const prev of paths[n-1].values())for(const p of group){
+        if(prev.picks.some(v=>v.id===p.id))continue
+        const odds=prev.odds*p.odds,prob=prev.prob*p.model.probability
+        const bin=Math.floor(Math.log(odds)*100)
+        const old=paths[n].get(bin)
+        if(!old||prob>old.prob)paths[n].set(bin,{odds,prob,picks:[...prev.picks,p]})
+      }
+    }
+  }
+  const options=paths.slice(1).flatMap((m,i)=>count&&i+1!==count?[]:[...m.values()])
+  const distance=(v:number)=>Math.abs(Math.log(v/target))
+  const near=options.filter(o=>Math.abs(o.odds/target-1)<=.1)
+  return (near.length?near.sort((a,b)=>b.prob-a.prob||distance(a.odds)-distance(b.odds)):
+    options.sort((a,b)=>distance(a.odds)-distance(b.odds)||b.prob-a.prob))[0]?.picks??[]
 }
