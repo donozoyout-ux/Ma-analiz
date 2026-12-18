@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict, deque
 from itertools import groupby
 
+from app.analysis.v10_metrics import Metrics
 from app.analysis.v9 import LINES, MIN, pair
 
 FIELDS = tuple(k for k in LINES if k != "goals")
@@ -32,9 +33,9 @@ def totals(game):
 
 def technical_replay(games, cutoff):
     history = defaultdict(lambda: deque(maxlen=MIN))
-    prior, metrics, coverage = defaultdict(Counter), defaultdict(Counter), defaultdict(Counter)
+    prior, metrics, coverage = defaultdict(Counter), defaultdict(Metrics), defaultdict(Counter)
     seen = set()
-    for _, batch in groupby(sorted((g for g in games if g.day < cutoff), key=lambda g: g.day),
+    for _, batch in groupby(sorted((g for g in games if g.day < cutoff), key=lambda g: (g.day, g.league, g.home, g.away)),
                             key=lambda g: g.day):
         updates = []
         for game in batch:
@@ -58,10 +59,7 @@ def technical_replay(games, cutoff):
                         reference = (base["hits"] + 1) / (base["n"] + 2)
                         p = (sum(home) + sum(away) + 2 * reference) / (2 * MIN + 2)
                         m = metrics[game.league, field, line]
-                        m["n"] += 1
-                        m["hits"] += int((p > .5) == label)
-                        m["error"] += 2 * (p-label)**2
-                        m["base"] += 2 * (reference-label)**2
+                        m.add(game.day, (1-p, p), (1-reference, reference), label)
                     updates.append((home, away, base, label))
         for home, away, base, label in updates:
             home.append(label)
@@ -72,7 +70,5 @@ def technical_replay(games, cutoff):
         coverage=[dict(league=l, season=s, scored=c["rows"],
                        missing={k: c["rows"]-c[k] for k in FIELDS})
                   for (l, s), c in sorted(coverage.items())],
-        tests=[dict(league=l, market=f"{field}_over_{line}.5", n=m["n"], hits=m["hits"],
-                    accuracy_pct=round(100*m["hits"]/m["n"], 2),
-                    brier=round(m["error"]/m["n"], 5), league_brier=round(m["base"]/m["n"], 5))
+        tests=[dict(league=l, market=f"{field}_over_{line}.5", **m.report())
                for (l, field, line), m in sorted(metrics.items())])

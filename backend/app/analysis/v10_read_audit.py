@@ -1,5 +1,6 @@
 """Explicit offline archive audit. Only GET on two pinned R2 packages."""
-from collections import Counter
+from collections import Counter, defaultdict
+from app.analysis.v10_metrics import Metrics
 from contextlib import closing
 from datetime import date
 from os import getenv
@@ -64,11 +65,20 @@ def run(cutoff):
     print("V10_VERIFIED base_rows historical_rows loaded_base reads bytes",
           sum(p["rows"] for p in archive.parts), extra, len(games), budget.calls, budget.used)
     tech = technical_replay(games, cutoff)
-    for section, rows in (("scores", replay(pool, cutoff)), ("technical", tech["tests"])):
+    summary = defaultdict(Metrics)
+    for section, rows in (("scores", replay(pool, cutoff, summary=summary)), ("technical", tech["tests"])):
         sums = Counter()
         for row in rows:
             sums[row["market"]] += row["n"]
         print("V10_TESTS", section, sum(sums.values()), dict(sums))
+    for market, metrics in sorted(summary.items()):
+        report = metrics.report()
+        del report["latest"]
+        print("V10_MODEL", market, report)
+    from app.analysis.v10_audit import LEAGUES
+    for league in LEAGUES:
+        days = [g.day for g in games if g.league == league and g.season == "2026-2027" and g.day < cutoff]
+        print("V10_SEASON", league, len(days), max(days, default=None))
     for part in tech["coverage"]:
         if part["season"] == "2026-2027":
             print("V10_CURRENT", part["league"], part["scored"], part["missing"])

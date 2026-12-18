@@ -134,3 +134,39 @@ class ReadBudget(unittest.TestCase):
             budget.read("v75/history/en.2/2024-2025/" + "a"*64 + ".parquet")
         body.read.assert_not_called()
         body.close.assert_called_once()
+
+
+class SkillTests(unittest.TestCase):
+    def test_window_requires_full_sample_and_evicts_oldest(self):
+        from app.analysis.v10_metrics import Metrics
+        m = Metrics()
+        m.add("a", (1, 0), (.5, .5), 1)
+        for _ in range(448):
+            m.add("b", (.8, .2), (.5, .5), 0)
+        self.assertIsNone(m.report()["skill_last_450_pct"])
+        m.add("c", (.8, .2), (.5, .5), 0)
+        self.assertLess(m.report()["skill_last_450_pct"], 84)
+        m.add("d", (.8, .2), (.5, .5), 0)
+        report = m.report()
+        self.assertEqual(report["skill_last_450_pct"], 84)
+        self.assertLess(report["skill_pct"], 84)
+        self.assertEqual((report["hits"], report["misses"]), (450, 1))
+        self.assertEqual(report["latest"]["fair_odds"], 1.25)
+
+    def test_zero_reference_and_negative_skill(self):
+        from app.analysis.v10_metrics import Metrics
+        m = Metrics()
+        m.add("a", (.7, .3), (0, 1), 1)
+        self.assertIsNone(m.report()["skill_pct"])
+        m.add("b", (.7, .3), (.5, .5), 1)
+        self.assertLess(m.report()["skill_pct"], 0)
+
+    def test_aggregate_keeps_markets_separate(self):
+        from collections import defaultdict
+        from app.analysis.v10_metrics import Metrics
+        summary = defaultdict(Metrics)
+        row = ("2026-09-01", "nl.1", "a", "b", 2, 0, 7, 3, 9, 2, 4, 6)
+        replay([row, (row[0], "en.2", *row[2:])], "2026-09-02", summary=summary)
+        self.assertEqual(len(summary), 5)
+        self.assertEqual(summary["1X2"].report()["n"], 2)
+        self.assertAlmostEqual(summary["1X2"].report()["league_brier"], 2/3, places=4)

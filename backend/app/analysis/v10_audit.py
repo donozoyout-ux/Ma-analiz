@@ -2,7 +2,8 @@
 Add --previous for regular-season 2024-25 and 2025-26 subfolders. Use --pinned for the configured read-only archive. Never publish or train.
 """
 import argparse
-from collections import Counter, defaultdict
+from collections import defaultdict
+from app.analysis.v10_metrics import Metrics
 from datetime import date
 from itertools import groupby
 import json
@@ -70,10 +71,10 @@ def markets(row):
         yield f"OVER_{k}.5", (under, 1-under), int(h+a > k)
 
 
-def replay(pool, cutoff):
+def replay(pool, cutoff, *, summary=None):
     """Retrospective final scores only. Never use this as live performance."""
-    results, prior = defaultdict(Counter), {}
-    rows = sorted((r for r in pool if r[0] < cutoff), key=lambda r: r[0])
+    results, prior = defaultdict(Metrics), {}
+    rows = sorted((r for r in pool if r[0] < cutoff), key=lambda r: r[:4])
     for _, batch in groupby(rows, key=lambda r: r[0]):
         updates = []
         for row in batch:
@@ -81,17 +82,13 @@ def replay(pool, cutoff):
                 key = row[1], market
                 counts = prior.setdefault(key, [1]*len(probs))
                 baseline = [v/sum(counts) for v in counts]
-                stats = results[key]
-                stats["n"] += 1
-                stats["hits"] += int(max(range(len(probs)), key=probs.__getitem__) == label)
-                for method, dist in (("model", probs), ("league", baseline)):
-                    stats[method] += sum((p - (i == label))**2 for i, p in enumerate(dist))
+                results[key].add(row[0], probs, baseline, label)
+                if summary is not None:
+                    summary[market].add(row[0], probs, baseline, label)
                 updates.append((counts, label))
         for counts, label in updates:
             counts[label] += 1
-    return [dict(league=league, market=market, n=s["n"], hits=s["hits"],
-                 accuracy_pct=round(100*s["hits"]/s["n"], 2),
-                 brier=round(s["model"]/s["n"], 5), league_brier=round(s["league"]/s["n"], 5))
+    return [dict(league=league, market=market, **s.report())
             for (league, market), s in sorted(results.items())]
 
 
@@ -136,9 +133,11 @@ def main():
                 key = f"{year}/{league}" if args.previous else league
                 coverage[key], rows = season_input(league, body, cutoff, start=start, technical=games)
                 pool.extend(rows)
+    summary = defaultdict(Metrics)
+    tests = replay(pool, cutoff, summary=summary)
     print(json.dumps(dict(mode="retrospective_only", before=cutoff, coverage=coverage,
                           technical=technical_replay(games, cutoff),
-                          tests=replay(pool, cutoff)), ensure_ascii=False))
+                          tests=tests, overall={k: v.report() for k, v in summary.items()}), ensure_ascii=False))
 
 
 if __name__ == "__main__":
