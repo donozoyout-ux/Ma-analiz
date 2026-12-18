@@ -61,6 +61,7 @@ type Health = {
   services?: Record<string, string>
 }
 const zone = 'Europe/Istanbul'
+const ARCHIVE_VERSION = 'v104'
 const clock = (v?: string) =>
   v ? new Date(v).toLocaleTimeString('tr-TR', { timeZone: zone, hour: '2-digit', minute: '2-digit' }) : '—'
 export const dayKey = (offset = 0) =>

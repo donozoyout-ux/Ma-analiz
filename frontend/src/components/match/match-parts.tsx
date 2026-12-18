@@ -54,7 +54,7 @@ export function MatchCard({ match, overview=false }: { match: Match; overview?:b
   const cards=average(match.cardAverages??[],2)
   const message=match.reportState==='pending'?'İstatistikler yükleniyor…':
     match.reportState==='failed'?'Maç raporu alınamadı':
-    (!corners||!cards || corners.some(c=>c===null) && cards.some(c=>c===null))
+    (!corners||!cards)
       ? 'Yetersiz veri: takım başına 5+ maç istatistiği ölçülemedi'
       : null
   return (
