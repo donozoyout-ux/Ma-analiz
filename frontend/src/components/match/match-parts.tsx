@@ -42,8 +42,11 @@ function TeamLine({ name, short, form, score, logoUrl }: { name: string; short: 
 }
 
 function average(values:(number|null)[],divisor=1){
+  // -1 sentinel from backend = missing data, not zero; real 0 preserved
   const [a,b]=values
-  return a==null||b==null ? null : ((a+b)/divisor).toLocaleString('tr-TR',{minimumFractionDigits:1,maximumFractionDigits:1})
+  if (a===null||b===null) return null
+  if (a===0&&b===0) return "0.0"
+  return ((a+b)/divisor).toLocaleString('tr-TR',{minimumFractionDigits:1,maximumFractionDigits:1})
 }
 
 export function MatchCard({ match, overview=false }: { match: Match; overview?:boolean }) {
@@ -51,7 +54,9 @@ export function MatchCard({ match, overview=false }: { match: Match; overview?:b
   const cards=average(match.cardAverages??[],2)
   const message=match.reportState==='pending'?'İstatistikler yükleniyor…':
     match.reportState==='failed'?'Maç raporu alınamadı':
-    !corners||!cards?'Eksik istatistikler için takım başına 5 doğrulanmış maç gerekli':null
+    (!corners||!cards || corners.some(c=>c===null) && cards.some(c=>c===null))
+      ? 'Yetersiz veri: takım başına 5+ maç istatistiği ölçülemedi'
+      : null
   return (
     <article className="cursor-pointer flex flex-col gap-3 rounded-xl border bg-card/80 p-4 transition-colors hover:border-primary/30"
                     onClick={(event) => {
