@@ -1,5 +1,6 @@
 'use client'
 
+import { homeLeagues } from './home-calendar'
 import { useFeed, oddsRows } from '@/lib/data'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -44,6 +45,11 @@ export function SplitLanding() {
           <ThemeToggle />
         </div>
       </header>
+
+      <nav aria-label="Liglere hızlı erişim" className="absolute inset-x-1 bottom-1 z-20 flex justify-center gap-0.5 sm:gap-2 md:bottom-auto md:top-4 md:inset-x-auto md:left-1/2 md:-translate-x-1/2">
+        {Object.entries(homeLeagues).map(([key,name])=><Link key={key} href={'/genel-bakis?lig='+key}
+          className="whitespace-nowrap rounded-full border bg-card px-1.5 py-2 text-[10px] font-medium hover:border-primary hover:text-primary sm:px-3 sm:text-xs">{name}</Link>)}
+      </nav>
 
       <Half
         side="matches"

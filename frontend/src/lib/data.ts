@@ -131,7 +131,7 @@ export function read<T>(path: string): Promise<T> {
   for (const [key, entry] of requests) if (Date.now() - entry.time >= 60000) requests.delete(key)
   const old = requests.get(path)
   if (old && Date.now() - old.time < 60000) return old.promise as Promise<T>
-  const promise = fetch('/api/v1/' + path, { cache: 'no-store', signal: AbortSignal.timeout(12000) })
+  const promise = fetch('/api/v1/' + path, { cache: 'no-store', signal: AbortSignal.timeout(path.startsWith('fixtures/daily?') ? 60000 : 12000) })
     .then((r) => {
       if (!r.ok) throw Error(String(r.status))
       return r.json()
