@@ -85,7 +85,7 @@ def display(path, body):
                                   "home_team away_team score regulation source_observed_at schedule_conflict live_score_status live_score_observed_at display_only minute ht live_stats calendar_fixture calendar_model recent_form")
                              for r in body["matches"]])
         # A daily snapshot is not a certified complete calendar.
-        leagues = ("de.bl1","en.pl","es.1","it.1","fr.1","be.1","tr.1","uefa.cl","uefa.el","uefa.ecl")
+        leagues = ("de.bl1","en.pl","es.1","it.1","fr.1","be.1","tr.1","en.2","nl.1","uefa.cl","uefa.el","uefa.ecl")
         blocked = {r.get("league_id") for r in body.get("blocked_leagues", [])}
         failed = {r.get("league_id", "all") for r in body.get("failures", [])}
         result["league_coverage"] = []
@@ -93,7 +93,7 @@ def display(path, body):
             rows = [r for r in result["matches"] if r.get("league_id") == league]
             count = sum(not r.get("schedule_conflict") for r in rows)
             conflict = any(r.get("schedule_conflict") for r in rows)
-            status = ("SOURCE_BLOCKED" if league in blocked else
+            status = ("SOURCE_BLOCKED" if league in blocked and not count else
                       "PARTIAL" if count and (conflict or league in failed or "all" in failed) else
                       "SOURCE_UNAVAILABLE" if league in failed or "all" in failed else
                       "SCHEDULE_CONFLICT" if conflict else

@@ -199,7 +199,7 @@ export function useFeed(detail = false, week = false) {
         watches.push(watchFixtureOdds<Fixture>(day,body=>{
           if(!active)return
           const rows=body.matches.filter(f=>f.date===day&&!f.schedule_conflict)
-            .sort((a,b)=>(a.kickoff_time??'Z').localeCompare(b.kickoff_time??'Z'))
+            .sort((a,b)=>Date.parse(a.kickoff_time??a.kickoff_utc??'')-Date.parse(b.kickoff_time??b.kickoff_utc??''))
           setDays(prev=>({...prev,[offset]:rows}))
           setOddsStatuses(prev=>({...prev,[offset]:body.odds_refresh==='LOADING'?'LOADING':body.odds_status??'NO_PIN'}))
           setLeagueCoverage(prev=>({...prev,[offset]:Object.fromEntries((body.league_coverage??[]).map(r=>[r.league_id,r.status]))}))
@@ -212,7 +212,7 @@ export function useFeed(detail = false, week = false) {
         .then(async (body) => {
           const rows = body.matches
             .filter((m) => m.date === day && !m.schedule_conflict)
-            .sort((a, b) => (a.kickoff_time ?? 'Z').localeCompare(b.kickoff_time ?? 'Z'))
+            .sort((a, b) => Date.parse(a.kickoff_time??a.kickoff_utc??'')-Date.parse(b.kickoff_time??b.kickoff_utc??''))
           if (!active) return
           setDays((prev) => ({ ...prev, [offset]: rows }))
           setLeagueCoverage(prev=>({...prev,[offset]:Object.fromEntries((body.league_coverage??[]).map(r=>[r.league_id,r.status]))}))
@@ -246,7 +246,7 @@ export function useFeed(detail = false, week = false) {
         .then(body=>{
           if(!active)return
           setDays(prev=>({...prev,0:body.matches.filter(m=>m.date===day&&!m.schedule_conflict)
-            .sort((a,b)=>(a.kickoff_time??'Z').localeCompare(b.kickoff_time??'Z'))}))
+            .sort((a,b)=>Date.parse(a.kickoff_time??a.kickoff_utc??'')-Date.parse(b.kickoff_time??b.kickoff_utc??''))}))
           setLeagueCoverage(prev=>({...prev,0:Object.fromEntries((body.league_coverage??[]).map(r=>[r.league_id,r.status]))}))
           setFailed(false)
         }).catch(()=>{

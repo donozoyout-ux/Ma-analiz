@@ -192,7 +192,7 @@ function OddsDetail({requested}:{requested:string}) {
   const shown=cards.filter(c=>group(c)===market)
   const available=cards.filter(c=>probabilities(c)!==null||marketSnapshot(oddsRows,c.key,c.labels)?.current.some(v=>v!==null))
   const selected=shown.length===1 ? shown[0] : undefined
-  const pending=!!fixture&&!data&&!error
+  const pending=!!fixture&&((!data&&!error)||(!archive.failed&&!d))
   return <div className="flex min-h-dvh flex-col">
     <header className="border-b bg-background/85 backdrop-blur">
       <div className="mx-auto flex h-16 w-full max-w-[1440px] items-center justify-between gap-3 px-4 md:px-6 lg:px-8">
@@ -235,7 +235,7 @@ function OddsDetail({requested}:{requested:string}) {
                 </button>)}
               </div></div>
               <div className="flex flex-1 flex-col gap-5 p-3 md:p-4">
-                {error&&!shown.length?<div role="alert" className="text-sm">Analiz alınamadı. <button className="inline-flex items-center gap-1 underline" onClick={()=>retry(n=>n+1)}><RefreshCw className="size-3"/>Tekrar dene</button></div>:
+                {error&&archive.failed&&!shown.length?<div role="alert" className="text-sm">Analiz alınamadı. <button className="inline-flex items-center gap-1 underline" onClick={()=>{retry(n=>n+1);archive.retry(n=>n+1)}}><RefreshCw className="size-3"/>Tekrar dene</button></div>:
                   pending&&!shown.length?<p role="status" className="text-sm text-muted-foreground">Model verisi yükleniyor…</p>:
                   shown.length?shown.map(c=><MarketTable key={c.key} card={c} updated={analysis?.cards.includes(c)?analysis.created_at:undefined} rows={oddsRows}/>):
                   <Empty title="Bu pazar için veri yok" description={market==='iy'?'İlk yarı gol modeli henüz bağlı değil. İlk yarı korner kaydı varsa burada gösterilir.':'Bu maçın ilgili kayıtlı model çıktısı bulunamadı.'}/>}

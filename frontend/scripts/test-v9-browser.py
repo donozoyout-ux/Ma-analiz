@@ -81,7 +81,7 @@ def exercise(browser,width):
         expect(page.get_by_text('Home be.1 – Away',exact=True)).to_have_count(0)
         extra_rows.append(dict(match,id='added',league_id='tr.1',home_team='Takım B',away_team='Takım C',calendar_fixture=True))
         page.goto(BASE+'/mac-merkezi')
-        expect(page.get_by_text('Takım B',exact=True).first).to_be_visible(timeout=15000)
+        expect(page.get_by_text('Takım B',exact=True).filter(visible=True).first).to_be_visible(timeout=15000)
         extra_rows.clear()
         point=dict(observed_at=now.isoformat(),provider_last_polled_at=now.isoformat(),
                    odds=dict(home_win=2.13,draw=3.17,away_win=3.88))
