@@ -11,6 +11,7 @@ from filelock import FileLock
 import httpx
 
 from app.analysis.v6610_learning import evaluate
+from app.analysis import v10_primary
 from app.core.config import get_settings
 from app.jobs.v666_daily import collect, technical, complete, TECH, predict, clock, parquet
 from app.jobs.v66_provider_pilot import team_pair
@@ -85,6 +86,7 @@ def restore(root=None):
         outcome = state.get("outcomes", {}).get(mid)
         if not outcome or settle(scratch, mid, outcome, now=clock())[1] != saved:
             raise ValueError("SETTLEMENT_INTEGRITY")
+    v10_primary.validate(state)
     return state
 
 
@@ -289,6 +291,7 @@ def refresh(state, provider, second, now, history_loader, save, archive_day=None
             created = predict(store, b, history[0].values(), archive_sha=history[2], only_id=r["id"])
             if created:
                 state["predictions"][r["id"]] = created[0]
+                v10_primary.freeze(state, r["id"], clock())
                 state.setdefault("evidence", {})[digest(b)] = b
                 save()
     windows={}

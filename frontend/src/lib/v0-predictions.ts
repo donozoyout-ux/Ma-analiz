@@ -84,20 +84,30 @@ export function publishedMatch(match: Match, items: Publication[]): Match {
 }
 
 const leagueNames: Record<string, string> = {
-  all: 'Tümü', 'de.bl1': 'Bundesliga', 'en.pl': 'Premier League', 'es.1': 'La Liga',
+  all: 'Tümü', 'tr.1': 'Süper Lig', 'en.2': 'Championship', 'nl.1': 'Eredivisie', 'de.bl1': 'Bundesliga', 'en.pl': 'Premier League', 'es.1': 'La Liga',
   'it.1': 'Serie A', 'fr.1': 'Ligue 1', 'be.1': 'Pro League',
 }
 
+type MainResult = {
+  correct: number; incorrect: number; measured: number; accuracy: number | null
+  pending: number; excluded: number; legacy: number
+}
+type MainReport = { overall: MainResult; leagues: Record<string, MainResult> }
+
 export function usePerformance(days: number, league: string) {
-  const [models, set] = useState<Summary[]>([])
+  const [data, set] = useState<{ days: number; models: Summary[]; primary?: MainReport }>()
+  const models = data?.days === days ? data.models : []
+  const report = data?.days === days ? data.primary : undefined
+  const primary = league === 'Tümü' ? report?.overall :
+    Object.entries(report?.leagues ?? {}).find(([id]) => (leagueNames[id] ?? id) === league)?.[1]
   useEffect(() => {
     let current = true
-    read<{ models: Summary[]; status: string }>('v6/daily/performance?days=' + days)
+    read<{ models: Summary[]; status: string; primary?: MainReport }>('v6/daily/performance?days=' + days)
       .then((body) => {
-        if (current) set(body.models.filter((m) => m.publishable ||
-          (body.status === 'EXPERIMENTAL' && m.publishable === false)))
+        if (current) set({ days, primary: body.primary, models: body.models.filter((m) => m.publishable ||
+          (body.status === 'EXPERIMENTAL' && m.publishable === false)) })
       })
-      .catch(() => { if (current) set([]) })
+      .catch(() => { if (current) set(undefined) })
     return () => { current = false }
   }, [days])
   const leagues = [...new Set(['Tümü', ...models.map((m) => leagueNames[m.league] ?? m.league)])]
@@ -107,7 +117,7 @@ export function usePerformance(days: number, league: string) {
     status: s.correct + ' doğru · ' + s.incorrect + ' yanlış · ' + s.pending + ' bekliyor · ' + s.insufficient + ' eksik',
     model: m.model,
   })))
-  return { scores, leagues }
+  return { scores, leagues, primary }
 }
 
 export function useRecords(days = 90, league = 'Tümü'): PredictionRecord[] {

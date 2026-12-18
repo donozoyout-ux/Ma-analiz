@@ -3,7 +3,6 @@
 import { useState } from 'react'
 import { Segmented, SelectField } from '@/components/ds/segmented'
 import {usePerformance} from '@/lib/v0-predictions'
-import { PERF_MARKETS as emptyMarkets } from '@/lib/data'
 import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
 import { Meter } from '@/components/ds/football'
 import { StatCard, StatGrid, StatusPill } from '@/components/ds/status'
@@ -14,23 +13,14 @@ import { RecordsTable } from '@/components/performance/records-table'
 export default function PerformancePage() {
   const [days, setDays] = useState('90')
   const [league, setLeague] = useState('Tümü')
-  const { scores, leagues } = usePerformance(Number(days), league)
-  const total = scores.reduce((n, s) => n + s.total, 0)
-  const pending = scores.reduce((n, s) => n + s.pending, 0)
-  const count = (key: 'correct' | 'incorrect' | 'insufficient' | 'provisional_total' | 'provisional_correct') =>
-    scores.reduce((n, s) => n + (s[key] ?? 0), 0)
-  const provisional = count('provisional_total')
-  const measured = scores.reduce((n, s) => n + s.matches, 0)
-  const mean = (field: 'accuracy' | 'brier' | 'logloss') => measured
-    ? (scores.reduce((n, s) => n + (s[field] ?? 0) * s.matches, 0) / measured).toFixed(field === 'accuracy' ? 1 : 3)
-    : '—'
-  const PERF_MARKETS=scores.length?scores:emptyMarkets
+  const { scores, leagues, primary } = usePerformance(Number(days), league)
+  const show = (n?: number) => n == null ? '—' : n.toLocaleString('tr-TR')
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Tahmin Performansı"
-        title="Şeffaf, denetlenebilir sonuçlar"
-        description="Deneysel tahminlerin yalnızca iki kaynaktan doğrulanan sonuçları isabet, Brier ve log loss hesabına girer."
+        title="Ana tahmin performansı"
+        description="Maç başına tek ana tahmin sayılır. İsabet için sonuç iki kaynaktan doğrulanır. Alternatifler ve eski kayıtlardaki tahminler bu orana katılmaz."
         aside={<>
           <SelectField label="Lig" options={leagues} value={league} onChange={setLeague} />
           <Segmented label="Dönem" size="sm" value={days} onChange={setDays}
@@ -39,23 +29,20 @@ export default function PerformancePage() {
       />
 
       <StatGrid cols={5}>
-        <StatCard label="Toplam tahmin" value={scores.length ? String(total) : '—'} hint="Maç ve pazar" />
-        <StatCard label="Kesin isabet" value={measured ? '%' + mean('accuracy') : '—'} hint="Doğrulanmış sonuçlar" />
-        <StatCard label="Ortalama Brier" value={mean('brier')} hint="Doğrulanmış sonuçlar" />
-        <StatCard label="Ortalama log loss" value={mean('logloss')} hint="Doğrulanmış sonuçlar" />
-        <StatCard label="Bekleyen" value={scores.length ? String(pending) : '—'} hint="Sonuç veya doğrulama" />
+        <StatCard label="İsabet" value={primary?.accuracy == null ? '—' : '%' + primary.accuracy.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} hint="Tutan / sonuçlanan" />
+        <StatCard label="Sonuçlanan" value={show(primary?.measured)} hint="Tekil maç" />
+        <StatCard label="Tutan" value={show(primary?.correct)} hint="Doğrulandı" />
+        <StatCard label="Tutmayan" value={show(primary?.incorrect)} hint="Doğrulandı" />
+        <StatCard label="Bekleyen" value={show(primary?.pending)} hint="Sonuç veya doğrulama" />
       </StatGrid>
-
-      <StatGrid cols={4}>
-        <StatCard label="Tutan" value={scores.length ? String(count('correct')) : '—'} hint="Kesin" />
-        <StatCard label="Tutmayan" value={scores.length ? String(count('incorrect')) : '—'} hint="Kesin" />
-        <StatCard label="Yetersiz veri" value={scores.length ? String(count('insufficient')) : '—'} hint="Hesap dışı" />
-        <StatCard label="Geçici isabet" value={provisional ? '%' + (100 * count('provisional_correct') / provisional).toFixed(1) : '—'}
-          hint={provisional ? count('provisional_correct') + ' / ' + provisional + ' · Bekleyen, tek kaynak' : 'Tek kaynak bekleniyor'} />
-      </StatGrid>
+      <p className="text-sm text-muted-foreground" role="status">
+        {primary ? <>Ana seçimi kaydedilmemiş {show(primary.legacy)} maç ve değerlendirme dışı {show(primary.excluded)} maç var.
+          {!primary.measured && ' Bu dönemde doğrulanmış ana tahmin sonucu henüz yok.'}</> :
+          'Bu dönem için ana tahmin verisi alınamadı.'}
+      </p>
 
       <Panel aria-labelledby="perf-title">
-        <PanelHeader id="perf-title" title="Market bazlı performans" description="Her maç ve pazar ayrı bir kayıttır. Eksik veriler değerlendirme dışında kalır." />
+        <PanelHeader id="perf-title" title="Market bazlı performans" description="Bu ayrıntılı tabloda aynı maç birden fazla pazarda yer alabilir. Satırlar genel isabete eklenmez." />
         <div className="scroll-thin overflow-x-auto">
           <table className="w-full min-w-[760px] text-sm">
             <thead>
@@ -70,7 +57,8 @@ export default function PerformancePage() {
               </tr>
             </thead>
             <tbody>
-              {PERF_MARKETS.map((p) => (
+              {!scores.length && <tr><td colSpan={7} className="p-5">Pazar kaydı yok.</td></tr>}
+              {scores.map((p) => (
                 <tr key={p.market+p.model} className="border-b last:border-0 hover:bg-muted/30">
                   <td className="px-4 py-3 font-medium md:px-5">{p.market}</td>
                   <td className="px-3 py-3 text-muted-foreground">{p.model}</td>

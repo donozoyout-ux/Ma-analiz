@@ -69,7 +69,8 @@ def v6_daily_predictions(day: date | None = None, recent: bool = False) -> dict[
             predictions.append({**{k: p[k] for k in ("match_id", "day", "league", "created_at",
                                 "kickoff", "home_team", "away_team")}, "model": f["model"],
                                 "output": f["output"], "publishable": False, "experimental": True,
-                                "data_sha256": saved["sha256"], "evaluation": report["records"][mid]})
+                                "data_sha256": saved["sha256"], "evaluation": report["records"][mid],
+                                "decision": state.get("primary_v10", {}).get(mid)})
         predictions.sort(key=lambda p: p["created_at"], reverse=True)
         return dict(predictions=predictions, count=len(predictions), publishable=False,
                     day=day.isoformat(), status="EXPERIMENTAL", storage="R2_VERIFIED")
@@ -102,7 +103,9 @@ def v6_daily_performance(days: int = Query(30, ge=1, le=90)) -> dict[str, Any]:
     if days not in (7, 30, 90):
         raise HTTPException(status_code=422, detail="LEDGER_REPORT_WINDOW")
     if enabled():
-        _, report = experimental(now, days)
+        from app.analysis.v10_primary import summarize
+        state, report = experimental(now, days)
+        report["primary"] = summarize(state, report["records"])
         return {**report, "storage": "R2_VERIFIED", "status": "EXPERIMENTAL"}
     try:
         report = performance(STORE, now=now, days=days)
