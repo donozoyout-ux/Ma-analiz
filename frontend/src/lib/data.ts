@@ -130,7 +130,7 @@ const league = leagues.find((l) => l[0] === row.league_id)
         ? 'tamamlandi'
         : 'yaklasan',
     eligibility: (ms?'uygun':'sinirli') as Eligibility,
-    probs: ms?{\n    let h = Math.round(ms[0]*100),\n    d = Math.round(ms[1]*100),\n    a = Math.round(ms[2]*100),\n    s = h + d + a;\n    // Normalize to 100% after rounding\n    if (s > 100) { a -= s - 100; } else if (s < 100) { a += 100 - s; }\n    h: h, d: d, a: a\n  }:null,
+    // Probability calculations (normalized to 100% after rounding)\nlet probH = Math.round(ms[0]*100)\nlet probD = Math.round(ms[1]*100)\nlet probA = Math.round(ms[2]*100)\nlet probS = probH + probD + probA\n// Normalize to 100% after rounding\nif probS > 100 { probA -= probS - 100 }\nelse if probS < 100 { probA += 100 - probS }\nprobs: ms?{ h: probH, d: probD, a: probA }:null,
     over25:values[1]==null?null:Math.round(values[1]*100),
     btts:values[2]==null?null:Math.round(values[2]*100),
     reportState: 'pending' as 'pending'|'ready'|'failed',
