@@ -29,7 +29,9 @@ def exercise(browser,width):
         evaluation={'1X2':dict(status='correct' if i<4 else 'incorrect',actual=0 if i<4 else 1,verified=i!=5,pick=0)}) for i in range(7)]
     def intercept(route):
         path=urlsplit(route.request.url).path
-        if path.endswith('/daily'): route.fulfill(json={'matches':[match] if 'day='+day in route.request.url else []})
+        if path.endswith('/home-calendar'):
+            route.fulfill(json=dict(day=day,leagues={k:[dict(day=day,home='Home '+k,away='Away',time='20:00')] for k in ['tr.1','en.2','be.1','nl.1']}))
+        elif path.endswith('/daily'): route.fulfill(json={'matches':[match] if 'day='+day in route.request.url else []})
         elif path.endswith('/demo'): route.fulfill(json=dict(id='demo',teams=teams))
         elif path.endswith('/insights'): route.fulfill(json=info)
         elif path.endswith('/local-archive'): route.fulfill(json=dict(items=[],partitions=[],total=0))
@@ -50,6 +52,16 @@ def exercise(browser,width):
             lab.get_by_role('button',name=name).click()
             expect(lab).to_contain_text(content)
             assert lab.evaluate('(e)=>e.scrollWidth <= e.clientWidth + 2')
+        page.goto(BASE+'/')
+        links=page.get_by_role('navigation',name='Liglere hızlı erişim')
+        expect(links.get_by_role('link')).to_have_count(4)
+        links.get_by_role('link',name='Championship').click()
+        expect(page.get_by_text('Home en.2 – Away',exact=True)).to_be_visible(timeout=15000)
+        for k in ['tr.1','nl.1','be.1','en.2']:
+            page.locator(f'[data-league-filter="{k}"]').click()
+            expect(page.get_by_text('Home '+k+' – Away',exact=True)).to_have_count(1)
+            expect(page.get_by_text('Yalnızca fikstür',exact=False).first).to_be_visible()
+        print('V93 calendar',width,'PASS')
         print('V9 UI',width,'PASS')
     finally: context.close()
 

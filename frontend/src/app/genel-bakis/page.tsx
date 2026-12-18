@@ -1,5 +1,6 @@
 'use client'
-import { useState } from 'react'
+import { CalendarRows, homeLeagues, isHomeLeague, useHomeCalendar } from '@/components/landing/home-calendar'
+import { useEffect, useState } from 'react'
 import { HistoryCoverage } from '@/components/landing/history-coverage'
 import {useRecords} from '@/lib/v0-predictions'
 import Link from 'next/link'
@@ -17,26 +18,54 @@ export default function OverviewPage() {
   const {today,tomorrow,tomorrowLoaded,tomorrowFailed,loaded,failed,date,updated,parts,archive,leagueCoverage,leagues:LEAGUES,services:SERVICES}=useFeed(true)
   const {coverage}=useArchiveTable()
   const [leagueFilter, setLeagueFilter] = useState('all')
+  const calendar=useHomeCalendar()
+  useEffect(()=>{
+    const key=new URLSearchParams(window.location.search).get('lig')
+    if(key&&isHomeLeague(key))setLeagueFilter(key)
+  },[])
+  function selectLeague(key:string){
+    setLeagueFilter(key)
+    const url=new URL(location.href)
+    if(isHomeLeague(key))url.searchParams.set('lig',key)
+    else url.searchParams.delete('lig')
+    history.replaceState(history.state,'',url)
+  }
+  const LEAGUE_LIST=[...LEAGUES,...[['nl.1','Eredivisie','Hollanda'],['en.2','Championship','İngiltere']].map(([key,name,country])=>({
+    key,name,country,code:key.slice(0,2).toUpperCase(),today:'—',eligible:'—',avgGoals:null,avgCorners:null,status:'Bekleniyor'
+  }))]
+  const extra=(key:string)=>today.some(m=>m.leagueKey===key)?[]:(calendar?.leagues[key]??[]).filter(r=>r.day===calendar?.day)
   const counts = new Map<string, number>()
   for (const p of parts) {
     if (Number.isSafeInteger(p.counts.regulation) && p.counts.regulation > 0) {
       counts.set(p.league, (counts.get(p.league) ?? 0) + p.counts.regulation)
     }
   }
-  const keys = new Set([...LEAGUES.map(l=>l.key), ...counts.keys(), ...today.map(m=>m.leagueKey)])
+  const keys = new Set([...LEAGUE_LIST.map(l=>l.key), ...counts.keys(), ...today.map(m=>m.leagueKey)])
   const archiveLeagues = [...keys].map(key => ({
     archived: counts.get(key) ?? null,
     key,
-    name: LEAGUES.find(l => l.key === key)?.name ?? today.find(m=>m.leagueKey===key)?.league ?? key,
-    country: LEAGUES.find(l => l.key === key)?.country,
-    today: today.filter(m => m.leagueKey === key).length,
+    name: LEAGUE_LIST.find(l => l.key === key)?.name ?? today.find(m=>m.leagueKey===key)?.league ?? key,
+    country: LEAGUE_LIST.find(l => l.key === key)?.country,
+    today: today.filter(m => m.leagueKey === key).length + extra(key).length,
   })).sort((a,b) => b.today-a.today || a.name.localeCompare(b.name,'tr'))
   const activeFilter = keys.has(leagueFilter) ? leagueFilter : 'all'
   const cupFilter = isCupLeague(activeFilter)
   const featured = activeFilter === 'all' ? today : today.filter(m => m.leagueKey === activeFilter)
   const nextCups = tomorrow.filter(m => isCupLeague(m.leagueKey) && (activeFilter === 'all' || m.leagueKey === activeFilter))
+  const selectedHome=isHomeLeague(activeFilter)
+  const additional=Object.keys(homeLeagues).filter(k=>activeFilter==='all'||k===activeFilter).flatMap(k=>extra(k).map(row=>({key:k,row})))
+    .sort((a,b)=>(a.row.time??'Z').localeCompare(b.row.time??'Z'))
+  const upcoming=(calendar?.leagues[activeFilter]??[]).filter(r=>r.day!==calendar?.day)
   function fixtureLabel(key:string, n:number) {
     const state=leagueCoverage[0]?.[key]
+    if(isHomeLeague(key)){
+      if(n)return n+' maç bültende'
+      if(!calendar)return 'Takvim yükleniyor…'
+      const rows=calendar.leagues[key]
+      if(!rows)return 'Takvim alınamadı'
+      if(extra(key).length)return extra(key).length+' maç bugün · fikstür'
+      return rows.length?rows.length+' maç · 7 gün':'7 gün içinde kayıt yok'
+    }
     if(failed)return 'Bülten alınamadı'
     if(isCupLeague(key) && !n && tomorrow.some(m=>m.leagueKey===key))return tomorrow.filter(m=>m.leagueKey===key).length+' maç yarın'
     if(!loaded)return 'Bülten bekleniyor'
@@ -47,12 +76,13 @@ export default function OverviewPage() {
     if(state==='SCHEDULE_CONFLICT')return 'Fikstür uyuşmazlığı'
     return 'Fikstür doğrulanmadı'
   }
+  const allExtra=Object.keys(homeLeagues).flatMap(k=>extra(k).map(()=>k))
   const eligible = today.filter(m=>m.eligibility==='uygun').length
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow={`Genel Bakış · ${date}`}
-        title={today.length?'Günlük bülten':'Günlük bülten bekleniyor'}
+        title={today.length||allExtra.length?'Günlük bülten':'Günlük bülten bekleniyor'}
         description="Bugünün fikstürü, kod tabanlı istatistiksel yorumlar ve model çıktıları tek ekranda. Deneysel tahminler maçtan önce kaydedilir."
         aside={
           <>
@@ -70,7 +100,7 @@ export default function OverviewPage() {
 
       <HistoryCoverage />
       <StatGrid cols={5}>
-        <StatCard label="Bültendeki maç" value={loaded?String(today.length):"—"} hint={new Set(today.map(m=>m.league)).size+" lig"} />
+        <StatCard label="Bültendeki maç" value={loaded||allExtra.length?String(today.length+allExtra.length):"—"} hint={new Set([...today.map(m=>m.leagueKey),...allExtra]).size+" lig"} />
         <StatCard label="Analize uygun" value={eligible?String(eligible):"—"} hint="Veri bekleniyor" />
         <StatCard label="Son 30 gün isabet" value="—" hint="Veri bekleniyor" />
         <StatCard label="Ortalama Brier" value="—" hint="Veri bekleniyor" />
@@ -83,16 +113,16 @@ export default function OverviewPage() {
             <h2 id="bulletin-leagues-title" className="text-sm font-semibold">Ligler ve günlük bülten</h2>
             <p className="text-xs text-muted-foreground">Arşiv kaydı ile günlük fikstür kapsamı ayrı gösterilir.</p>
           </div>
-          <button type="button" aria-pressed={activeFilter === 'all'} onClick={() => setLeagueFilter('all')}
+          <button type="button" aria-pressed={activeFilter === 'all'} onClick={() => selectLeague('all')}
             className="shrink-0 rounded-lg border px-3 py-2 text-xs font-medium aria-pressed:border-primary aria-pressed:text-primary">Tüm maçlar</button>
         </div>
         {archiveLeagues.length ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {archiveLeagues.map(l => <button type="button" key={l.key} data-league-filter={l.key}
-            aria-pressed={activeFilter === l.key} onClick={() => setLeagueFilter(l.key)}
+            aria-pressed={activeFilter === l.key} onClick={() => selectLeague(l.key)}
             className="flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card p-3 text-left hover:border-primary/60 focus-visible:outline-primary aria-pressed:border-primary aria-pressed:bg-primary/10">
             <span className="break-words text-sm font-semibold">{l.name}</span>
-            <span className="text-[11px] text-muted-foreground">{l.country || 'Arşiv'} · {l.archived===null?'Arşiv kaydı doğrulanmadı':l.archived.toLocaleString('tr-TR')+' kayıt'}</span>
-            <span className={'text-xs font-medium '+(loaded && l.today ? 'text-primary' : 'text-muted-foreground')}>{fixtureLabel(l.key,l.today)}</span>
+            <span className="text-[11px] text-muted-foreground">{l.country || 'Arşiv'} · {l.archived===null?'Temel arşiv kaydı doğrulanmadı':l.archived.toLocaleString('tr-TR')+' kayıt'}</span>
+            <span className={'text-xs font-medium '+(loaded && l.today ? 'text-primary' : 'text-muted-foreground')}>{fixtureLabel(l.key,l.today-extra(l.key).length)}</span>
           </button>)}
         </div> : <p className="rounded-xl border p-3 text-xs text-muted-foreground">{archive ? 'Doğrulanmış lig kaydı bulunamadı.' : 'Temel arşiv kapsamı bekleniyor.'}</p>}
       </section>
@@ -103,18 +133,27 @@ export default function OverviewPage() {
             <h2 id="featured-title" className="text-sm font-semibold">
               {activeFilter === 'all' ? 'Bugünkü tüm bülten maçları' : archiveLeagues.find(l => l.key === activeFilter)?.name + ' · Bugünkü maçlar'}
             </h2>
-            <p className="text-xs text-muted-foreground">Günlük bültendeki maçlar, başlama saatine göre.</p>
+            <p className="text-xs text-muted-foreground">Analizli maçlar ve liglere göre ek fikstürler · Türkiye saati</p>
           </div>
           <Link href="/mac-merkezi" className="shrink-0 text-xs font-medium text-primary hover:underline">
             Tümünü gör
           </Link>
         </div>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {loaded && !featured.length && <p className="col-span-full rounded-xl border p-4 text-sm text-muted-foreground">{activeFilter==='all'?'Bugünkü bülten kaydı doğrulanmadı.':fixtureLabel(activeFilter,0)+'. Bu durum maç olmadığı anlamına gelmez.'}</p>}
+          {loaded && !featured.length && !additional.length && !selectedHome && <p className="col-span-full rounded-xl border p-4 text-sm text-muted-foreground">{activeFilter==='all'?'Bugünkü bülten kaydı doğrulanmadı.':fixtureLabel(activeFilter,0)+'. Bu durum maç olmadığı anlamına gelmez.'}</p>}
           {featured.map((m) => (
             <MatchCard key={m.id} match={m} />
           ))}
         </div>
+        {Array.from(new Set(additional.map(a=>a.key))).map(key=><CalendarRows key={key} league={key} rows={extra(key)} today={calendar!.day}/>)}
+        {selectedHome&&!featured.length&&!additional.length&&<p role="status" className="rounded-xl border p-3 text-sm text-muted-foreground">
+          {!calendar?'Takvim yükleniyor…':!calendar.leagues[activeFilter]?'Fikstür kaynağına ulaşılamadı.':'Bugün için takvimde kayıt yok.'}
+        </p>}
+        {selectedHome&&upcoming.length>0&&<>
+          <h3 className="text-sm font-semibold">Önümüzdeki 6 gün · {homeLeagues[activeFilter]}</h3>
+          <CalendarRows league={activeFilter} rows={upcoming} today={calendar!.day}/>
+        </>}
+        {(selectedHome||additional.length>0)&&<p className="text-xs text-muted-foreground">Takvim saatleri değişebilir. Yalnızca fikstür olarak gösterilen maçlar analiz ve kupon hesaplarına girmez.</p>}
       </section>
 
       {(activeFilter === 'all' || cupFilter) && <section aria-labelledby="next-cups-title" className="flex flex-col gap-3">
@@ -148,7 +187,7 @@ export default function OverviewPage() {
                 </tr>
               </thead>
               <tbody>
-                {LEAGUES.map((l) => (
+                {LEAGUE_LIST.map((l) => (
                   <tr key={l.name} className="border-b last:border-0 hover:bg-muted/30">
                     <td className="px-4 py-2.5 md:px-5">
                       <div className="flex items-center gap-2.5">
@@ -157,12 +196,12 @@ export default function OverviewPage() {
                         <span className="hidden text-xs text-muted-foreground sm:inline">{l.country}</span>
                       </div>
                     </td>
-                    <td className="tabular px-3 py-2.5 text-right font-mono">{l.today}</td>
+                    <td className="tabular px-3 py-2.5 text-right font-mono">{extra(l.key).length||l.today}</td>
                     <td className="tabular px-3 py-2.5 text-right font-mono text-muted-foreground">{l.eligible}</td>
                     <td className="tabular px-3 py-2.5 text-right font-mono">{l.avgGoals??'—'}</td>
                     <td className="tabular px-3 py-2.5 text-right font-mono">{l.avgCorners??'—'}</td>
                     <td className="px-4 py-2.5 text-right md:px-5">
-                      <StatusPill tone={l.status === 'Aktif' ? 'positive' : 'warning'}>{l.status}</StatusPill>
+                      <StatusPill tone={l.status === 'Aktif' ? 'positive' : 'warning'}>{extra(l.key).length?'Fikstür':l.status}</StatusPill>
                     </td>
                   </tr>
                 ))}
