@@ -122,7 +122,7 @@ def display(path, body):
         return result
     if path.endswith('/insights') and MATCH.fullmatch(path[:-9]):
         return pick(body, 'id state base extra day teams power sample eligible similar simulation '
-                          'meetings nearest_outcomes benchmark metrics technical cutoff latest training publishable')
+                          'season_model meetings nearest_outcomes benchmark metrics technical cutoff latest training publishable')
     if MATCH.fullmatch(path):
         result = pick(body, "id day manifest source analysis_kind teams")
         history = body.get("odds_history")
@@ -134,7 +134,7 @@ def display(path, body):
                                   "technical_manifest original_manifest publishable") if analysis else None
         return result
     if path == "v6/daily/performance":
-        return pick(body, "models days status publishable analysis_markets")
+        return pick(body, "models days status publishable analysis_markets primary")
     if path == "v66/worker/status":
         return pick(body, "release_time release_count daily_rows scheduler_active quota error running last_check next_run quota_limit history "
                           "storage_mode production_r2_write publishable")

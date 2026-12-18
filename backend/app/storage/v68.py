@@ -111,7 +111,10 @@ class Reader:
                     break
                 body = read_index(client, path, self.public)
                 candidate = restore_versions(client, self.base, body["pins"], check=inspect)
-                for field in ("predictions", "analyses", "settlements"):
+                for mid in candidate.get("primary_v10", {}):
+                    if mid in self.current["predictions"] and mid not in self.current.get("primary_v10", {}):
+                        raise ValueError("RETROACTIVE_PRIMARY")
+                for field in ("predictions", "analyses", "settlements", "primary_v10"):
                     for mid, value in self.current.get(field, {}).items():
                         existing = candidate.get(field, {}).get(mid)
                         # Days outside the published window may expire. Within the

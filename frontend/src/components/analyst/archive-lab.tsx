@@ -14,6 +14,7 @@ export type Model = {
   id:string; day:string; teams:string[]; state:string; base:number; extra:number; cutoff:string; latest:string
   technical:string; eligible:number; sample:number[]; metrics:Record<string,Metric>[]
   power:({attack:number; defence:number; form:number; total:number}|null)[]
+  season_model?:{probabilities:Record<string,number[]>;through:string[];sample:number[];reference:number}|null
   nearest_outcomes:number[]|null
   meetings?:{day:string;league:string;home:string;away:string;score:number[]}[]
   similar:{day:string;league:string;home:string;away:string;score:number[];distance:number}[]
@@ -34,6 +35,24 @@ const tabs=['Özet','Gol, korner ve kart','Benzer maçlar','Canlı ve oranlar','
 const select='min-w-0 rounded-md border bg-background px-2 py-2 text-xs'
 const muted='text-xs leading-relaxed text-muted-foreground'
 
+function SeasonCard({data}:{data:Model}){
+  const m=data.season_model
+  if(!m)return <p className={muted}>Sezon modeli için aynı turnuvada yeterli doğrulanmış geçmiş yok veya arşiv yükleniyor.</p>
+  const labels:Record<string,string[]>={'1X2':['Ev','Beraberlik','Dep.'],BTTS:['Yok','Var']}
+  return <section className="space-y-3 rounded-xl border border-primary/40 bg-primary/5 p-4">
+    <div className="flex flex-wrap justify-between gap-2"><strong>V10 · Sezon modeli</strong><span className={muted}>{fmt(m.reference)} referans maçı</span></div>
+    <p className={muted}>Aynı turnuvada hücum, savunma ve saha avantajı. Sezon modeli yukarıdaki filtrelerden bağımsızdır. Bu önizleme isabet kaydına eklenmez.</p>
+    <div className="grid gap-2 sm:grid-cols-2">{data.teams.map((name,i)=><div key={i} className="rounded-lg border bg-background p-2"><b>{name}</b><p className={muted}>{m.sample[i]} maç · son skor {m.through[i]}</p></div>)}</div>
+    {Object.entries(m.probabilities).map(([key,values])=><div key={key}>
+      <h4 className="mb-1 text-xs font-semibold">{key==='1X2'?'Maç sonucu':key==='BTTS'?'Karşılıklı gol':key.slice(5).replace('.',',')+' gol'}</h4>
+      <div className="flex gap-2">{values.map((v,i)=><div key={i} className="min-w-0 flex-1">
+        <div className="flex flex-wrap justify-between gap-1 text-xs"><span>{(labels[key]??['Alt','Üst'])[i]}</span><b>{pct(v)}</b></div>
+        <div className="mt-1 h-1.5 overflow-hidden rounded bg-muted"><div className="h-full bg-primary" style={{width:v*100+'%'}}/></div>
+      </div>)}</div>
+    </div>)}
+  </section>
+}
+
 function Markets({match,history,model}:{match:Match;history?:OddsHistory;model:Model}) {
   const [points,setPoints]=useState<OddsObservation[]>([])
   const [message,setMessage]=useState('')
@@ -52,6 +71,9 @@ function Markets({match,history,model}:{match:Match;history?:OddsHistory;model:M
   const saved=observations(history,match.kickoff)
   const rows=[...new Map([...saved,...points].map(r=>[Date.parse(r.observed_at),r])).values()].sort((a,b)=>Date.parse(a.observed_at)-Date.parse(b.observed_at))
   const market=marketSnapshot(rows,'1x2',['1','X','2'])?.normalized
+  const opening=rows.length>1?marketSnapshot([rows[0]],'1x2',['1','X','2'])?.normalized:null
+  const changes=market&&opening&&rows[0].provider_last_polled_at!==rows[rows.length-1].provider_last_polled_at
+    ?market.map((p,i)=>100*(p-opening[i])):[]
   const sim=model.simulation
   const diff=market&&sim?market.map((p,i)=>sim.outcomes[i]/sim.trials-p):[]
   const current=[score,rows.at(-1)?.odds.home_win,rows.at(-1)?.odds.draw,rows.at(-1)?.odds.away_win].join('|')
@@ -67,6 +89,11 @@ function Markets({match,history,model}:{match:Match;history?:OddsHistory;model:M
     {!!diff.length&&<div className="rounded-lg border p-3"><strong>Simülasyon ile piyasa farkı</strong>
       <p className={muted}>Marjı çıkarılmış son oranlara göre yüzde puan farkı. Sırasıyla 1, X ve 2.</p>
       <div className="mt-2 flex justify-between font-mono">{diff.map((d,i)=><span key={i}>{['1','X','2'][i]} · {d>0?'+':''}{fmt(d*100)}</span>)}</div>
+    </div>}
+    {!!changes.length&&<div className="rounded-lg border p-3">
+      <b className={changes.some(v=>Math.abs(v)>=5)?'text-amber-400':''}>{changes.some(v=>Math.abs(v)>=5)?'Belirgin oran hareketi':'İlk ve son gözlem'}</b>
+      <p className={muted}>Marj çıkarıldıktan sonra piyasa olasılığındaki değişim. Uyarı eşiği 5 yüzde puanı.</p>
+      <div className="flex flex-wrap justify-between gap-2 py-1">{changes.map((v,i)=><span key={i}>{['1','X','2'][i]} · {v>0?'+':''}{fmt(v)} puan</span>)}</div>
     </div>}
     <ConsensusHistory rows={rows} range="all"/>
     <p className={muted}>Bzzoiro piyasa ortalamaları. Geçici gözlemler sunucu yeniden başladığında silinebilir. Tek gözlemden değişim çıkarılmaz.</p>
@@ -172,7 +199,7 @@ export function ArchiveLab({match,history,size,venue,changeSize,changeVenue,arch
         <p className={muted}>Takım profili için {fmt(d.base)} kimlikli maç, benzerlik ve model testi için ayrıca {fmt(d.extra)} skor kaydı tarandı. {d.cutoff} ve sonrası dışarıda.
         {d.state==='EXPANDING'?' Ek skor arşivi yükleniyor…':d.state!=='READY'?' Ek skor arşivi kullanılamadı.':''}
         {d.technical==='LOADING'?' Devre ve maç istatistikleri tamamlanıyor…':d.technical!=='IDLE'?' Ek istatistiklere erişim sınırlı.':''}</p>
-        {tab===0&&<Summary data={d}/>}
+        {tab===0&&<><SeasonCard data={d}/><Summary data={d}/></>}
         {tab===1&&<Technical data={d}/>}
         {tab===2&&<div className="space-y-3">
           <b>{fmt(d.eligible)} aday · {d.similar.length} benzer maç</b>

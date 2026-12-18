@@ -8,6 +8,7 @@ import re
 
 from botocore.exceptions import ClientError
 
+from app.analysis import v10_primary
 from app.jobs.v667_transfer import BUCKET
 from app.storage.r2 import InMemoryObjectStore
 from app.storage.r2_daily import canonical, instant
@@ -31,6 +32,10 @@ def package(state, day):
                publishable=False, analysis_version="V6.7")
     for field in ("predictions", "analyses", "settlements", "outcomes", "schedule_changes"):
         doc[field] = {k: v for k, v in state.get(field, {}).items() if k in ids}
+    decisions = {k: v for k, v in state.get("primary_v10", {}).items() if k in ids}
+    if decisions:
+        doc["primary_v10"] = decisions
+        v10_primary.validate(doc)
     refs = {p["payload"]["forecast"]["bulletin_sha256"] for p in doc["predictions"].values()}
     doc["evidence"] = {k: v for k, v in state.get("evidence", {}).items() if k in refs}
     return canonical(doc)
@@ -92,6 +97,7 @@ def validate(raw, day, pin):
             if (r["status"] != "FINISHED" or r["score"] != outcome["score"]
                     or settle(scratch, mid, outcome, now=now)[1] != doc["settlements"][mid]):
                 raise ValueError("REVISION_RESULT")
+    v10_primary.validate(doc)
     return doc
 
 
@@ -113,7 +119,10 @@ def restore_versions(client, seed, pins, *, check=None):
         doc, size = fetch(client, day, pin)
         if check:
             check(doc)
-        for field in ("predictions", "analyses", "settlements", "outcomes", "evidence", "schedule_changes"):
+        fields = ("predictions", "analyses", "settlements", "outcomes", "evidence", "schedule_changes")
+        if "primary_v10" in doc:
+            fields += ("primary_v10",)
+        for field in fields:
             target = state.setdefault(field, {})
             for mid, saved in doc[field].items():
                 if mid in target and target[mid] != saved:

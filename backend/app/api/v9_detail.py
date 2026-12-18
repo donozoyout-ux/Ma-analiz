@@ -152,6 +152,9 @@ def model(mid, league, cutoff, ids, size, venue, same, state):
     selected = [g for g in games if g.day<cutoff and (not same or g.league==league)]
     samples = [list(islice(side_games(selected,p,venue),size)) for p in ids]
     result = assess(mid,league,cutoff,samples,pool)
+    if state == "READY":
+        from app.analysis.v10_challenger import projection
+        result["season_model"] = projection(games, pool, league, cutoff, ids)
     result["meetings"] = [dict(day=g.day, league=g.league, home=g.home, away=g.away, score=g.score)
                           for g in selected if {g.home_id,g.away_id}==set(ids)][:10]
     return samples, result

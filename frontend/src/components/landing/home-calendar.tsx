@@ -7,7 +7,8 @@ export const homeLeagues:Record<string,string>={
   'tr.1':'Süper Lig','nl.1':'Eredivisie','be.1':'Pro League','en.2':'Championship',
 }
 export const isHomeLeague=(key:string)=>Object.hasOwn(homeLeagues,key)
-type Row={day:string;time:string|null;home:string;away:string}
+type Row={day:string;time:string|null;home:string;away:string;source?:string;kickoff?:string;halves?:number[]
+  preview?:{probabilities:Record<string,number[]>;sample:number[];through:string[];reference:number}}
 type Schedule={day:string;leagues:Record<string,Row[]|null>}
 
 export function useHomeCalendar(){
@@ -41,7 +42,16 @@ export function CalendarRows({league,rows,today}:{league:string;rows:Row[];today
         <span>{r.day===today?'Bugün':new Date(r.day+'T12:00:00Z').toLocaleDateString('tr-TR',{timeZone:'Europe/Istanbul',day:'numeric',month:'short',weekday:'short'})} · {r.time?r.time+' TSİ':'Saat açıklanmadı'}</span>
       </div>
       <p className="my-2 break-words text-sm font-semibold">{r.home} – {r.away}</p>
-      <span className="text-xs text-muted-foreground">{['nl.1','en.2'].includes(league)?'OpenFootball':'Bzzoiro'} · Yalnızca fikstür</span>
+      {r.preview&&r.kickoff&&Date.parse(r.kickoff)>Date.now()?<details className="text-xs">
+        <summary className="cursor-pointer font-semibold text-primary">Sezon analizi · 1 / X / 2 · {r.preview.probabilities['1X2'].map(p=>'%'+(100*p).toLocaleString('tr-TR',{maximumFractionDigits:1})).join(' / ')}</summary>
+        <div className="mt-3 space-y-2">
+          <p>Bzzoiro · {r.preview.sample.join(' / ')} takım maçı · {r.preview.reference} lig maçı</p>
+          <p>Son skorlar {r.preview.through.join(' / ')}</p>
+          {['BTTS','OVER_1.5','OVER_2.5','OVER_3.5'].map((k,i)=><div key={k} className="flex justify-between"><span>{['Karşılıklı gol var','1,5 üst','2,5 üst','3,5 üst'][i]}</span><b>%{(100*r.preview!.probabilities[k][1]).toLocaleString('tr-TR',{maximumFractionDigits:1})}</b></div>)}
+          {r.halves&&<p>{r.halves[0]} maçta ortalama gol · İlk yarı {r.halves[1]} · İkinci yarı {r.halves[2]}</p>}
+          <p className="text-muted-foreground">Bu sezonun lig verileriyle hesaplanan önizleme. İsabet kaydına katılmaz.</p>
+        </div>
+      </details>:<span className="text-xs text-muted-foreground">{r.source??(['nl.1','en.2'].includes(league)?'OpenFootball':'Bzzoiro')} · Yalnızca fikstür</span>}
     </article>)}
   </div>
 }
