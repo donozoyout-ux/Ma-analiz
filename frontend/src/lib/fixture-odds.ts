@@ -20,7 +20,7 @@ export function watchFixtureOdds<T extends Fixture>(
     if(!active)return
     if(document.hidden){ timer=window.setTimeout(refresh,15000);return }
     controller=new AbortController()
-    const timeout=window.setTimeout(()=>controller?.abort(),15000)
+    const timeout=window.setTimeout(()=>controller?.abort(),55000)
     let delay=300000
     try{
       const res=await fetch('/api/v1/fixtures/daily?day='+day+'&odds=true',{cache:'no-store',signal:controller.signal})

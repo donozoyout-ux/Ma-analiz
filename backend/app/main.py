@@ -40,7 +40,12 @@ async def lifespan(app):
             archive_data()
         except Exception as exc:
             raise RuntimeError(f"R2_PRELOAD_FAILED ({type(exc).__name__})") from None
-    yield
+    from app.jobs.private_coupon import start
+    stop = start()
+    try:
+        yield
+    finally:
+        stop.set()
 
 
 app = FastAPI(title="Maç Analiz API", version="0.1.0", lifespan=lifespan)

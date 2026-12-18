@@ -26,10 +26,8 @@ export default function OverviewPage() {
     else url.searchParams.delete('lig')
     history.replaceState(history.state,'',url)
   }
-  const LEAGUE_LIST=[...LEAGUES,...[['nl.1','Eredivisie','Hollanda'],['en.2','Championship','İngiltere']].map(([key,name,country])=>({
-    key,name,country,code:key.slice(0,2).toUpperCase(),today:'—',eligible:'—',avgGoals:null,avgCorners:null,status:'Bekleniyor'
-  }))]
-  const extra=(key:string)=>today.some(m=>m.leagueKey===key)?[]:(calendar?.leagues[key]??[]).filter(r=>r.day===calendar?.day)
+  const LEAGUE_LIST=LEAGUES
+  const extra=(key:string)=>today.some(m=>m.leagueKey===key)?[]:(calendar?.leagues[key]??[]).filter(r=>!r.id&&r.day===calendar?.day)
   const keys = new Set([...LEAGUE_LIST.map(l=>l.key), ...today.map(m=>m.leagueKey), ...Object.keys(homeLeagues)])
   const archiveLeagues = [...keys].map(key => ({
     key,

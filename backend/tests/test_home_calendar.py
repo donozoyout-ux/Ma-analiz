@@ -55,6 +55,12 @@ def test_preview_uses_completed_scores_and_valid_halves(monkeypatch,key,native,s
         close=lambda:None,list_events=lambda **args:dict(count=len(rows),next=None,results=rows)))
     item=c.bsd_schedule(TODAY,key,preview=True)[0]
     assert item["preview"]["sample"]==[8,8]
+    from app.api.season_display import detail
+    report = detail(item['id'],key,item,{},False)
+    assert report['teams'][0]['samples']['all-5']['form']['matches']==5
+    model = detail(item['id'],key,item,{},True,enrich=False)
+    assert model["sample"]==[8,8] and model["simulation"]["trials"]==10000
+    assert len(model["meetings"])==8
     assert item["halves"]==[8,0,2]
     for row in rows[:5]:
         row["home_score"]=None

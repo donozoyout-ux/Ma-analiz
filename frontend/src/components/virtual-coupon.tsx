@@ -13,7 +13,7 @@ const tl=new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'})
 const fmt=new Intl.NumberFormat('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:4})
 const dateFmt=(ms:number)=>new Date(ms).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'})
 const money=(cents:number)=>tl.format(cents/100)
-const names:Record<string,string>={'uefa.ecl':'Konferans Ligi','uefa.el':'Avrupa Ligi','uefa.cl':'Şampiyonlar Ligi','en.pl':'Premier League','de.bl1':'Bundesliga','it.1':'Serie A','es.1':'La Liga','fr.1':'Ligue 1','be.1':'Pro League'}
+const names:Record<string,string>={'nl.1':'Eredivisie','en.2':'Championship','uefa.ecl':'Konferans Ligi','uefa.el':'Avrupa Ligi','uefa.cl':'Şampiyonlar Ligi','en.pl':'Premier League','de.bl1':'Bundesliga','it.1':'Serie A','es.1':'La Liga','fr.1':'Ligue 1','be.1':'Pro League'}
 const button='rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50 aria-pressed:border-primary aria-pressed:bg-primary/10'
 const input='min-w-0 w-full rounded-lg border bg-background px-3 py-2 text-sm'
 type Market=keyof typeof markets

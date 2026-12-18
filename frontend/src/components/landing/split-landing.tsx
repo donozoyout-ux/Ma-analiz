@@ -1,6 +1,5 @@
 'use client'
 
-import { homeLeagues } from './home-calendar'
 import { useFeed, oddsRows } from '@/lib/data'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -46,11 +45,6 @@ export function SplitLanding() {
         </div>
       </header>
 
-      <nav aria-label="Liglere hızlı erişim" className="absolute inset-x-1 bottom-1 z-20 flex justify-center gap-0.5 sm:gap-2 md:bottom-auto md:top-4 md:inset-x-auto md:left-1/2 md:-translate-x-1/2">
-        {Object.entries(homeLeagues).map(([key,name])=><Link key={key} href={'/genel-bakis?lig='+key}
-          className="whitespace-nowrap rounded-full border bg-card px-1.5 py-2 text-[10px] font-medium hover:border-primary hover:text-primary sm:px-3 sm:text-xs">{name}</Link>)}
-      </nav>
-
       <Half
         side="matches"
         chosen={chosen}
@@ -68,8 +62,8 @@ export function SplitLanding() {
         chosen={chosen}
         hovered={hovered}
         onHover={setHovered}
-        href="/oran-analizi"
-        onSelect={handleSelect('odds', '/oran-analizi')}
+        href="/oran-analizi/maclar"
+        onSelect={handleSelect('odds', '/oran-analizi/maclar')}
         className="split-in-right seam-right bg-card"
       >
         <OddsContent />
@@ -234,7 +228,7 @@ function OddsContent() {
           className="landing-rise max-w-sm text-sm leading-relaxed text-pretty text-muted-foreground md:text-base"
           style={{ '--d': '460ms' } as React.CSSProperties}
         >
-          Maç öncesi tahminlerden hesaplanan teorik oranlar. Piyasa verisi mevcut değil.
+          Maç öncesi piyasa oranlarını modelin hesapladığı oranlarla karşılaştır.
         </p>
       </div>
 

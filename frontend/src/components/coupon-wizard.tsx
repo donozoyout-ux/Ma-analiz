@@ -40,7 +40,7 @@ export function Wizard({fixtures,day,stake,setStake,apply,names,blocked}:{fixtur
     const abort=new AbortController()
     async function load(){
       try{
-        const r=await fetch('/api/v1/coupon-models?day='+day,{cache:'no-store',signal:AbortSignal.any([abort.signal,AbortSignal.timeout(30000)])})
+        const r=await fetch('/api/v1/coupon-models?day='+day,{cache:'no-store',signal:AbortSignal.any([abort.signal,AbortSignal.timeout(65000)])})
         if(!r.ok)throw Error()
         const data=await r.json()
         if(!active)return
