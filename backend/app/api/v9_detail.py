@@ -1,0 +1,227 @@
+"""Only enrich the selected fixture's verified history. No persistent writes."""
+from datetime import datetime, timezone
+from threading import Lock, Thread
+from time import sleep
+from functools import lru_cache
+from itertools import islice, zip_longest
+from os import getenv
+import json
+
+import httpx
+from app.analysis.v9 import assess, measurements, pair, side_games
+from app.analysis.v9_index import INDEX, IST
+from app.archive.versioned_archive import scope
+from app.core.config import get_settings
+from app.jobs.v74_consensus_pilot import BASE, instant, quota, MIN_REMAINING
+
+LIMIT = 420
+FIELDS = {'corners':'corner_kicks','yellow':'yellow_cards','red':'red_cards',
+          'shots':'total_shots','on_target':'shots_on_target','fouls':'fouls','offsides':'offsides'}
+
+
+def stats(raw, event):
+    if str(raw.get('event_id')) != event:
+        raise ValueError('STATS_ID')
+    out = {}
+    for prefix, block in [('',raw['stats']), ('half_',raw['stats'].get('first_half'))]:
+        if not isinstance(block,dict):
+            continue
+        for key, field in FIELDS.items():
+            counts = pair(*[(block.get(s) or {}).get(field) for s in ('home','away')])
+            if counts is not None:
+                out[prefix+key] = counts
+    return out
+
+
+def verify(g, raw):
+    league, season = scope(g.league, g.season)
+    if (str(raw['id']) != g.event or str(raw['league_id']) != league or str(raw['season_id']) != season
+            or instant(raw['event_date']) != instant(g.kickoff)
+            or (raw['home_team_id'], raw['away_team_id']) != (g.home_id, g.away_id)
+            or str(raw['status']).upper() not in ('FINISHED','FINAL','FT')
+            or pair(raw['home_score'], raw['away_score']) != g.score
+            or raw.get('extra_time_score') or raw.get('penalty_shootout') or raw.get('replaced_by')):
+        raise ValueError('EVENT_CONFLICT')
+    half = pair(raw.get('home_score_ht'),raw.get('away_score_ht'))
+    if half and all(h<=f for h,f in zip(half,g.score)):
+        return {'half_goals':half}
+    return {}
+
+
+class Pause(Exception):
+    pass
+
+
+def request(client, event, suffix):
+    with client.stream('GET', BASE+event+'/'+suffix) as r:
+        if r.status_code in (401,402,403,429):
+            raise Pause
+        r.raise_for_status()
+        try:
+            if quota(r.headers) <= MIN_REMAINING:
+                raise Pause
+        except ValueError:
+            raise Pause from None
+        buf = bytearray()
+        for block in r.iter_bytes():
+            buf.extend(block)
+            if len(buf)>2_000_000:
+                raise ValueError('SIZE')
+        return json.loads(buf)
+
+
+class Details:
+    def __init__(self):
+        self.lock = Lock()
+        self.pending = {}
+        self.cache = {}
+        self.running = False
+        self.used = 0
+        self.day = None
+
+    def worker(self):
+        try:
+            token = get_settings().bzzoiro_api_key.get_secret_value()
+            with httpx.Client(headers={'Authorization':'Token '+token},timeout=5,follow_redirects=False) as client:
+                while True:
+                    with self.lock:
+                        if not self.pending or self.used >= LIMIT:
+                            self.pending.clear()
+                            self.running = False
+                            return
+                        key = next(iter(self.pending))
+                        g = self.pending[key]
+                        self.used += 1
+                    event, suffix = key
+                    try:
+                        data = request(client,event,suffix)
+                        values = stats(data,event) if suffix else verify(g,data)
+                    except Pause:
+                        raise
+                    except Exception:
+                        values = None
+                    with self.lock:
+                        self.pending.pop(key)
+                        if event not in self.cache:
+                            self.cache[event] = {}
+                        if values is not None:
+                            self.cache[event].update(values)
+                            if not suffix and self.used+len(self.pending)<LIMIT:
+                                self.pending[event,'stats/'] = g
+                    sleep(1)
+        except Exception:
+            with self.lock:
+                self.pending.clear()
+                self.running = False
+                self.used = LIMIT
+
+    def view(self,samples):
+        if not get_settings().bzzoiro_api_key or getenv('MA_ANALIZ_V9_TECH','1') != '1':
+            return {}, 'DISABLED'
+        today = datetime.now(timezone.utc).date()
+        with self.lock:
+            if self.day!=today and not self.running:
+                self.day,self.used = today,0
+                self.cache.clear()
+            ids = set()
+            for group in zip_longest(*samples):
+                for item in group:
+                    if not item:
+                        continue
+                    g = item[0]
+                    if not g.event.isdecimal() or g.league=='tr.1':
+                        continue
+                    ids.add(g.event)
+                    if (g.event not in self.cache and len(self.pending)<80
+                            and self.used+len(self.pending)<LIMIT):
+                        self.pending[g.event,''] = g
+            if self.pending and not self.running:
+                self.running = True
+                Thread(target=self.worker,daemon=True).start()
+            active = any(e in ids for e,_ in self.pending)
+            return ({e:dict(self.cache[e]) for e in ids if e in self.cache},
+                    'LOADING' if active else 'PAUSED' if self.used>=LIMIT else 'IDLE')
+
+
+DETAIL = Details()
+
+
+@lru_cache(maxsize=96)
+def model(mid, league, cutoff, ids, size, venue, same, state):
+    games,pool,extra,_ = INDEX.snapshot
+    selected = [g for g in games if g.day<cutoff and (not same or g.league==league)]
+    samples = [list(islice(side_games(selected,p,venue),size)) for p in ids]
+    return samples, assess(mid,league,cutoff,samples,pool)
+
+
+def report(archive,mid,target,size,venue,same):
+    games,pool,extra,state = INDEX.get(archive)
+    head = dict(id=mid,state=state,base=len(games),extra=extra,day=target['date'],
+                teams=[target[k+'_team'] for k in ('home','away')])
+    if not games:
+        return head
+    ids = tuple(target[k+'_provider_team_id'] for k in ('home','away'))
+    cutoff = min(target['date'],datetime.now(IST).date().isoformat())
+    samples, output = model(mid,target['league'],cutoff,ids,size,venue,same,state)
+    additions, loading = DETAIL.view(samples)
+    metrics = [measurements(s,additions) for s in samples]
+    return dict(**head,**output,metrics=metrics,technical=loading,cutoff=cutoff,
+                latest=games[0].day,training=False,publishable=False)
+
+
+from datetime import date
+from fastapi import HTTPException
+from app.api.cup_fixture_display import approved as approved_cup, extend_report
+from app.api.daily_prediction import nearby_fixtures
+from app.api.r2_daily_bulletin import DOMESTIC_LEAGUES
+from app.archive import v72_views
+from app.archive.versioned_archive import CUPS
+from app.jobs.european_league_r2 import source_block
+from app.storage import v6610
+
+
+def _daily_target(match_id, day, now):
+    report = nearby_fixtures(day, now)
+    if not any(r["id"] == match_id for r in report["matches"]):
+        report = extend_report(report, day, now)
+    selected = [r for r in report["matches"] if r["id"] == match_id and r["date"] == day.isoformat()
+                and not r.get("schedule_conflict")]
+    if len(selected) != 1:
+        raise HTTPException(404, "VERIFIED_FIXTURE_NOT_FOUND")
+    fixture = selected[0]
+    league = fixture["league_id"]
+    if league in CUPS:
+        if not v6610.enabled() or not approved_cup(fixture):
+            raise HTTPException(403, "BLOCKED_SOURCE_SCOPE")
+    elif league not in DOMESTIC_LEAGUES or source_block(league, fixture["season"]):
+        raise HTTPException(403, "BLOCKED_SOURCE_SCOPE")
+    target = {"league": league, "date": day.isoformat()}
+    for side in ("home", "away"):
+        name = fixture[side + "_team"]
+        native = fixture.get(side+"_provider_team_id")
+        if v6610.enabled() and fixture.get("source") == "bzzoiro" and native:
+            target[side+"_provider_team_id"] = native
+            target[side+"_team"] = name
+            continue
+        raise HTTPException(409, "TEAM_ID_UNAVAILABLE")
+    if target["home_provider_team_id"] == target["away_provider_team_id"]:
+        raise HTTPException(409, "AMBIGUOUS_TEAM")
+    return target, fixture
+
+
+def match_insights(match_id: str, day: date | None = None, size: int = 10,
+                   venue: str = 'all', competition: str = 'all'):
+    from app.api.local_archive import _candidate, visible_archive_match
+    from app.api.v751_history_coverage import BASE_PIN
+    if size not in (5,10,20) or venue not in ('all','home','away') or competition not in ('all','same'):
+        raise HTTPException(422,'FILTER')
+    archive = _candidate()
+    if not archive or archive.pin != BASE_PIN:
+        raise HTTPException(503,'INDEX_UNAVAILABLE')
+    if day is None:
+        target = v72_views.adapt(visible_archive_match(match_id))
+    else:
+        target, fixture = _daily_target(match_id, day, datetime.now(IST))
+        if fixture.get('status') in ('CANCELLED','CANCELED','POSTPONED','UNCONFIRMED','REPLACED'):
+            raise HTTPException(409,'FIXTURE_UNAVAILABLE')
+    return report(archive,match_id,target,size,venue,competition=='same')

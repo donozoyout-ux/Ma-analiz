@@ -1,14 +1,14 @@
-"""Bounded, display-only UEFA fixture fallback for the signed R2 web view.
+"""Bounded, display-only fixture fallback for the signed R2 web view.
 
 Never writes R2, changes signed state, uses SQL, or creates predictions.
-Only the reviewed Bzzoiro cup season and stable provider identities are accepted.
+Only the reviewed Bzzoiro season and stable provider identities are accepted.
 """
 from datetime import timedelta, timezone
 from threading import Lock
 from time import monotonic
 from uuid import NAMESPACE_URL, uuid5
 
-from app.archive.versioned_archive import CUPS
+from app.archive.versioned_archive import CUPS, scope
 from app.core.config import get_settings
 from app.providers.base import ProviderRateLimited, ProviderAuthError, ProviderAccessRestricted
 from app.providers.bzzoiro import BzzoiroProvider
@@ -16,13 +16,15 @@ from app.storage.r2_daily import IST, instant
 
 SEASON = "2026-2027"
 NAMES = {"uefa.cl": "Şampiyonlar Ligi", "uefa.el": "Avrupa Ligi", "uefa.ecl": "Konferans Ligi"}
+NAMES.update({"be.1":"Pro League","de.bl1":"Bundesliga","en.pl":"Premier League",
+              "es.1":"La Liga","it.1":"Serie A","fr.1":"Ligue 1"})
 LIVE = {"LIVE", "IN_PLAY", "IN_PROGRESS", "1ST_HALF", "2ND_HALF", "HT", "HALFTIME", "EXTRA_TIME", "PENALTIES"}
 FINAL = {"FINISHED", "FINAL", "FT"}
 OTHER = {"SCHEDULED", "NOT_STARTED", "POSTPONED", "REPLACED", "CANCELLED", "CANCELED"}
 BASE = "https://sports.bzzoiro.com/api/v2/"
 TTL = 6 * 3600
 FAILURE_TTL = 900
-BUDGET = 12
+BUDGET = 36
 
 
 def match_id(native):
@@ -38,7 +40,9 @@ def approved(row):
     """Check a cup row's provider identity, season, IDs and Istanbul date."""
     try:
         league = row["league_id"]
-        _, season = CUPS[league]
+        if league not in NAMES:
+            return False
+        _, season = scope(league,SEASON)
         native = str(row["source_match_id"])
         teams = [row[s+"_provider_team_id"] for s in ("home", "away")]
         return (row["source"] == "bzzoiro" and row["season"] == SEASON
@@ -51,7 +55,7 @@ def approved(row):
 
 
 def collect(provider, league, today, now):
-    native, native_season = CUPS[league]
+    native, native_season = scope(league,SEASON)
     end = today + timedelta(days=6)
     page = provider.list_events(league_id=native, season_id=native_season,
                                 date_from=today-timedelta(days=1), date_to=end, limit=200)
@@ -143,7 +147,7 @@ CACHE = CupDisplayCache()
 
 
 def extend_report(report, day, now, *, cache=None, only=None):
-    """Preserve signed observations; only fill missing UEFA display scopes."""
+    """Preserve signed observations; only fill missing approved display scopes."""
     from app.storage.v6610 import enabled
     if not enabled():
         return report
@@ -155,7 +159,9 @@ def extend_report(report, day, now, *, cache=None, only=None):
     present = {row.get("league_id") for row in rows}
     ids = {row["id"] for row in rows}
     failures = list(report.get("failures", []))
-    for league in CUPS:
+    for league in (CUPS if cache is not CACHE else NAMES):
+        if any(b.get("league_id")==league for b in report.get("blocked_leagues", [])):
+            continue
         if league in present or (only is not None and league != only):
             continue
         observed = cache.load(today, league, now)

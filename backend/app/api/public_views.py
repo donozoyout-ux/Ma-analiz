@@ -46,6 +46,12 @@ def allowed(path, params):
     if path == "h2h":
         return (set(params) <= H2H and bool(MATCH.fullmatch("local-archive/"+params.get("match_id","")))
                 and {"home_team","away_team","league","as_of"} <= set(params))
+    if path.endswith('/insights') and MATCH.fullmatch(path[:-9]):
+        return (set(params) <= {'day','size','venue','competition'}
+                and ('day' not in params or in_week(params['day']))
+                and params.get('size','10') in ('5','10','20')
+                and params.get('venue','all') in ('all','home','away')
+                and params.get('competition','all') in ('all','same'))
     if MATCH.fullmatch(path):
         return not params or (set(params) == {"day"} and in_week(params["day"]))
     return False
@@ -68,7 +74,7 @@ def display(path, body):
                     partitions=[pick(p, "league season updated counts blocked") for p in body["partitions"]])
     if path == "fixtures/daily":
         result=dict(matches=[pick(r, "id date league_id league_name status kickoff_time kickoff_utc "
-                                  "home_team away_team score regulation source_observed_at schedule_conflict live_score_status live_score_observed_at display_only")
+                                  "home_team away_team score regulation source_observed_at schedule_conflict live_score_status live_score_observed_at display_only minute ht live_stats")
                              for r in body["matches"]])
         # A daily snapshot is not a certified complete calendar.
         leagues = ("de.bl1","en.pl","es.1","it.1","fr.1","be.1","tr.1","uefa.cl","uefa.el","uefa.ecl")
@@ -106,6 +112,9 @@ def display(path, body):
         result["matches"] = [pick(r, "date kickoff_utc home_team away_team home_score away_score "
                                       "venue competition season referee") for r in body["matches"]]
         return result
+    if path.endswith('/insights') and MATCH.fullmatch(path[:-9]):
+        return pick(body, 'id state base extra day teams power sample eligible similar simulation '
+                          'nearest_outcomes benchmark metrics technical cutoff latest training publishable')
     if MATCH.fullmatch(path):
         result = pick(body, "id day manifest source analysis_kind teams")
         history = body.get("odds_history")
@@ -135,6 +144,18 @@ async def serve(request, call_next):
     route = path[len(ROOT):]
     if not allowed(route, request.query_params):
         return JSONResponse({"detail":"DISPLAY_SCOPE_ONLY"}, status_code=403)
+    if route.endswith("/insights"):
+        from starlette.concurrency import run_in_threadpool
+        from app.api.v9_detail import match_insights
+        from fastapi import HTTPException
+        params = request.query_params
+        try:
+            data = await run_in_threadpool(match_insights, route.split('/')[1],
+                date.fromisoformat(params["day"]) if "day" in params else None,
+                int(params.get("size",10)),params.get("venue","all"),params.get("competition","all"))
+        except HTTPException as exc:
+            return JSONResponse({"detail":"MATCH_UNAVAILABLE"},status_code=exc.status_code)
+        return JSONResponse(display(route,data),headers={"Cache-Control":"private, no-store"})
     response = await call_next(request)
     if response.status_code != 200 or request.method != "GET":
         return response

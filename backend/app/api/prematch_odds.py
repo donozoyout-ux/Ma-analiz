@@ -98,6 +98,7 @@ class DisplayOdds:
         self.pending = {}
         self.current = None
         self.cache = {}
+        self.history = {}
         self.day = None
         self.used = 0
         self.paused = False
@@ -107,6 +108,7 @@ class DisplayOdds:
         day = now.astimezone(timezone.utc).date()
         if day != self.day:
             self.day, self.used, self.paused = day, 0, False
+        self.history = {k:v for k,v in self.history.items() if k[1]>now}
         self.cache = {k:v for k,v in self.cache.items() if v[0] > now}
 
     def take(self, now):
@@ -142,6 +144,16 @@ class DisplayOdds:
                         entry = (utcnow()+COLD_RETRY, None)
                     with self.lock:
                         if entry is not None:
+                            data = entry[1]
+                            if data:
+                                last = data['latest']
+                                prior = self.history.get(key)
+                                if prior and instant(last['provider_last_polled_at']) > instant(prior['latest']['provider_last_polled_at']):
+                                    data.update(first=prior['first'], observations=prior['observations']+1,
+                                                distinct_polls=prior['distinct_polls']+1)
+                                elif prior:
+                                    entry = entry[0], prior
+                                self.history[key] = entry[1]
                             self.cache[key] = entry
                         self.paused = stop
                         self.current = None
