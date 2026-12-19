@@ -45,7 +45,7 @@ test('saved simulation checks actual verified selection rather than top model pi
 })
 
 const paper=await moduleUrl('../src/lib/paper-coupon.ts',{"'./odds-list'":JSON.stringify(odds)})
-const { moneyInput, decimalOdds, availableFixtures, makePick, estimate, balance, addTicket, readWallet, settleWallet, accuracy, chance, combine, ratedRows, chronologicalExample }=await import(await moduleUrl('../src/lib/virtual-wallet.ts',{"'./paper-coupon'":JSON.stringify(paper),"'./odds-list'":JSON.stringify(odds)}))
+const { addCredit, funded, moneyInput, decimalOdds, availableFixtures, makePick, estimate, balance, addTicket, readWallet, settleWallet, accuracy, chance, combine, ratedRows, chronologicalExample }=await import(await moduleUrl('../src/lib/virtual-wallet.ts',{"'./paper-coupon'":JSON.stringify(paper),"'./odds-list'":JSON.stringify(odds)}))
 test('virtual wallet separates user-entered scenario odds from verified market observations',()=>{
   const f=fixture('a')
   assert.equal(makePick(f,'1X2',0,now),null)
@@ -148,4 +148,21 @@ test('model filters reject small samples and bad counts, no duplicate match',()=
   assert.equal(combine(groups,3,5).length,0)
   assert.equal(ratedRows(fs,[{...ms[0],sample:[4,10]}],now).length,0)
   assert.equal(ratedRows(fs,[{...ms[0],simulation:{...ms[0].simulation,outcomes:[99,0,1]}}],now).length,0)
+})
+
+test('repeat virtual credits preserve existing tickets, zero balance and net results',()=>{
+  const first=addCredit(readWallet(null),10000)
+  const p=makePick(fixture('a'),'1X2',0,now,'1.80')
+  const old=addTicket(first,{id:'v1',createdAt:now,stake:10000,picks:[p],result:'pending'})
+  assert.equal(balance(old),0)
+  const next=addCredit(addCredit(old,moneyInput('25,50')),100)
+  assert.deepEqual(next.tickets,old.tickets)
+  assert.equal(balance(next),2650)
+  assert.equal(balance(next)+10000-funded(next),0)
+  assert.deepEqual(readWallet(JSON.stringify(next)),next)
+  const lost={...next,tickets:[{...next.tickets[0],result:'lost'}]}
+  const topped=addCredit(lost,10000)
+  assert.equal(balance(topped)-funded(topped),-10000)
+  for(const bad of [0,-1,1.5,NaN,100000001])assert.equal(addCredit(next,bad),null)
+  assert.equal(readWallet(JSON.stringify({...next,added:-1})),null)
 })

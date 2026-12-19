@@ -6,7 +6,7 @@ import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
 import { dayKey, read } from '@/lib/data'
 import { watchFixtureOdds } from '@/lib/fixture-odds'
 import { markets, type Fixture, type Publication } from '@/lib/paper-coupon'
-import { addTicket, availableFixtures, balance, chronologicalExample, decimalOdds, emptyWallet, estimate, makePick, moneyInput, readWallet, settleWallet, type Pick, type Wallet } from '@/lib/virtual-wallet'
+import { addCredit, funded, addTicket, availableFixtures, balance, chronologicalExample, decimalOdds, emptyWallet, estimate, makePick, moneyInput, readWallet, settleWallet, type Pick, type Wallet } from '@/lib/virtual-wallet'
 
 const key='mac-analisti-virtual-wallet-v1'
 const tl=new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'})
@@ -34,6 +34,7 @@ export default function VirtualCoupon(){
   const [wallet,setWallet]=useState<Wallet>(emptyWallet)
   const [ready,setReady]=useState(false)
   const [notice,setNotice]=useState('')
+  const [creditNotice,setCreditNotice]=useState('')
   const [starting,setStarting]=useState('')
   const [stake,setStake]=useState('')
   const [selected,setSelected]=useState<Pick[]>([])
@@ -143,12 +144,13 @@ export default function VirtualCoupon(){
     setSelected(prev=>[...prev.filter(s=>s.id!==p.id&&s.kickoff>now),p].slice(0,5))
     setEditor(null);setNotice('')
   }
-  function start(){
+  function credit(){
     const amount=moneyInput(starting)
     if(amount===null)return
-    if(changeWallet(w=>w.initial===0&&!w.tickets.length?{initial:amount,tickets:[]}:null)){
-      setStarting('');setNotice('Sanal başlangıç bakiyesi oluşturuldu.')
-    }
+    if(changeWallet(w=>addCredit(w,amount))){
+      setStarting('')
+      setCreditNotice(money(amount)+' sanal bakiye eklendi.')
+    }else setCreditNotice('Sanal bakiye eklenemedi. Tarayıcı depolamasını ve kayıt sınırını kontrol edin.')
   }
   function save(){
     const stamp=Date.now()
@@ -169,13 +171,23 @@ export default function VirtualCoupon(){
   return <div className="flex flex-col gap-5">
     <PageHeader eyebrow="Sanal TL · Yerel simülasyon" title="Kupon simülasyonu" description="Maçları ve oranları seçerek varsayımsal sonuçları hesaplayın. Sanal TL gerçek para değildir; satın alma, yatırma veya çekme yoktur."/>
     <div className="grid gap-3 sm:grid-cols-3">
-      {[['Kullanılabilir sanal bakiye',remaining],['Bekleyen kupon tutarı',locked],['Sonuçlanmış net değişim',remaining+locked-wallet.initial]].map(([label,value])=><Panel key={label} className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{money(Number(value))}</p></Panel>)}
+      {[['Kullanılabilir sanal bakiye',remaining],['Bekleyen kupon tutarı',locked],['Sonuçlanmış net değişim',remaining+locked-funded(wallet)]].map(([label,value])=><Panel key={label} className="p-4"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-semibold tabular-nums">{money(Number(value))}</p></Panel>)}
     </div>
-    {ready&&wallet.initial===0&&<Panel className="p-4"><div className="flex flex-wrap items-end gap-3">
-      <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium">Başlangıç sanal TL bakiyesi
-        <input className={input} inputMode="decimal" placeholder="Örn. 1000" value={starting} onChange={e=>setStarting(e.target.value)}/>
-      </label><button className={button} disabled={moneyInput(starting)===null} onClick={start}>Sanal bakiye oluştur</button>
-    </div><p className="mt-2 text-xs text-muted-foreground">Yalnızca bu tarayıcıda bir kez tanımlanır; herhangi bir ödeme yapılmaz.</p></Panel>}
+    {ready ? <Panel className="p-4">
+      <form className="flex flex-wrap items-end gap-3" onSubmit={event=>{event.preventDefault();credit()}}>
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm font-medium">
+          {wallet.initial ? 'Eklenecek sanal TL' : 'Başlangıç sanal TL bakiyesi'}
+          <input className={input} inputMode="decimal" placeholder="Örn. 1000" value={starting}
+            onChange={e=>{setStarting(e.target.value);setCreditNotice('')}} />
+        </label>
+        <button className={button} type="submit" disabled={moneyInput(starting)===null}>
+          {wallet.initial ? 'Sanal bakiye ekle' : 'Sanal bakiye oluştur'}
+        </button>
+      </form>
+      <p className="mt-2 text-xs text-muted-foreground">Toplam eklenen {money(funded(wallet))} · Yalnızca bu tarayıcıda saklanır.</p>
+      <p role="status" className="text-sm">{starting && moneyInput(starting)===null
+        ? '0,01 ile 1.000.000 arasında bir tutar girin. Binlik ayırıcı kullanmayın.' : creditNotice}</p>
+    </Panel> : <p role="status">{notice || 'Sanal bakiye okunuyor…'}</p>}
     <div className="flex flex-wrap items-center gap-2">
       {[0,1].map(n=><button className={button} key={n} aria-pressed={offset===n} onClick={()=>{initialDay.current=false;setOffset(n)}}>{n===0?'Bugün':'Yarın'}</button>)}
       <button className={button} onClick={()=>setAttempt(n=>n+1)}>Veriyi yenile</button>
@@ -244,7 +256,7 @@ export default function VirtualCoupon(){
             <div className="flex justify-between"><dt>Tümü tutarsa net fark</dt><dd>{calculation?money(calculation.net):'—'}</dd></div>
             <div className="flex justify-between"><dt>Tutmazsa sanal kayıp</dt><dd>{calculation?money(-cents!):'—'}</dd></div>
           </dl>
-          {cents!==null&&cents>remaining&&<p className="text-xs text-muted-foreground">Sanal bakiye yetersiz. Önce başlangıç bakiyesi oluşturun.</p>}
+          {cents!==null&&cents>remaining&&<p className="text-xs text-muted-foreground">Sanal bakiye yetersiz. Sayfanın üstünden sanal bakiye ekleyebilirsiniz.</p>}
           <div className="flex flex-wrap gap-2"><button className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-40" disabled={!ready||!calculation||cents===null||cents>remaining||wallet.tickets.length>=50} onClick={save}>Sanal kuponu kaydet</button><button className={button} onClick={()=>{setSelected([]);setEditor(null)}}>Temizle</button></div>
           <p className="text-xs text-muted-foreground">Hesap vergi ve gerçek bahis kurallarını içermez. Oran gözlemleri güncel İddaa teklifi değildir. İmzalı değerlendirme veya kimliği eşleşen Bzzoiro maç sonu skoru gerekir. Korner ve kart seçimleri yalnızca doğrulanmış arşivle sonuçlanır.</p>
         </div>

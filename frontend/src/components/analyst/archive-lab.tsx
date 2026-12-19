@@ -1,5 +1,6 @@
 'use client'
 
+import { analysisKey, loadAnalysis, saveAnalysis } from '@/lib/analysis-cache'
 import { useEffect, useState } from 'react'
 import { Panel, PanelHeader } from '@/components/ds/panel'
 import { ConsensusHistory } from '@/components/match/consensus-history'
@@ -148,7 +149,7 @@ function Technical({data:d}:{data:Model}){
 
 export function useArchiveModel(match:Match|undefined,size:string,venue:string){
   const [scope,setScope]=useState('all')
-  const [data,setData]=useState<{path:string;value:Model}>()
+  const [data,setData]=useState<{path:string;value:Model;cached?:boolean}>()
   const [failed,fail]=useState(false)
   const [attempt,retry]=useState(0)
   const query=new URLSearchParams({size,venue,competition:scope})
@@ -156,8 +157,24 @@ export function useArchiveModel(match:Match|undefined,size:string,venue:string){
   const path='/api/v1/local-archive/'+encodeURIComponent(match?.id??"")+'/insights?'+query
   useEffect(()=>{
     if(!match)return
-    let active=true, timer:number|undefined, tries=0
+    const cacheKey = analysisKey(match, path)
+    const cached = loadAnalysis<Model>(cacheKey, m =>
+      m.id === match.id && m.day === match.iso && m.teams[0] === match.home.name &&
+      m.teams[1] === match.away.name && m.state === 'READY' && m.technical === 'IDLE' &&
+      m.metrics.length === 2 && m.power.length === 2 && m.sample.length === 2)
+    if (cached) {
+      setData({path,value:cached,cached:true})
+      fail(false)
+      return
+    }
+    let active=true, timer:number|undefined
     const abort=new AbortController()
+    const deadline=window.setTimeout(()=>{
+      active=false
+      abort.abort()
+      window.clearTimeout(timer)
+      fail(true)
+    }, 90000)
     setData(undefined)
     fail(false)
     async function poll(){
@@ -169,17 +186,24 @@ export function useArchiveModel(match:Match|undefined,size:string,venue:string){
         if(!match||d.id!==match.id||d.day!==match.iso||d.teams[0]!==match.home.name||d.teams[1]!==match.away.name||d.state==='ERROR')throw Error()
         setData({path,value:d})
         if(['LOADING','EXPANDING'].includes(d.state)||d.technical==='LOADING'){
-          if(++tries>50)fail(true)
-          else timer=window.setTimeout(poll,d.base?4500:2000)
+          timer=window.setTimeout(poll,d.base?4500:2000)
+        } else {
+          window.clearTimeout(deadline)
+          if (d.state === 'READY' && d.technical === 'IDLE' && d.simulation &&
+              d.metrics?.length === 2 && d.metrics.every(m => m.corners?.n >= 5 && m.cards?.n >= 5))
+            saveAnalysis(cacheKey,match.kickoff,d)
         }
-      }catch{if(active)fail(true)}
+      }catch{
+        window.clearTimeout(deadline)
+        if(active)fail(true)
+      }
     }
     void poll()
-    return ()=>{active=false;abort.abort();window.clearTimeout(timer)}
-  },[path,attempt,match?.home.name,match?.away.name,match?.id,match?.iso])
+    return ()=>{active=false;abort.abort();window.clearTimeout(timer);window.clearTimeout(deadline)}
+  },[path,attempt,match?.home.name,match?.away.name,match?.id,match?.iso,match?.kickoff,match?.leagueKey])
   const d=match && data?.path===path && data.value.metrics && data.value.day===match.iso &&
     data.value.teams[0]===match.home.name && data.value.teams[1]===match.away.name ? data.value : undefined
-  return {d,scope,setScope,failed,retry}
+  return {d,scope,setScope,failed,retry,cached:!!d && data?.cached===true}
 }
 
 export function ArchiveLab({match,history,size,venue,changeSize,changeVenue,archive}:{archive:ReturnType<typeof useArchiveModel>;match:Match;history?:OddsHistory;size:string;venue:string;changeSize:(v:string)=>void;changeVenue:(v:string)=>void}){
@@ -197,8 +221,8 @@ export function ArchiveLab({match,history,size,venue,changeSize,changeVenue,arch
       {d&&<>
         <div className="flex flex-wrap gap-1">{tabs.map((t,i)=><button key={t} aria-pressed={tab===i} onClick={()=>setTab(i)} className={'rounded-lg px-3 py-2 text-xs font-medium '+(tab===i?'bg-primary text-primary-foreground':'hover:bg-muted')}>{t}</button>)}</div>
         <p className={muted}>Takım profili için {fmt(d.base)} kimlikli maç, benzerlik ve model testi için ayrıca {fmt(d.extra)} skor kaydı tarandı. {d.cutoff} ve sonrası dışarıda.
-        {d.state==='EXPANDING'?' Ek skor arşivi yükleniyor…':d.state!=='READY'?' Ek skor arşivi kullanılamadı.':''}
-        {d.technical==='LOADING'?' Devre ve maç istatistikleri tamamlanıyor…':d.technical!=='IDLE'?' Ek istatistiklere erişim sınırlı.':''}</p>
+        {!failed && (d.state==='EXPANDING'?' Ek skor arşivi yükleniyor…':d.state!=='READY'?' Ek skor arşivi kullanılamadı.':'')}
+        {!failed && (d.technical==='LOADING'?' Devre ve maç istatistikleri tamamlanıyor…':d.technical!=='IDLE'?' Ek istatistiklere erişim sınırlı.':'')}</p>
         {tab===0&&<><SeasonCard data={d}/><Summary data={d}/></>}
         {tab===1&&<Technical data={d}/>}
         {tab===2&&<div className="space-y-3">

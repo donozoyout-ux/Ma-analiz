@@ -6,11 +6,13 @@ import { LineChart } from 'lucide-react'
 import { PageHeader } from '@/components/ds/panel'
 import { StatCard, StatGrid, StatusPill } from '@/components/ds/status'
 import { useFeed } from '@/lib/data'
+import { overviewPreview, useFixtureModels } from '@/lib/fixture-preview'
 import { MatchCenter } from '@/components/match/match-center'
 
 export default function MatchCenterPage() {
   const [week, loadWeek] = useState(false)
   const { matches, today, tomorrow, loaded, failed, weekTotal } = useFeed(true, week)
+  const models = useFixtureModels()
   const live = today.filter((m) => m.status === 'canli').length
   const done = today.filter((m) => m.status === 'tamamlandi').length
   return (
@@ -47,7 +49,7 @@ export default function MatchCenterPage() {
           hint="Veri bekleniyor"
         />
       </StatGrid>
-      <MatchCenter matches={matches} onWeek={() => loadWeek(true)} />
+      <MatchCenter matches={matches.map(m => overviewPreview(m, models))} onWeek={() => loadWeek(true)} />
     </div>
   )
 }

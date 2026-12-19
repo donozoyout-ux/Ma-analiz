@@ -9,7 +9,7 @@ export type Pick = {
   market: keyof typeof markets; index: number; odds: number; source: 'observed' | 'manual'; observedAt: string | null
 }
 export type Ticket = {id:string; createdAt:number; stake:number; picks:Pick[]; result:'pending'|'won'|'lost'}
-export type Wallet = {initial:number; tickets:Ticket[]}
+export type Wallet = {initial:number; added?:number; tickets:Ticket[]}
 export const emptyWallet:Wallet={initial:0,tickets:[]}
 export const MAX_AMOUNT=100_000_000 // kuruş
 const MAX_RETURN=1_000_000_000_000
@@ -70,8 +70,19 @@ export function estimate(picks:Pick[],stake:number,now:number){
   if(!Number.isSafeInteger(gross)||gross>MAX_RETURN)return null
   return {totalOdds:Number(numerator)/Number(denominator),gross,net:gross-stake}
 }
+// Leave headroom for 50 maximum ticket returns and the initial credit.
+const MAX_ADDED = Number.MAX_SAFE_INTEGER - 50 * MAX_RETURN - MAX_AMOUNT
+export function funded(w:Wallet) {
+  return w.initial + (w.added ?? 0)
+}
+export function addCredit(w:Wallet, amount:number):Wallet|null {
+  if (!Number.isSafeInteger(amount) || amount <= 0 || amount > MAX_AMOUNT) return null
+  if (!w.initial && !w.tickets.length) return {...w,initial:amount}
+  const added = (w.added ?? 0) + amount
+  return added <= MAX_ADDED ? {...w,added} : null
+}
 export function balance(w:Wallet){
-  return w.initial+w.tickets.reduce((sum,t)=>sum-t.stake+(t.result==='won'?(estimate(t.picks,t.stake,t.createdAt)?.gross??0):0),0)
+  return funded(w)+w.tickets.reduce((sum,t)=>sum-t.stake+(t.result==='won'?(estimate(t.picks,t.stake,t.createdAt)?.gross??0):0),0)
 }
 export function readWallet(raw:string|null):Wallet|null {
   if(raw===null)return {initial:0,tickets:[]}
@@ -80,6 +91,7 @@ export function readWallet(raw:string|null):Wallet|null {
     const w=JSON.parse(raw) as Wallet
     if(!w||!Number.isSafeInteger(w.initial)||w.initial<0||w.initial>MAX_AMOUNT||!Array.isArray(w.tickets)||w.tickets.length>50
       ||new Set(w.tickets.map(t=>t?.id)).size!==w.tickets.length)return null
+    if(w.added!==undefined && (!Number.isSafeInteger(w.added)||w.added<0||w.added>MAX_ADDED))return null
     if(w.tickets.some(t=>!t||typeof t.id!=='string'||!Number.isFinite(t.createdAt)||!Array.isArray(t.picks)
       ||t.picks.some(p=>!p)||!['pending','won','lost'].includes(t.result)||!estimate(t.picks,t.stake,t.createdAt)))return null
     return balance(w)>=0?w:null

@@ -1,6 +1,9 @@
 """Read-only detail for verified calendar fixtures. Never extend the signed ledger."""
 from datetime import datetime
 from itertools import islice
+from threading import Lock
+
+_MODEL_LOCKS = [Lock() for _ in range(16)]
 
 from app.analysis.v9 import assess, measurements, side_games, oriented, examples
 from app.api.cup_fixture_display import IST, SEASON, match_id
@@ -28,7 +31,9 @@ def profile(games, team, name):
             values = {}
             for key,field,label in (("goals","own","Atılan gol"),("goals","against","Yenilen gol"),
                                     ("half_goals","own","İlk yarı gol"),("second_goals","own","İkinci yarı gol"),
-                                    ("corners","own","Korner"),("cards","total","Tüm kartlar")):
+                                    ("corners","own","Korner"),("half_corners","own","İlk yarı korner"),
+                                    ("yellow","own","Sarı kart"),("red","own","Kırmızı kart"),
+                                    ("cards","total","Tüm kartlar")):
                 m = metrics.get(key,{})
                 values[label] = dict(average=m.get(field),sample_size=m.get("n",0))
             samples[f"{venue}-{size}"] = dict(form=dict(matches=len(scores),wins=form.count("W"),form=form),
@@ -51,14 +56,27 @@ def lookup(mid, day):
 def detail(mid, league, item, query, insights, enrich=True):
     games, ids, native, season, event = item["_context"]
     teams = [item["home"], item["away"]]
+    from app.api.v9_detail import DETAIL
     if not insights:
-        return dict(id=mid,source="Bzzoiro",teams=[profile(games,t,n) for t,n in zip(ids,teams)])
+        state = "IDLE"
+        if enrich and league == "en.2" and item["day"] == str(datetime.now(IST).date()):
+            # Only today's requested Championship profiles. Same queue, quota and identity checks.
+            recent = [list(islice(side_games(games, t, "all"), 6)) for t in ids]
+            _, state = DETAIL.view(recent)
+        return dict(id=mid, source="Bzzoiro", technical=state,
+                    teams=[profile(games,t,n) for t,n in zip(ids,teams)])
     size, venue = int(query.get("size",10)), query.get("venue","all")
     samples = [list(islice(side_games(games,t,venue),size)) for t in ids]
-    pool = list(examples([(g.day,g.home,g.away,*g.score,g.home_id,g.away_id) for g in games],league))
     cutoff = str(datetime.now(IST).date())
-    model = assess(mid,league,cutoff,samples,pool[::-1])
-    from app.api.v9_detail import DETAIL
+    # Each calendar item belongs to one verified schedule snapshot, replaced on refresh.
+    # Cache only the score model. Measurements must see new observations on every poll.
+    key = (mid, league, cutoff, tuple(ids), size, venue)
+    with _MODEL_LOCKS[hash(mid) % len(_MODEL_LOCKS)]:
+        models = item.setdefault("_models", {})
+        if key not in models:
+            pool = list(examples([(g.day,g.home,g.away,*g.score,g.home_id,g.away_id) for g in games],league))
+            models[key] = assess(mid,league,cutoff,samples,pool[::-1])
+        model = dict(models[key])
     extras,technical = DETAIL.view(samples) if enrich else ({}, "IDLE")
     model.update(id=mid,teams=teams,day=item["day"],cutoff=cutoff,base=len(games),extra=0,
                  state="READY",technical=technical,metrics=[measurements(s,extras) for s in samples],

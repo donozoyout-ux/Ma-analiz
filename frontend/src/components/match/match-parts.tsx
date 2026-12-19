@@ -1,3 +1,4 @@
+import { singlePick } from '@/lib/single-pick'
 import Link from 'next/link'
 import { ArrowUpRight } from 'lucide-react'
 import type { Eligibility, Match } from '@/lib/data'
@@ -44,9 +45,23 @@ function TeamLine({ name, short, form, score, logoUrl }: { name: string; short: 
 function average(values:(number|null)[],divisor=1){
   // -1 sentinel from backend = missing data, not zero; real 0 preserved
   const [a,b]=values
-  if (a===null||b===null) return null
-  if (a===0&&b===0) return "0.0"
+  if (a==null||b==null||!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<0) return null
   return ((a+b)/divisor).toLocaleString('tr-TR',{minimumFractionDigits:1,maximumFractionDigits:1})
+}
+
+export function FeaturedPick({ match }: { match: Parameters<typeof singlePick>[0] & { experimental?: boolean } }) {
+  if (match.status !== 'yaklasan' || match.score || !(match.kickoff > Date.now())) return null
+  const pick = singlePick(match)
+  if (!pick) return <p className="text-xs text-muted-foreground">Tahmin için model verisi bekleniyor</p>
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-left">
+      <div className="min-w-0 whitespace-normal">
+        <div className="text-[11px] font-medium text-muted-foreground">Model tahmini{match.experimental ? ' · Deneysel' : ''}</div>
+        <strong className="text-sm text-foreground">{pick.label}</strong>
+      </div>
+      <span className="shrink-0 text-lg font-bold tabular-nums text-primary">%{pick.percent}</span>
+    </div>
+  )
 }
 
 export function MatchCard({ match, overview=false }: { match: Match; overview?:boolean }) {
@@ -54,11 +69,12 @@ export function MatchCard({ match, overview=false }: { match: Match; overview?:b
   const cards=average(match.cardAverages??[],2)
   const message=match.reportState==='pending'?'İstatistikler yükleniyor…':
     match.reportState==='failed'?'Maç raporu alınamadı':
+    (!corners||!cards) && match.technicalState==='PAUSED'?'Ek istatistikler şu anda alınamıyor':
     (!corners||!cards)
       ? 'Yetersiz veri: takım başına 5+ maç istatistiği ölçülemedi'
       : null
   return (
-    <article className="cursor-pointer flex flex-col gap-3 rounded-xl border bg-card/80 p-4 transition-colors hover:border-primary/30"
+    <article data-fixture-id={match.id} className="cursor-pointer flex flex-col gap-3 rounded-xl border bg-card/80 p-4 transition-colors hover:border-primary/30"
                     onClick={(event) => {
                       if (!(event.target as HTMLElement).closest('a,button')) event.currentTarget.querySelector('a')?.click()
                     }}>
@@ -76,10 +92,11 @@ export function MatchCard({ match, overview=false }: { match: Match; overview?:b
         <TeamLine {...match.away} score={match.score?.[1]} />
       </div>
 
+      <FeaturedPick match={match} />
       {overview && <div className="space-y-1 text-xs text-muted-foreground" aria-live="polite">
         {match.status==='canli'&&!match.score&&<p>Canlı skor bekleniyor</p>}
         {match.model==='Simülasyon' && <p>Maç öncesi simülasyon · 10.000 deneme</p>}
-        {!match.probs && <p>{match.kickoff<=Date.now()?'Kayıtlı maç öncesi tahmin yok':'Model önizlemesi henüz yok'}</p>}
+        {!match.probs && match.kickoff<=Date.now() && <p>Kayıtlı maç öncesi tahmin yok</p>}
         {message && <p>{message}</p>}
       </div>}
       <ProbabilityBar

@@ -49,6 +49,18 @@ export default function AnalystPage({
   const data = fixture && result?.id === fixture.id ? result : undefined
   const activeFixture = fixture && data && fixture.status !== 'ertelendi' ? fixture : undefined
   const archiveModel = useArchiveModel(activeFixture,size,venue)
+  // The initial calendar profile predates the selected game's technical enrichment.
+  const technical = archiveModel.d?.technical
+  const [refreshError, setRefreshError] = useState(false)
+  useEffect(() => {
+    setRefreshError(false)
+    if (archiveModel.cached || !activeFixture?.calendarFixture || !['IDLE', 'PAUSED'].includes(technical ?? '')) return
+    let active = true
+    reportFor(activeFixture, true)
+      .then(profile => { if (active) setResult(profile) })
+      .catch(() => { if (active) setRefreshError(true) })
+    return () => { active = false }
+  }, [activeFixture?.id, activeFixture?.iso, activeFixture?.calendarFixture, technical, size, venue, archiveModel.scope, archiveModel.cached])
   const missing = failed ? 'Bağlantı hatası' : loaded && archive ? 'Maç bulunamadı' : 'Veri bekleniyor'
   const placeholder = {name:'—', short:'—', form:[]}
   const match = fixture ? (data ? withReport(fixture, data) : fixture) : {
@@ -69,7 +81,7 @@ export default function AnalystPage({
     status: m.status ?? '',
     league_id: fixture.leagueKey,
   } : null;
-  const insights = data ? buildInsights(data) : []
+  const insights = data ? buildInsights(data, technical === 'LOADING' && !archiveModel.failed) : []
   const samples = data?.teams.map((t) => t.samples[venue + '-' + size])
   const comparison = ['Atılan gol', 'Korner', 'Tüm kartlar', 'Galibiyet'].map((key, index) => {
     function value(side: number) {
@@ -327,6 +339,7 @@ export default function AnalystPage({
                   <span>Güncel arşivden hesaplanan açıklamalar geçmişe dönük istatistiklerdir. Dondurulmuş tahminleri veya model ağırlıklarını değiştirmez.</span>
                 </div>
                 <div className="space-y-2" data-v73-insights="">
+                  {refreshError && <p role="status">Teknik profil yenilenemedi. İlk rapor gösteriliyor.</p>}
                   {insights.map((item) => <article key={item.title} className={`rounded-lg border p-3 ${item.tone === 'warning' ? 'border-warning/30 bg-warning/5' : item.tone === 'positive' ? 'border-primary/30 bg-primary/5' : 'bg-surface/40'}`}>
                     <h3 className="mb-1 flex items-center gap-1.5 text-xs font-semibold"><ChartNoAxesCombined aria-hidden="true" className="size-3.5 shrink-0 text-primary"/>{item.title}</h3>
                     <p className="text-xs leading-relaxed text-muted-foreground">{item.text}</p>
