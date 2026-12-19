@@ -14,7 +14,7 @@ export function TrackingSummary({days,league}:{days:string;league:string}){
   const tracking=useTracking()
   const period=tracking?.periods?.[days]
   const daily=tracking?.periods?.['1']
-  const all=league==='Tümü'
+  const all=league==='all'||league==='Tümü'
   return <Panel className="space-y-3 p-4">
     <h2 className="font-semibold">Sanal tahmin ve Telegram takibi</h2>
     {period&&tracking?.at?<><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
