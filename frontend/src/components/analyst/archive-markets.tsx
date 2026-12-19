@@ -78,7 +78,7 @@ export function ArchiveMarkets({model,failed,match,publications}:{
             <b className="font-mono">{pct(v)}{c.technical?' · Alt '+pct(1-v):''}</b>
           </div>
           <Meter value={100*v} tone="primary" label={c.title+' '+label}/>
-        </div>):<p>{c.technical&&model.technical==='LOADING'?'İstatistikler yükleniyor…':'Yetersiz veri · Her takım için en az 5 doğrulanmış maç gerekir.'}</p>}
+        </div>):<p>{c.technical&&failed?'İstatistikler yenilenemedi. Arşiv analizinden tekrar deneyin.':c.technical&&model.technical==='LOADING'?'İstatistikler yükleniyor…':'Yetersiz veri · Her takım için en az 5 doğrulanmış maç gerekir.'}</p>}
         <div className="mt-auto space-y-1 border-t pt-2 text-muted-foreground">
           <div>Ev / Dep. · {c.samples.join(' / ')} maç</div>
           <div>İsabet · {accuracy(publications,match,c.history)}</div>

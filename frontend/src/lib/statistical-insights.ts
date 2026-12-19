@@ -15,7 +15,7 @@ function form(sample:Sample|undefined) {
   return typeof n==="number" && Number.isInteger(n) && n>=5 && typeof wins==="number" && Number.isInteger(wins) && wins>=0 && wins<=n ? {n,wins}:null;
 }
 const row=(title:string,text:string,tone:Insight["tone"]="neutral"):Insight=>({title,text,tone});
-export function buildInsights(input:Input):Insight[] {
+export function buildInsights(input:Input, loading=false):Insight[] {
   if(input.teams.length!==2) return [];
   const [home,away]=input.teams;
   const out:Insight[]=[];
@@ -42,6 +42,15 @@ export function buildInsights(input:Input):Insight[] {
   for(const key of ["Korner","İlk yarı korner","Sarı kart","Kırmızı kart"]){
     const h=metric(home.samples["home-10"],key), a=metric(away.samples["away-10"],key);
     if(h&&a)out.push(row(key+" · Saha karşılaştırması",home.name+" "+fmt(h.average!)+" ("+h.sample_size+" maç), "+away.name+" "+fmt(a.average!)+" ("+a.sample_size+" maç). Takımların kendi ortalamalarıdır; maç toplamı tahmini değildir."));
+    else if ([10,20].some(n => metric(home.samples["all-"+n],key) && metric(away.samples["all-"+n],key))) {
+      const n=metric(home.samples["all-10"],key) && metric(away.samples["all-10"],key) ? 10 : 20;
+      const general=(t:Team)=>{
+        const m=metric(t.samples["all-"+n],key)!;
+        return t.name+" "+fmt(m.average!)+" ("+m.sample_size+" maç)";
+      };
+      out.push(row(key+" · Genel ortalama", "İç saha ve deplasman birlikte, son "+n+" maçta ölçülen değerler. "+general(home)+", "+general(away)+"."));
+    }
+    else if(loading)out.push(row(key+" · Güncelleniyor","Doğrulanmış maç istatistikleri bekleniyor."));
     else if(h||a){const m=h||a;out.push(row(key+" · Sınırlı veri",(h?home.name:away.name)+" "+fmt(m!.average!)+" ("+m!.sample_size+" maç); diğer takımda yeterli örnek yok.","warning"));}
     else out.push(row(key+" · Yetersiz veri","İki takım için de en az 5 teknik gözlem gerekli.","warning"));
   }

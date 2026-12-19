@@ -28,7 +28,9 @@ def profile(games, team, name):
             values = {}
             for key,field,label in (("goals","own","Atılan gol"),("goals","against","Yenilen gol"),
                                     ("half_goals","own","İlk yarı gol"),("second_goals","own","İkinci yarı gol"),
-                                    ("corners","own","Korner"),("cards","total","Tüm kartlar")):
+                                    ("corners","own","Korner"),("half_corners","own","İlk yarı korner"),
+                                    ("yellow","own","Sarı kart"),("red","own","Kırmızı kart"),
+                                    ("cards","total","Tüm kartlar")):
                 m = metrics.get(key,{})
                 values[label] = dict(average=m.get(field),sample_size=m.get("n",0))
             samples[f"{venue}-{size}"] = dict(form=dict(matches=len(scores),wins=form.count("W"),form=form),

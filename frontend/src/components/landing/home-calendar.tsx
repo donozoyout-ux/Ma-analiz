@@ -2,6 +2,8 @@
 
 import { useEffect,useState } from 'react'
 import Link from 'next/link'
+import { FeaturedPick } from '@/components/match/match-parts'
+import { calendarMarkets } from '@/lib/single-pick'
 import { dayKey } from '@/lib/data'
 
 export const homeLeagues:Record<string,string>={
@@ -43,6 +45,9 @@ export function CalendarRows({league,rows,today}:{league:string;rows:Row[];today
         <span>{r.day===today?'Bugün':new Date(r.day+'T12:00:00Z').toLocaleDateString('tr-TR',{timeZone:'Europe/Istanbul',day:'numeric',month:'short',weekday:'short'})} · {r.time?r.time+' TSİ':'Saat açıklanmadı'}</span>
       </div>
       <p className="my-2 break-words text-sm font-semibold">{r.home} – {r.away}</p>
+      {r.kickoff && r.preview && <FeaturedPick match={{
+        status: 'yaklasan', kickoff: Date.parse(r.kickoff), ...calendarMarkets(r.preview.probabilities),
+      }} />}
       {r.preview&&r.kickoff&&Date.parse(r.kickoff)>Date.now()?<details className="text-xs">
         <summary className="cursor-pointer font-semibold text-primary">Sezon analizi · 1 / X / 2 · {r.preview.probabilities['1X2'].map(p=>'%'+(100*p).toLocaleString('tr-TR',{maximumFractionDigits:1})).join(' / ')}</summary>
         <div className="mt-3 space-y-2">

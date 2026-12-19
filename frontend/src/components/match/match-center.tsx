@@ -7,7 +7,7 @@ import { Panel } from '@/components/ds/panel'
 import { Segmented, SelectField } from '@/components/ds/segmented'
 import { EmptyState } from '@/components/ds/states'
 import { FormStrip, TeamBadge } from '@/components/ds/football'
-import { EligibilityPill, MatchCard, MatchStatusLabel } from './match-parts'
+import { EligibilityPill, FeaturedPick, MatchCard, MatchStatusLabel } from './match-parts'
 
 const ALL = 'Tümü'
 
@@ -172,6 +172,7 @@ export function MatchCenter({ matches: MATCHES, onWeek }: { matches: Match[]; on
                     </td>
                     <td className="px-3 py-3">
                       <EligibilityPill value={m.eligibility} />
+                      <FeaturedPick match={m} />
                     </td>
                     <td className="px-5 py-3 text-right">
                       <Link

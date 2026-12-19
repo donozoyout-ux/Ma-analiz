@@ -1,6 +1,7 @@
 'use client'
 
 import { publishedMatch, usePublications } from './v0-predictions'
+import { calendarMarkets } from './single-pick'
 import { useEffect, useState } from 'react'
 import type { OddsHistory } from './odds-history'
 import { validSummary, type OddsSummary } from './odds-list'
@@ -61,7 +62,7 @@ type Health = {
   services?: Record<string, string>
 }
 const zone = 'Europe/Istanbul'
-const ARCHIVE_VERSION = 'v104'
+const ARCHIVE_VERSION = 'v105'
 const clock = (v?: string) =>
   v ? new Date(v).toLocaleTimeString('tr-TR', { timeZone: zone, hour: '2-digit', minute: '2-digit' }) : '—'
 export const dayKey = (offset = 0) =>
@@ -90,11 +91,12 @@ const team = (name: string) => ({
   logoUrl: undefined as string | undefined,
 })
 function adapt(row: Fixture, day: DayBucket) {
-  const p=Date.parse(row.kickoff_time??'')>Date.now()?row.calendar_model?.probabilities:undefined
+  const p=Date.parse(row.kickoff_time??row.kickoff_utc??'')>Date.now()?row.calendar_model?.probabilities:undefined
   const ms=p?.['1X2']
   const values=[ms?.[0],p?.['OVER_2.5']?.[1],p?.BTTS?.[1]]
 
-const league = leagues.find((l) => l[0] === row.league_id)
+  const preview = calendarMarkets(p)
+  const league = leagues.find((l) => l[0] === row.league_id)
   return {
     id: row.id,
     ...(row.odds_summary ? {oddsSummary:row.odds_summary} : {}),
@@ -129,10 +131,8 @@ const league = leagues.find((l) => l[0] === row.league_id)
       : /^(FINISHED|FINAL|FT|SOURCE_SCORE_REPORTED)$/.test(row.status)
         ? 'tamamlandi'
         : 'yaklasan',
-    eligibility: (ms?'uygun':'sinirli') as Eligibility,
-    probs: ms && ms.length === 3 && ms.every(v => typeof v === "number" && Number.isFinite(v) && v >= 0) && ms.reduce((a,b)=>a+b,0)>0 ? (() => { const total=ms.reduce((a,b)=>a+b,0); const h=Math.round(ms[0]/total*100); const d=Math.round(ms[1]/total*100); return {h,d,a:100-h-d}; })() : null,
-    over25:values[1]==null?null:Math.round(values[1]*100),
-    btts:values[2]==null?null:Math.round(values[2]*100),
+    eligibility: (preview.probs?'uygun':'sinirli') as Eligibility,
+    ...preview,
     reportState: 'pending' as 'pending'|'ready'|'failed',
     cardAverages: [null, null] as (number | null)[],
     corners: [null, null] as (number | null)[],
@@ -143,7 +143,8 @@ export type Match = ReturnType<typeof adapt>
 const requests = new Map<string, { time: number; promise: Promise<unknown> }>()
 export function read<T>(path: string): Promise<T> {
   for (const [key, entry] of requests) if (Date.now() - entry.time >= 60000) requests.delete(key)
-  const old = requests.get(path)
+  const cacheKey = ARCHIVE_VERSION + ':' + path
+  const old = requests.get(cacheKey)
   if (old && Date.now() - old.time < 60000) return old.promise as Promise<T>
   const promise = fetch('/api/v1/' + path, { cache: 'no-store', signal: AbortSignal.timeout(/^(fixtures\/daily\?|local-archive\/[^/?]+\?day=)/.test(path) ? 60000 : 12000) })
     .then((r) => {
@@ -151,15 +152,17 @@ export function read<T>(path: string): Promise<T> {
       return r.json()
     })
     .catch((e) => {
-      requests.delete(path)
+      if (requests.get(cacheKey)?.promise === promise) requests.delete(cacheKey)
       throw e
     })
-  requests.set(path, { time: Date.now(), promise })
+  requests.set(cacheKey, { time: Date.now(), promise })
   return promise
 }
-export function reportFor(match: Match) {
+export function reportFor(match: Match, refresh = false) {
   const suffix = match.day === 'arsiv' ? '' : '?day=' + match.iso
-  return read<Report>('local-archive/' + encodeURIComponent(match.id) + suffix).then((data) => {
+  const path = 'local-archive/' + encodeURIComponent(match.id) + suffix
+  if (refresh) requests.delete(ARCHIVE_VERSION + ':' + path)
+  return read<Report>(path).then((data) => {
     if (
       data.id !== match.id ||
       data.teams.length !== 2 ||
@@ -175,7 +178,7 @@ export function withReport(match: Match, data: Report): Match {
   const samples = data.teams.map((t) => t.samples['all-5'])
   const averages = (label:string) => data.teams.map(t=>{
     const metric=['all-10','all-20','all-5'].map(key=>t.samples[key]?.metrics[label])
-      .find(v=>v && v.sample_size>=5 && v.average!=null)
+      .find(v=>v && v.sample_size>=5 && v.average!=null && Number.isFinite(v.average) && v.average>=0)
     return metric && metric.sample_size>=5 && metric.average!=null && Number.isFinite(metric.average) ? metric.average : null
   })
   const form = (index: number) =>
