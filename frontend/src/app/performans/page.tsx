@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Segmented, SelectField } from '@/components/ds/segmented'
+import {useTracking} from '@/lib/tracking'
 import {TrackingSummary} from '@/components/tracking-summary'
 import {leagueNames,usePerformance} from '@/lib/v0-predictions'
 import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
@@ -12,23 +13,27 @@ import { RecordsTable } from '@/components/performance/records-table'
 
 
 export default function PerformancePage() {
-  const [days, setDays] = useState('90')
+  const [days, setDays] = useState('7')
   const [league, setLeague] = useState('Tümü')
   const { scores, leagues, primary } = usePerformance(Number(days), league)
+  const tracking=useTracking()
+  const options=[...new Set([...leagues,...Object.keys(tracking?.periods?.['90']?.leagues??{}).map(k=>leagueNames[k]??k)])]
   const show = (n?: number) => n == null ? '—' : n.toLocaleString('tr-TR')
   return (
     <div className="flex flex-col gap-5">
       <PageHeader
         eyebrow="Tahmin Performansı"
         title="Ana tahmin performansı"
-        description="Maç başına tek ana tahmin sayılır. İsabet için sonuç iki kaynaktan doğrulanır. Alternatifler ve eski kayıtlardaki tahminler bu orana katılmaz."
+        description="Günlük oran, tutan ana tahmin sayısının sonuçlanan maç sayısına bölünmesiyle hesaplanır."
         aside={<>
-          <SelectField label="Lig" options={leagues} value={league} onChange={setLeague} />
+          <SelectField label="Lig" options={options} value={league} onChange={setLeague} />
           <Segmented label="Dönem" size="sm" value={days} onChange={setDays}
             options={['7','30','90'].map(value => ({value, label: value + ' gün'}))} />
         </>}
       />
 
+      <TrackingSummary tracking={tracking} days={days} league={Object.keys(leagueNames).find(k=>leagueNames[k]===league)??league}/>
+      <h2 className="font-semibold">İki kaynakla doğrulanan tahminler · Son {days} gün</h2>
       <StatGrid cols={5}>
         <StatCard label="İsabet" value={primary?.accuracy == null ? '—' : '%' + primary.accuracy.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} hint="Tutan / sonuçlanan" />
         <StatCard label="Sonuçlanan" value={show(primary?.measured)} hint="Tekil maç" />
@@ -39,10 +44,10 @@ export default function PerformancePage() {
       <p className="text-sm text-muted-foreground" role="status">
         {primary ? <>Ana seçimi kaydedilmemiş {show(primary.legacy)} maç ve değerlendirme dışı {show(primary.excluded)} maç var.
           {!primary.measured && ' Bu dönemde doğrulanmış ana tahmin sonucu henüz yok.'}</> :
-          'Bu dönem için ana tahmin verisi alınamadı.'}
+          'İki kaynakla doğrulanmış dönem verisi henüz yok.'}
       </p>
 
-      <TrackingSummary days={days} league={Object.keys(leagueNames).find(k=>leagueNames[k]===league)??league}/>
+
       <Panel aria-labelledby="perf-title">
         <PanelHeader id="perf-title" title="Market bazlı performans" description="Bu ayrıntılı tabloda aynı maç birden fazla pazarda yer alabilir. Satırlar genel isabete eklenmez." />
         <div className="scroll-thin overflow-x-auto">

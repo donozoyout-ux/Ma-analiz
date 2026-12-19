@@ -1,4 +1,5 @@
 'use client'
+import {DailyLink} from '@/components/tracking-summary'
 import { useState } from 'react'
 import Link from 'next/link'
 import { LineChart } from 'lucide-react'
@@ -31,6 +32,7 @@ export default function MatchCenterPage() {
           </>
         }
       />
+      <DailyLink/>
       <StatGrid cols={4}>
         <StatCard
           label="Bugün"
