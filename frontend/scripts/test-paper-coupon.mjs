@@ -202,3 +202,29 @@ test('all wizard markets support prices, identity checks, and verified settlemen
   const [observed]=ratedRows([{...f,odds_summary:{first:point,latest:point,observations:1,distinct_polls:1}}],[m],now)
   assert.deepEqual(observed.map(p=>p.odds),[2,1.6,1.3,3])
 })
+
+test('odds list limits each quick filter to its own verified field',async()=>{
+  const {hasQuote,quickFields}=await import(odds)
+  const fields=['home_win','draw','away_win','over_15_goals','over_25_goals','btts_yes']
+  assert.deepEqual(Object.values(quickFields),fields)
+  for(const [key,field] of Object.entries(quickFields)){
+    for(const candidate of fields){
+      const obs={odds:{[candidate]:1.9}}
+      assert.equal(hasQuote({first:obs,latest:obs},key),field===candidate)
+    }
+    assert.equal(hasQuote(null,key),false)
+  }
+})
+test('odds history filters require both teams and preserve a real zero',async()=>{
+  const {historyRate}=await import(odds)
+  const match={id:'a',home:{name:'A'},away:{name:'B'},iso:'2026-12-15',leagueKey:'en.2',kickoff:Date.parse(kickoff),status:'yaklasan'}
+  const team={half_goals:{n:5,over0:.8},half_corners:{n:6,over3:.5},corners:{n:10,over9:0}}
+  const item={id:'a',home:'A',away:'B',league:'en.2',kickoff,sample:[10,10],latest:['2026-12-01','2026-12-02'],metrics:[team,team]}
+  assert.equal(historyRate(match,[item],'half_goals',0,now).rate,.8)
+  assert.equal(historyRate(match,[item],'half_corners',3,now).rate,.5)
+  assert.equal(historyRate(match,[item],'corners',9,now).rate,0)
+  assert.equal(historyRate(match,[item],'corners',8,now),null)
+  for(const change of [{home:'Other'},{metrics:[team,{corners:{n:4,over9:.5}}]},{latest:[match.iso,match.iso]}]){
+    assert.equal(historyRate(match,[{...item,...change}],'corners',9,now),null)
+  }
+})

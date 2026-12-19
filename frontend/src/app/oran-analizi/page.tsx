@@ -183,7 +183,8 @@ function OddsEntry() {
 function OddsDetail({requested}:{requested:string}) {
   const {today,tomorrow,loaded,failed}=useFeed(true)
   const [date,setDate]=useState('all'), [league,setLeague]=useState('all'), [id,setId]=useState(requested)
-  const [market,setMarket]=useState<Tab>('ms')
+  const initialTab=useSearchParams().get('pazar')
+  const [market,setMarket]=useState<Tab>(tabs.find(([key])=>key===initialTab)?.[0]??'ms')
   const [historyRange,setHistoryRange]=useState('all')
   const [report,setReport]=useState<Report>(), [error,setError]=useState(false), [attempt,retry]=useState(0)
   const matches=[...today,...tomorrow]
