@@ -1,0 +1,39 @@
+name: Telegram daily virtual coupon
+on:
+  schedule:
+    - cron: '5 7,9,12,15 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/telegram-daily-coupon.yml']
+permissions:
+  contents: write
+concurrency:
+  group: telegram-cloud-report
+  cancel-in-progress: false
+jobs:
+  daily:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: ops
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ce22555f0a08dc7209d03b128ed671411dc2ac60
+          path: engine
+          persist-credentials: false
+          sparse-checkout: frontend/src/lib
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: node ops/group-coupon.mjs --test
+      - name: Generate and deliver once per Istanbul day
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node ops/group-coupon.mjs --send
