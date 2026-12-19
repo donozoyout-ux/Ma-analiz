@@ -90,6 +90,7 @@ class Details:
     def __init__(self):
         self.lock = Lock()
         self.pending = {}
+        self.retried = set()
         self.cache = {}
         self.background = set()
         self.prefetched = 0
@@ -117,6 +118,13 @@ class Details:
                         values = stats(data,event) if suffix else verify(g,data)
                     except Pause:
                         raise
+                    except (httpx.TransportError, httpx.HTTPStatusError) as exc:
+                        if (key not in self.retried and self.used < LIMIT
+                                and (isinstance(exc, httpx.TransportError) or exc.response.status_code >= 500)):
+                            self.retried.add(key)
+                            sleep(1)
+                            continue
+                        values = None
                     except Exception:
                         values = None
                     with self.lock:
@@ -144,6 +152,7 @@ class Details:
             if self.day!=today and not self.running:
                 self.day,self.used = today,0
                 self.cache.clear()
+                self.retried.clear()
                 self.background.clear()
                 self.prefetched = 0
             ids = set()
@@ -286,4 +295,20 @@ def match_insights(match_id: str, day: date | None = None, size: int = 10,
         target, fixture = _daily_target(match_id, day, datetime.now(IST))
         if fixture.get('status') in ('CANCELLED','CANCELED','POSTPONED','UNCONFIRMED','REPLACED'):
             raise HTTPException(409,'FIXTURE_UNAVAILABLE')
+        if size == 10 and venue == competition == "all":
+            from app.api.saved_analysis import saved, sufficient, combine
+            row = saved(match_id, str(day), target["league"], [target["home_team"], target["away_team"]],
+                        fixture.get("kickoff_time"), fixture.get("status"))
+            if row:
+                data = row["report"]
+                if sufficient(data):
+                    return data
+                games, _, _, state = INDEX.get(archive)
+                if state == "READY" and len(games) == data["base"]:
+                    prior = [g for g in games if g.day < str(day)]
+                    samples = [list(islice(side_games(prior, target[s+"_provider_team_id"], "all"), 10))
+                               for s in ("home", "away")]
+                    extra, technical = DETAIL.view(samples)
+                    return combine(data, [measurements(s, extra) for s in samples], technical)
+                return dict(data, technical="LOADING" if state == "LOADING" else "IDLE")
     return report(archive,match_id,target,size,venue,competition=='same')
