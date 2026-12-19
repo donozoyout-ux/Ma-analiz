@@ -1,0 +1,257 @@
+"""Append-only, experimental V10.7 tracking. No changes to signed forecasts."""
+import gzip
+import json
+import math
+import os
+import re
+import sys
+import time
+from collections import Counter
+from datetime import datetime, timedelta
+from hashlib import sha256
+from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
+
+IST = ZoneInfo("Europe/Istanbul")
+HOST = "https://ma-analiz-2.onrender.com/api/v1/"
+BUCKET = "sdfgdsgdg"
+ROOT = "v107/"
+REPORT = ROOT + "reports/"
+MAX = 8_000_000
+KEY = re.compile(r"v107/(reports/[0-9]{13}|telegram/\d{4}-\d{2}-\d{2})\.json\.gz")
+ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+
+
+def instant(s):
+    t = datetime.fromisoformat(s)
+    if t.tzinfo is None:
+        raise ValueError("timezone")
+    return t.astimezone(IST)
+
+
+def client():
+    import boto3
+    from botocore.config import Config
+    url = urlsplit(os.environ["R2_ENDPOINT"])
+    if (url.scheme != "https" or not re.fullmatch(r"[a-f0-9]{32}(?:\.(?:eu|fedramp))?\.r2\.cloudflarestorage\.com",url.netloc)
+            or url.path not in ("","/") or url.query or url.fragment or os.environ["R2_BUCKET"] != BUCKET):
+        raise ValueError("config")
+    return boto3.client("s3",region_name="auto",endpoint_url=url.geturl(),
+        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
+        config=Config(retries={"total_max_attempts":2},s3={"addressing_style":"path"}))
+
+
+def read(s3,key):
+    if not KEY.fullmatch(key):
+        raise ValueError("scope")
+    obj=s3.get_object(Bucket=BUCKET,Key=key)
+    with obj["Body"] as stream:
+        data=stream.read(MAX+1)
+    if len(data)>MAX or sha256(data).hexdigest()!=obj["Metadata"]["sha256"]:
+        raise ValueError("integrity")
+    return json.loads(gzip.decompress(data))
+
+
+def create(s3,key,doc):
+    if not KEY.fullmatch(key):
+        raise ValueError("scope")
+    data=gzip.compress(json.dumps(doc,allow_nan=False,separators=(",",":")).encode(),mtime=0)
+    if len(data)>MAX:
+        raise ValueError("size")
+    s3.put_object(Bucket=BUCKET,Key=key,Body=data,IfNoneMatch="*",ContentType="application/gzip",
+                  Metadata={"sha256":sha256(data).hexdigest()})
+    if read(s3,key)!=doc:
+        raise ValueError("readback")
+
+
+def ranking(f,model):
+    # Same three families and stable tie order as the match card.
+    p=(f.get("calendar_model") or {}).get("probabilities") or {}
+    def valid(values,n):
+        return (isinstance(values,list) and len(values)==n and
+                all(type(x) in (int,float) and 0<=x<=1 for x in values) and abs(sum(values)-1)<.001)
+    if all(valid(p.get(k),n) for k,n in (("1X2",3),("OVER_2.5",2),("BTTS",2))):
+        ms=p["1X2"]
+        h,d=[math.floor(x/sum(ms)*100+.5) for x in ms[:2]]
+        d=min(100-h,d)
+        values=[h,d,100-h-d]
+        over,btts=[math.floor(p[k][1]*100+.5) for k in ("OVER_2.5","BTTS")]
+    else:
+        if not model or (model["league"],model["home"],model["away"],instant(model["kickoff"]))!=(
+                f["league_id"],f["home_team"],f["away_team"],instant(f["kickoff_time"])):
+            return []
+        s=model.get("simulation")
+        if (not s or len(model["sample"])!=2 or not all(type(n)==int and n>=5 for n in model["sample"])
+                or len(model["latest"])!=2 or not all(x<f["date"] for x in model["latest"])
+                or s["trials"]!=10000 or len(s["outcomes"])!=3 or sum(s["outcomes"])!=10000):
+            return []
+        nums=[*s["outcomes"],s["over25"],s["btts"]]
+        if not all(type(x)==int and 0<=x<=10000 for x in nums):
+            return []
+        *values,over,btts=[(x+50)//100 for x in nums]
+    return sorted([dict(market=k,index=v.index(max(v)),percent=max(v)) for k,v in
+                   (("1X2",values),("OVER_2_5",[100-over,over]),("BTTS",[100-btts,btts]))],
+                  key=lambda r:-r["percent"])
+
+
+def capture(rows,fixtures,models,now):
+    counts=Counter(f["id"] for f in fixtures)
+    mc=Counter(m["id"] for m in models)
+    by_id={m["id"]:m for m in models if mc[m["id"]]==1}
+    for f in fixtures:
+        uid=f["id"]
+        if (uid in rows or counts[uid]!=1 or not ID.fullmatch(uid) or f.get("schedule_conflict")
+                or f.get("score") is not None or f.get("regulation") is not None or f.get("live_score_observed_at")
+                or f.get("status") not in ("TIMED","NOT_STARTED","SCHEDULED","UPCOMING")
+                or not f.get("kickoff_time") or f["date"]!=str(now.date())):
+            continue
+        kickoff=instant(f["kickoff_time"])
+        if kickoff.date()!=now.date() or kickoff<=now+timedelta(minutes=5):
+            continue
+        choices=ranking(f,by_id.get(uid))
+        if choices:
+            rows[uid]=dict(id=uid,day=f["date"],home=f["home_team"],away=f["away_team"],league=f["league_id"],
+                           kickoff=kickoff.isoformat(),locked=now.isoformat(),primary=choices[0],alternatives=choices[1:])
+
+
+def result(row,final,now):
+    if not final or final.get("source")!="BZZOIRO_FINAL" or any(row[k]!=final.get(k) for k in ("id","league","home","away")):
+        return None
+    kickoff=instant(row["kickoff"])
+    if (instant(row["locked"])>=kickoff or instant(final["kickoff"])!=kickoff or now<kickoff+timedelta(hours=3)):
+        return None
+    score=final.get("score")
+    if not isinstance(score,list) or len(score)!=2 or not all(type(n)==int and 0<=n<=100 for n in score):
+        return None
+    a,b=score
+    actual={"1X2":0 if a>b else 1 if a==b else 2,"OVER_2_5":int(a+b>2),"BTTS":int(a*b>0),
+            "OVER_1_5":int(a+b>1),"OVER_3_5":int(a+b>3)}
+    key=row["primary"]["market"]
+    if key not in actual:
+        return None
+    return dict(score=score,won=actual[key]==row["primary"]["index"],checked=now.isoformat(),source=final["source"])
+
+
+def stats(rows):
+    cnt=Counter(r.get("result",{}).get("won") for r in rows)
+    return dict(correct=cnt[True],incorrect=cnt[False],pending=cnt[None])
+
+
+def summary(rows,coupons,today):
+    report={}
+    for n in (1,7,30,90):
+        start=str(today-timedelta(days=n-1))
+        subset=[r for r in rows.values() if start<=r["day"]<=str(today)]
+        slips=[]
+        for day,picks in coupons.items():
+            if start<=day<=str(today):
+                results=[p.get("result",{}).get("won") for p in picks]
+                slips.append({"result":{"won":False if False in results else True if all(results) else None}})
+        report[str(n)]=dict(overall=stats(subset),coupons=stats(slips),leagues={
+            league:stats(r for r in subset if r["league"]==league) for league in {r["league"] for r in subset}})
+    return report
+
+
+def get(path):
+    import httpx
+    for delay in (0,6,12):
+        time.sleep(delay)
+        try:
+            response=httpx.get(HOST+path,timeout=45,follow_redirects=False)
+            if response.status_code==429:
+                break
+            if response.status_code>=500:
+                continue
+            response.raise_for_status()
+            if len(response.content)>MAX:
+                raise ValueError("api size")
+            return response.json()
+        except httpx.TransportError:
+            continue
+    raise RuntimeError("api unavailable")
+
+
+def coupon(doc):
+    day=doc["day"]
+    locked=instant(doc["locked"])
+    picks=doc["picks"]
+    if (day!=str(locked.date()) or not 1<=len(picks)<=5 or len({p["id"] for p in picks})!=len(picks)
+            or not 3<=math.prod(p["odds"] for p in picks)<=4):
+        raise ValueError("coupon")
+    rows=[]
+    for p in picks:
+        t=datetime.fromtimestamp(p["kickoff"]/1000,IST)
+        if (t<=locked or str(t.date())!=day or not ID.fullmatch(p["id"]) or p["source"]!="observed"
+                or p["market"] not in ("1X2","OVER_1_5","OVER_2_5","OVER_3_5","BTTS")
+                or p["index"] not in range(3 if p["market"]=="1X2" else 2) or not p["odds"]>1):
+            raise ValueError("pick")
+        rows.append(dict(id=p["id"],day=day,league=p["league"],home=p["home"],away=p["away"],
+                         locked=locked.isoformat(),kickoff=t.isoformat(),odds=p["odds"],
+                         primary=dict(market=p["market"],index=p["index"],percent=p["model"]["probability"]*100)))
+    return rows
+
+
+def track(s3):
+    now=datetime.now(IST)
+    today=now.date()
+    day=str(today)
+    keys=s3.list_objects_v2(Bucket=BUCKET,Prefix=REPORT,MaxKeys=1).get("Contents",[])
+    previous=read(s3,keys[0]["Key"]) if keys else {"rows":{},"coupons":{}}
+    start=str(today-timedelta(days=89))
+    rows={k:v for k,v in previous["rows"].items() if v["day"]>=start}
+    coupons={k:v for k,v in previous["coupons"].items() if k>=start}
+    for i in range(3):
+        d=str(today-timedelta(days=i))
+        if d not in coupons:
+            try:
+                coupons[d]=read(s3,ROOT+"telegram/"+d+".json.gz")
+            except s3.exceptions.NoSuchKey:
+                pass
+    finals={}
+    failures=0
+    pending=[p for slip in coupons.values() for p in slip]+list(rows.values())
+    for p in pending:
+        t=instant(p["kickoff"])
+        if ("result" in p or t+timedelta(hours=3)>now or (today-t.date()).days>14 or p["league"]=="tr.1"):
+            continue
+        uid=p["id"]
+        if uid not in finals:
+            if len(finals)>=120 or not ID.fullmatch(uid) or not re.fullmatch(r"[a-z0-9.]+",p["league"]):
+                continue
+            if failures>=2:
+                continue
+            try:
+                finals[uid]=get(f"local-archive/{uid}/coupon-final?day={p['day']}&league={p['league']}")
+            except Exception:
+                # An unavailable final must not block new prematch decisions.
+                failures+=1
+                finals[uid]={}
+        verdict=result(p,finals[uid],now)
+        if verdict:
+            p["result"]=verdict
+    fixtures=get("fixtures/daily?day="+day)["matches"]
+    models=get("coupon-models?day="+day)
+    if models["state"]!="READY":
+        raise ValueError("model state")
+    now=datetime.now(IST)
+    if now.date()!=today:
+        raise ValueError("date changed")
+    capture(rows,fixtures,models["items"],now)
+    report=summary(rows,coupons,today)
+    # Inverted timestamp makes the first lexicographical key the latest snapshot.
+    key=REPORT+str(9999999999999-int(now.timestamp()*1000))+".json.gz"
+    create(s3,key,dict(schema=1,at=now.isoformat(),rows=rows,coupons=coupons,summary=report))
+    print("V107_VERIFIED",day,report["1"]["overall"],"coupons",len(coupons),"unavailable",failures)
+
+
+if __name__=="__main__":
+    from contextlib import closing
+    with closing(client()) as s3:
+        if sys.argv[1:]==["track"]:
+            track(s3)
+        elif sys.argv[1:]==["coupon"]:
+            doc=json.load(sys.stdin)
+            create(s3,ROOT+"telegram/"+doc["day"]+".json.gz",coupon(doc))
+            print("V107_COUPON_VERIFIED")
+        else:
+            raise ValueError("mode")

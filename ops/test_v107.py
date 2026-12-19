@@ -1,0 +1,93 @@
+import copy
+import io
+import unittest
+from datetime import datetime, timedelta
+from unittest.mock import patch
+import v107 as v
+
+NOW=datetime(2026,12,19,11,tzinfo=v.IST)
+ID='11111111-1111-1111-1111-111111111111'
+F=dict(id=ID,home_team='Ev',away_team='Dep',league_id='en.2',date='2026-12-19',status='NOT_STARTED',
+       kickoff_time=(NOW+timedelta(hours=1)).isoformat(),calendar_model={'probabilities':{
+           '1X2':[.51,.29,.20],'OVER_2.5':[.3,.7],'BTTS':[.6,.4]}})
+
+
+class Store:
+    class exceptions:
+        class NoSuchKey(Exception): pass
+    def __init__(self):
+        self.docs={}
+    def list_objects_v2(self, Bucket, Prefix, MaxKeys):
+        return {'Contents':[{'Key':k} for k in sorted(self.docs) if k.startswith(Prefix)][:MaxKeys]}
+    def get_object(self,Bucket,Key):
+        if Key not in self.docs:
+            raise self.exceptions.NoSuchKey()
+        d=self.docs[Key]
+        return dict(Body=io.BytesIO(d['Body']),Metadata=d['Metadata'])
+    def put_object(self,**kw):
+        assert kw['IfNoneMatch']=='*' and kw['Key'].startswith('v107/') and kw['Bucket']==v.BUCKET
+        assert kw['Key'] not in self.docs
+        self.docs[kw['Key']]=kw
+
+
+class Tests(unittest.TestCase):
+    def test_lock(self):
+        rows={}
+        v.capture(rows,[F,F],[],NOW)
+        v.capture(rows,[F],[],NOW+timedelta(hours=1))
+        self.assertFalse(rows)
+        v.capture(rows,[F],[],NOW)
+        row=copy.deepcopy(rows[ID])
+        self.assertEqual(row['primary'],dict(market='OVER_2_5',index=1,percent=70))
+        self.assertEqual(len(row['alternatives']),2)
+        v.capture(rows,[dict(F,away_team='X')],[],NOW+timedelta(minutes=1))
+        self.assertEqual(row,rows[ID])
+        end=NOW+timedelta(hours=5)
+        final=dict(row,source='BZZOIRO_FINAL',score=[2,1])
+        self.assertIsNone(v.result(row,final,NOW))
+        self.assertIsNone(v.result(row,dict(final,id='wrong'),end))
+        self.assertIsNone(v.result(row,dict(final,score=[None,1]),end))
+        row['result']=v.result(row,final,end)
+        period=v.summary({ID:row},{row['day']:[row]},NOW.date())['7']
+        self.assertEqual(period['overall'],dict(correct=1,incorrect=0,pending=0))
+        self.assertEqual(period['coupons']['correct'],1)
+
+    def test_simulation(self):
+        model=dict(league='en.2',kickoff=F['kickoff_time'],home='Ev',away='Dep',sample=[6,7],
+                   latest=['2026-12-01']*2,simulation=dict(trials=10000,outcomes=[4000,3000,3000],over25=5000,btts=1400))
+        f=dict(F,calendar_model=None)
+        self.assertEqual(v.ranking(f,model)[0],dict(market='BTTS',index=0,percent=86))
+        self.assertEqual(v.ranking(f,dict(model,sample=[4,6])),[])
+
+    def test_isolation(self):
+        s=Store()
+        key='v107/reports/1234567890000.json.gz'
+        v.create(s,key,{'ok':True})
+        self.assertRaises(AssertionError,v.create,s,key,{})
+        self.assertRaises(ValueError,v.create,s,'v10/daily/a',{})
+        s.docs[key]['Body']=b'broken'
+        self.assertRaises(ValueError,v.read,s,key)
+
+    def test_telegram(self):
+        pick=dict(id=ID,league='en.2',home='Ev',away='Dep',source='observed',market='BTTS',
+                  index=0,odds=3.2,kickoff=int((NOW+timedelta(hours=1)).timestamp()*1000),model=dict(probability=.6))
+        slip=dict(day=F['date'],locked=NOW.isoformat(),picks=[pick])
+        self.assertEqual(v.coupon(slip)[0]['primary']['index'],0)
+        self.assertRaises(ValueError,v.coupon,dict(slip,picks=[dict(pick,source='manual')]))
+
+    def test_two_runs(self):
+        s=Store()
+        with patch.object(v,'datetime',wraps=datetime) as clock, patch.object(v,'get') as read:
+            clock.now.return_value=NOW
+            read.side_effect=[{'matches':[F]},{'state':'READY','items':[]}]
+            v.track(s)
+            clock.now.return_value=NOW+timedelta(hours=6)
+            read.side_effect=[dict(id=ID,league='en.2',home='Ev',away='Dep',kickoff=F['kickoff_time'],
+                                   score=[0,0],source='BZZOIRO_FINAL'),{'matches':[]},{'state':'READY','items':[]}]
+            v.track(s)
+        self.assertEqual(len(s.docs),2)
+        self.assertEqual(v.read(s,min(s.docs))['summary']['1']['overall']['incorrect'],1)
+
+
+if __name__=='__main__':
+    unittest.main()

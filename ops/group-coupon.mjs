@@ -1,7 +1,7 @@
 // The workflow checks out the deployed coupon engine at a pinned revision.
 import {registerHooks} from 'node:module'
 import {pathToFileURL} from 'node:url'
-import {realpathSync} from 'node:fs'
+import {realpathSync,writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 import {setTimeout as wait} from 'node:timers/promises'
 
@@ -90,6 +90,7 @@ async function run(request){
   const group=await telegram('getChat')
   if(!['group','supergroup'].includes(group.type)||String(group.id)!==chat||date(Date.now())!==day)throw Error()
   await record(claim,'CLAIMED')
+  const locked=new Date().toISOString()
   try{
     const result=await telegram('sendMessage',{text,protect_content:true,link_preview_options:{is_disabled:true}})
     if(!result.message_id||String(result.chat.id)!==chat)throw Error()
@@ -97,6 +98,9 @@ async function run(request){
     await record(root+'receipt.json','UNCERTAIN')
     throw Error()
   }
+  // Only the confirmed slip leaves this process. Keep identifiers and tokens out.
+  if(process.argv[2]==='--send' && process.env.V107_SLIP)
+    writeFileSync(process.env.V107_SLIP,JSON.stringify({day,locked,picks}),{flag:'wx',mode:0o600})
   await record(root+'receipt.json','SENT')
   return 'SENT'
 }
