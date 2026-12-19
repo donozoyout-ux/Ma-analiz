@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 IST = ZoneInfo("Europe/Istanbul")
 ROOT = "/api/v1/"
 MATCH = re.compile(r"local-archive/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
-STATIC = {"home-calendar", "v751/history-coverage", "health", "local-archive", "v6/daily/backtest", "v66/worker/status"}
+STATIC = {"v107/tracking", "home-calendar", "v751/history-coverage", "health", "local-archive", "v6/daily/backtest", "v66/worker/status"}
 H2H = {"match_id", "league", "home_team", "away_team", "as_of", "window", "venue",
        "competition", "season", "date_from", "date_to"}
 
@@ -162,6 +162,10 @@ async def serve(request, call_next):
     route = path[len(ROOT):]
     if not allowed(route, request.query_params):
         return JSONResponse({"detail":"DISPLAY_SCOPE_ONLY"}, status_code=403)
+    if route == "v107/tracking":
+        from starlette.concurrency import run_in_threadpool
+        from app.api.v107_tracking import current
+        return JSONResponse(await run_in_threadpool(current),headers={"Cache-Control":"private, no-store"})
     if route == "home-calendar":
         from starlette.concurrency import run_in_threadpool
         from app.api.home_calendar import calendar

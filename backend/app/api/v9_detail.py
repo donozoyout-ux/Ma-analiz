@@ -1,4 +1,4 @@
-"""Only enrich the selected fixture's verified history. No persistent writes."""
+"""Enrich verified histories, prioritizing interactive requests. No persistent writes."""
 from datetime import datetime, timezone
 from threading import Lock, Thread
 from time import sleep
@@ -91,6 +91,8 @@ class Details:
         self.lock = Lock()
         self.pending = {}
         self.cache = {}
+        self.background = set()
+        self.prefetched = 0
         self.running = False
         self.used = 0
         self.day = None
@@ -106,7 +108,7 @@ class Details:
                             self.running = False
                             return
                         # Finish verified events first so the first teams get usable samples early.
-                        key = next((k for k in self.pending if k[1]), next(iter(self.pending)))
+                        key = min(self.pending, key=lambda k: (k[0] in self.background, not k[1]))
                         g = self.pending[key]
                         self.used += 1
                     event, suffix = key
@@ -125,6 +127,8 @@ class Details:
                             self.cache[event].update(values)
                             if not suffix and self.used+len(self.pending)<LIMIT:
                                 self.pending[event,'stats/'] = g
+                        if (event, 'stats/') not in self.pending:
+                            self.background.discard(event)
                     sleep(1)
         except Exception:
             with self.lock:
@@ -132,7 +136,7 @@ class Details:
                 self.running = False
                 self.used = LIMIT
 
-    def view(self,samples):
+    def view(self,samples, *, prefetch=False):
         if not get_settings().bzzoiro_api_key or getenv('MA_ANALIZ_V9_TECH','1') != '1':
             return {}, 'DISABLED'
         today = datetime.now(timezone.utc).date()
@@ -140,6 +144,8 @@ class Details:
             if self.day!=today and not self.running:
                 self.day,self.used = today,0
                 self.cache.clear()
+                self.background.clear()
+                self.prefetched = 0
             ids = set()
             waiting = False
             for group in zip_longest(*samples):
@@ -150,17 +156,28 @@ class Details:
                     if not g.event.isdecimal() or (g.league=='tr.1' and g.season!='2026-2027'):
                         continue
                     ids.add(g.event)
-                    if (g.event not in self.cache and len(self.pending)<80
-                            and self.used+len(self.pending)<LIMIT):
-                        self.pending[g.event,''] = g
-                    elif g.event not in self.cache and self.pending:
+                    if not prefetch:
+                        self.background.discard(g.event)
+                    if g.event in self.cache or (g.event, '') in self.pending:
+                        continue
+                    # Allow 150 background games (two calls each). Reserve room
+                    # for opened matches and final-score checks. Never raise LIMIT.
+                    if prefetch and self.prefetched >= 150:
                         waiting = True
+                        continue
+                    if len(self.pending) >= (56 if prefetch else 80) or self.used+len(self.pending)>=LIMIT:
+                        waiting = True
+                        continue
+                    self.pending[g.event,''] = g
+                    if prefetch:
+                        self.background.add(g.event)
+                        self.prefetched += 1
             if self.pending and not self.running:
                 self.running = True
                 Thread(target=self.worker,daemon=True).start()
-            active = waiting or any(e in ids for e,_ in self.pending)
+            active = (waiting and bool(self.pending)) or any(e in ids for e,_ in self.pending)
             return ({e:dict(self.cache[e]) for e in ids if e in self.cache},
-                    'LOADING' if active else 'PAUSED' if self.used>=LIMIT else 'IDLE')
+                    'LOADING' if active else 'PAUSED' if waiting or self.used>=LIMIT else 'IDLE')
 
 
 DETAIL = Details()

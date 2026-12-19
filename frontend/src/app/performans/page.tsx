@@ -2,7 +2,8 @@
 
 import { useState } from 'react'
 import { Segmented, SelectField } from '@/components/ds/segmented'
-import {usePerformance} from '@/lib/v0-predictions'
+import {TrackingSummary} from '@/components/tracking-summary'
+import {leagueNames,usePerformance} from '@/lib/v0-predictions'
 import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
 import { Meter } from '@/components/ds/football'
 import { StatCard, StatGrid, StatusPill } from '@/components/ds/status'
@@ -41,6 +42,7 @@ export default function PerformancePage() {
           'Bu dönem için ana tahmin verisi alınamadı.'}
       </p>
 
+      <TrackingSummary days={days} league={Object.keys(leagueNames).find(k=>leagueNames[k]===league)??league}/>
       <Panel aria-labelledby="perf-title">
         <PanelHeader id="perf-title" title="Market bazlı performans" description="Bu ayrıntılı tabloda aynı maç birden fazla pazarda yer alabilir. Satırlar genel isabete eklenmez." />
         <div className="scroll-thin overflow-x-auto">

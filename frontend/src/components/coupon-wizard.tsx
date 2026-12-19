@@ -1,8 +1,9 @@
 'use client'
 import {useEffect,useMemo,useState} from 'react'
+import { useModelBatch } from '@/lib/use-model-batch'
 import { QuickMarkets, type QuickMarket } from './quick-markets'
 import {markets,marketKeys,marketGroups,type Fixture} from '@/lib/paper-coupon'
-import {accuracy, chance,combine,estimate,moneyInput,marketOffers,offerId,pricedRows,decimalOdds,type Pick,type Projection,type Wallet} from '@/lib/virtual-wallet'
+import {accuracy, chance,combine,estimate,moneyInput,marketOffers,offerId,pricedRows,decimalOdds,type Pick,type Wallet} from '@/lib/virtual-wallet'
 import {Panel} from '@/components/ds/panel'
 
 export const percent=(n:number|null)=>n===null?'—':n.toLocaleString('tr-TR',{style:'percent',maximumFractionDigits:2})
@@ -25,9 +26,10 @@ export function RecordSummary({wallet}:{wallet:Wallet}){
 }
 
 export function Wizard({fixtures,day,stake,setStake,apply,names,blocked,onMarket,market,quick}:{market:keyof typeof markets|'all';quick:QuickMarket|null;onMarket:(key:keyof typeof markets|'all',quick:QuickMarket|null)=>void;fixtures:Fixture[]|null;day:string;stake:string;setStake:(s:string)=>void;apply:(p:Pick[])=>void;names:Record<string,string>;blocked:boolean}){
-  const [models,setModels]=useState<Projection[]>([])
-  const [status,setStatus]=useState('LOADING')
   const [retry,setRetry]=useState(0)
+  const batch=useModelBatch(day,retry)
+  const models=batch?.items
+  const status=!batch?'LOADING':batch.error?'ERROR':'READY'
   const [league,setLeague]=useState('all')
   const [daily,setDaily]=useState(false)
   const [target,setTarget]=useState(3)
@@ -37,25 +39,11 @@ export function Wizard({fixtures,day,stake,setStake,apply,names,blocked,onMarket
   const [manual,setManual]=useState<Record<string,string>>({})
   const [now,setNow]=useState(0)
   useEffect(()=>{
-    let active=true,timer:number|undefined,n=0
-    const abort=new AbortController()
-    async function load(){
-      try{
-        const r=await fetch('/api/v1/coupon-models?day='+day,{cache:'no-store',signal:AbortSignal.any([abort.signal,AbortSignal.timeout(65000)])})
-        if(!r.ok)throw Error()
-        const data=await r.json()
-        if(!active)return
-        if(['LOADING','EXPANDING'].includes(data.state)&&n++<28){timer=window.setTimeout(load,4000);return}
-        if(data.state!=='READY'||!Array.isArray(data.items))throw Error()
-        setModels(data.items);setStatus('READY')
-      }catch{if(active)setStatus('ERROR')}
-    }
-    setStatus('LOADING');setModels([]);setNow(Date.now())
+    setNow(Date.now())
     const tick=window.setInterval(()=>setNow(Date.now()),15000)
-    void load()
-    return()=>{active=false;abort.abort();window.clearTimeout(timer);window.clearInterval(tick)}
-  },[day,retry])
-  const offers=useMemo(()=>marketOffers(fixtures??[],models,now)
+    return()=>window.clearInterval(tick)
+  },[day])
+  const offers=useMemo(()=>marketOffers(fixtures??[],models??[],now)
     .filter(o=>Object.hasOwn(names,o.fixture.league_id)),[fixtures,models,now,names])
   const leagues=[...new Set(offers.map(o=>o.fixture.league_id))]
   const filtered=useMemo(()=>offers.filter(o=>{
@@ -81,6 +69,7 @@ export function Wizard({fixtures,day,stake,setStake,apply,names,blocked,onMarket
       <Panel className="space-y-4 p-4 text-xs font-medium">
         <h3 className="text-base font-semibold">Kupon kriterleri</h3>
         <label className="block">Lig veya turnuva<select className={field} value={league} onChange={e=>setLeague(e.target.value)}><option value="all">Verisi olan tüm ligler</option>{leagues.map(l=><option key={l} value={l}>{names[l]}</option>)}</select></label>
+        {batch?.technical==='LOADING'&&<p role="status" className={sub}>Korner ve kart geçmişi tamamlanıyor. Hazır seçimleri kullanabilirsiniz.</p>}
         <QuickMarkets value={quick} change={choice=>onMarket(choice?.market??'all',choice)}/>
         <label className="block">Pazar<select className={field} value={market} onChange={e=>onMarket(e.target.value as keyof typeof markets|'all',null)}><option value="all">Tüm pazarlar</option>{marketGroups.map(group=>
           <optgroup key={group} label={group}>{marketKeys.filter(k=>markets[k].group===group).map(k=>{
@@ -89,7 +78,7 @@ export function Wizard({fixtures,day,stake,setStake,apply,names,blocked,onMarket
           })}</optgroup>)}</select></label>
         <p className={sub}>{market==='all'?'Pazar seçerek eksik oranları elle girebilirsiniz.':
           available.length?new Set(available.map(o=>o.fixture.id)).size+' analizli maç · '+groups.length+' oranlı maç':
-          waiting?'Analizler yükleniyor…':'Bu pazar için yeterli doğrulanmış veri yok.'}</p>
+          waiting||batch?.technical==='LOADING'?'Analizler yükleniyor…':'Bu pazar için yeterli doğrulanmış veri yok.'}</p>
         <label className="block">Sihirbaz tutarı (sanal TL)<input inputMode="decimal" className={field} placeholder="Tutar girin" value={stake} onChange={e=>setStake(e.target.value)}/></label>
         <div className="grid grid-cols-4 gap-1">{[50,100,250,500].map(v=><button key={v} aria-pressed={cents===100*v} className={btn} onClick={()=>setStake(String(v))}>{v} ₺</button>)}</div>
         <label className="block">Maç sayısı<select className={field} value={count} onChange={e=>setCount(Number(e.target.value))}>{[0,1,2,3,4,5].map(n=><option key={n} value={n}>{n?n+' maç':'Otomatik · 1–5 maç'}</option>)}</select></label>

@@ -49,7 +49,7 @@ def forecast(uid, league, cutoff, home, away):
 
 
 def cached_metrics(samples):
-    # Reading coupon criteria never starts a league-wide enrichment.
+    # Only verified events already in memory enter these measurements.
     from app.api.v9_detail import DETAIL
     with DETAIL.lock:
         extra = {g.event: dict(DETAIL.cache.get(g.event, {})) for sample in samples for g, _ in sample}
@@ -65,6 +65,27 @@ def cached_metrics(samples):
             for j, key in enumerate(("home_corners", "away_corners")):
                 groups[i][key] = dict(n=len(corners), over4=sum(c[j] > 4 for c in corners)/len(corners))
     return groups
+
+
+def prepare_today(rows, now):
+    """Interleave teams across the whole bulletin, including the last fixtures."""
+    from app.api.season_display import lookup
+    from app.api.v9_detail import DETAIL
+    windows = []
+    for f in rows:
+        if (f["league_id"] not in ("en.2", "nl.1", "tr.1") or f.get("schedule_conflict")
+                or f.get("score") is not None or f["status"] not in ("SCHEDULED","TIMED","NOT_STARTED","UPCOMING")
+                or f["date"] != str(now.date()) or instant(f["kickoff_time"]) <= now):
+            continue
+        found = lookup(f["id"], f["date"])
+        if not found or found[0] != f["league_id"]:
+            continue
+        games, ids, *_ = found[1]["_context"]
+        for team in ids:
+            sample = list(islice(side_games(games, team, "all"), 6))
+            if len(sample) >= 5:
+                windows.append(sample)
+    return DETAIL.view(windows, prefetch=True)[1] if windows else "IDLE"
 
 
 def models(day):
@@ -89,7 +110,9 @@ def models(day):
             items.append(dict(id=f['id'],league=f['league_id'],home=f['home_team'],away=f['away_team'],
                               kickoff=f['kickoff_time'], **result))
     from app.api.season_display import additional,lookup,detail
-    for f in additional(str(day),report["matches"]):
+    calendar = additional(str(day),report["matches"])
+    technical = prepare_today(calendar, now) if day == now.date() else "IDLE"
+    for f in calendar:
         if f["league_id"] not in EXTRA or not f.get("calendar_model") or instant(f["kickoff_time"])<=now:
             continue
         found = lookup(f["id"],str(day))
@@ -100,7 +123,7 @@ def models(day):
             items.append(dict(id=f["id"],league=f["league_id"],home=f["home_team"],away=f["away_team"],
                 kickoff=f["kickoff_time"],metrics=model["metrics"],simulation=model["simulation"],sample=model["sample"],
                 latest=model["season_model"]["through"],similar=len(model["similar"])))
-    return dict(state='READY',items=items)
+    return dict(state='READY',technical=technical,items=items)
 
 
 def final_rows(payload, league, day, now):

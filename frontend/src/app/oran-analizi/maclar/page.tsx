@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, ChevronRight, Info, TrendingDown, TrendingUp, CalendarDays } from 'lucide-react'
 import { Brand } from '@/components/shell/brand'
@@ -8,7 +8,7 @@ import { ThemeToggle } from '@/components/shell/theme-toggle'
 import { Panel, PanelHeader } from '@/components/ds/panel'
 import { TeamBadge } from '@/components/ds/football'
 import { dayKey, useFeed, type Match } from '@/lib/data'
-import type { Projection } from '@/lib/virtual-wallet'
+import { useModelBatch } from '@/lib/use-model-batch'
 import { quickFields, hasQuote, historyLines, historyRate, type HistoryMarket, LIST_FIELDS, validSummary, quote, movers, type OddsSummary } from '@/lib/odds-list'
 
 const markets = [
@@ -100,17 +100,7 @@ export default function OddsFixturesPage(){
   const [threshold,setThreshold]=useState(0)
   const line=history?historyLines[history][threshold]??historyLines[history][0]:0
   const day=history?dayKey(date==='today'?0:1):''
-  const [batch,setBatch]=useState<{day:string;items:Projection[];error?:boolean}>()
-  useEffect(()=>{
-    if(!day)return
-    const controller=new AbortController()
-    fetch('/api/v1/coupon-models?day='+day,{cache:'no-store',signal:AbortSignal.any([controller.signal,AbortSignal.timeout(65000)])})
-      .then(r=>r.ok?r.json():null).then(body=>{
-        if(body?.state!=='READY'||!Array.isArray(body.items))throw Error()
-        if(!controller.signal.aborted)setBatch({day,items:body.items})
-      }).catch(()=>{if(!controller.signal.aborted)setBatch({day,items:[],error:true})})
-    return ()=>controller.abort()
-  },[day])
+  const batch=useModelBatch(day)
   const visible=matches.filter(m=>league==='all'||m.league===league)
   const rates:Rates=new Map()
   if(history&&batch?.day===day){
@@ -153,6 +143,7 @@ export default function OddsFixturesPage(){
           <label className="flex min-w-0 flex-col gap-1 text-[10px] uppercase tracking-wider text-muted-foreground">Lig<select aria-label="Liste ligi" value={league} onChange={e=>setLeague(e.target.value)} className="h-9 min-w-0 rounded-md border bg-surface px-2 text-xs text-foreground"><option value="all">Tüm ligler</option>{leagues.map(l=><option key={l}>{l}</option>)}</select></label>
           <div role="group" aria-label="Liste pazarı" className="flex flex-wrap gap-1 rounded-md border bg-surface p-1">{markets.map(m=><button key={m.id} type="button" aria-pressed={market===m.id} onClick={()=>{setMarket(m.id);setThreshold(0)}} className={'rounded px-2.5 py-1.5 text-xs '+(market===m.id?'bg-primary/10 font-medium text-primary':'text-muted-foreground')}>{m.label}</button>)}</div>
         </div>
+        {batch?.technical==='LOADING'&&<p role="status" className="text-xs">Teknik istatistikler geldikçe liste güncellenir.</p>}
         {history&&<div className="flex flex-wrap items-center gap-2 text-xs">
           <span>{markets.find(m=>m.id===history)!.label}</span>
           {historyLines[history].map((n,i)=><button key={n} type="button" aria-pressed={line===n} onClick={()=>setThreshold(i)}
@@ -162,7 +153,7 @@ export default function OddsFixturesPage(){
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4 xl:grid-cols-12">
         <div className="flex w-full min-w-0 max-w-full flex-col gap-4 xl:col-span-9" data-v74-fixtures="">
           {groups.length?groups.map(([lg,ms])=><MatchTable key={lg} league={lg} matches={ms} market={market} rates={rates}/>):
-            <Panel className="p-6 text-center text-sm text-muted-foreground">{dayFailed?'Günlük bülten alınamadı.':!dayLoaded?'Maç bülteni yükleniyor…':!visible.length?'Seçilen tarih ve ligde maç bulunamadı.':history?batch?.day!==day?'Geçmiş maçlar yükleniyor…':batch.error?'Arşiv verileri alınamadı.':'Bu pazarda iki takım için yeterli geçmişi olan yaklaşan maç yok.':oddsStatus==='LOADING'?'Oranlar yükleniyor…':'Bu filtre için doğrulanmış oran yok.'}</Panel>}
+            <Panel className="p-6 text-center text-sm text-muted-foreground">{dayFailed?'Günlük bülten alınamadı.':!dayLoaded?'Maç bülteni yükleniyor…':!visible.length?'Seçilen tarih ve ligde maç bulunamadı.':history?batch?.day!==day||batch.technical==='LOADING'?'Geçmiş maçlar yükleniyor…':batch.error?'Arşiv verileri alınamadı.':'Bu pazarda iki takım için yeterli geçmişi olan yaklaşan maç yok.':oddsStatus==='LOADING'?'Oranlar yükleniyor…':'Bu filtre için doğrulanmış oran yok.'}</Panel>}
           {!history&&<p className="text-xs leading-relaxed text-muted-foreground">Üst değer ilk, alt değer son doğrulanmış gözlemdir. Kesin açılış/kapanış değildir. Eksik veriler boş kalır. {oddsStatus==='LOADING'?'Maç öncesi oranlar yükleniyor…':oddsStatus==='ARCHIVE_UNAVAILABLE'?'Oran arşivi doğrulanamadı.':!count?'Bu seçimde doğrulanmış oran kaydı yok.':''}</p>}
         </div>
         {history?<aside className="text-xs leading-relaxed text-muted-foreground xl:col-span-3">Geçmiş sıklık bir piyasa oranı değildir. Örnek sayıları ev sahibi ve deplasman takımı sırasındadır. Her ligde en yüksek yüzdeler önce gösterilir.</aside>:<aside className="flex min-w-0 flex-col gap-4 self-start xl:col-span-3">

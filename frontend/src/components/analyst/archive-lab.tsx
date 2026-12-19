@@ -158,7 +158,7 @@ export function useArchiveModel(match:Match|undefined,size:string,venue:string){
   useEffect(()=>{
     if(!match)return
     const cacheKey = analysisKey(match, path)
-    const cached = loadAnalysis<Model>(cacheKey, m =>
+    const cached = attempt===0 && loadAnalysis<Model>(cacheKey, m =>
       m.id === match.id && m.day === match.iso && m.teams[0] === match.home.name &&
       m.teams[1] === match.away.name && m.state === 'READY' && m.technical === 'IDLE' &&
       m.metrics.length === 2 && m.power.length === 2 && m.sample.length === 2)
@@ -169,37 +169,35 @@ export function useArchiveModel(match:Match|undefined,size:string,venue:string){
     }
     let active=true, timer:number|undefined
     const abort=new AbortController()
-    const deadline=window.setTimeout(()=>{
-      active=false
-      abort.abort()
-      window.clearTimeout(timer)
-      fail(true)
-    }, 90000)
-    setData(undefined)
+    let failures=0, polls=0
+    // Keep the last verified model visible during refresh and network retries.
+    setData(prev=>prev?.path===path?prev:undefined)
     fail(false)
     async function poll(){
+      if(document.hidden){timer=window.setTimeout(poll,15000);return}
       try{
-        const res=await fetch(path,{cache:'no-store',signal:AbortSignal.any([abort.signal,AbortSignal.timeout(20000)])})
+        const res=await fetch(path,{cache:'no-store',signal:AbortSignal.any([abort.signal,AbortSignal.timeout(35000)])})
         if(!res.ok)throw Error()
         const d:Model=await res.json()
         if(!active)return
         if(!match||d.id!==match.id||d.day!==match.iso||d.teams[0]!==match.home.name||d.teams[1]!==match.away.name||d.state==='ERROR')throw Error()
+        failures=0
         setData({path,value:d})
         if(['LOADING','EXPANDING'].includes(d.state)||d.technical==='LOADING'){
-          timer=window.setTimeout(poll,d.base?4500:2000)
+          timer=window.setTimeout(poll,++polls>18?15000:d.base?4500:2000)
         } else {
-          window.clearTimeout(deadline)
           if (d.state === 'READY' && d.technical === 'IDLE' && d.simulation &&
-              d.metrics?.length === 2 && d.metrics.every(m => m.corners?.n >= 5 && m.cards?.n >= 5))
+              d.metrics?.length === 2 && d.metrics.every(m => m.corners?.n >= 5 && m.cards?.n >= 5 && m.half_corners?.n >= 5 && m.half_goals?.n >= 5))
             saveAnalysis(cacheKey,match.kickoff,d)
         }
       }catch{
-        window.clearTimeout(deadline)
-        if(active)fail(true)
+        if(!active)return
+        if(++failures<3)timer=window.setTimeout(poll,failures*4000)
+        else fail(true)
       }
     }
     void poll()
-    return ()=>{active=false;abort.abort();window.clearTimeout(timer);window.clearTimeout(deadline)}
+    return ()=>{active=false;abort.abort();window.clearTimeout(timer)}
   },[path,attempt,match?.home.name,match?.away.name,match?.id,match?.iso,match?.kickoff,match?.leagueKey])
   const d=match && data?.path===path && data.value.metrics && data.value.day===match.iso &&
     data.value.teams[0]===match.home.name && data.value.teams[1]===match.away.name ? data.value : undefined
