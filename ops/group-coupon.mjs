@@ -39,13 +39,20 @@ function message(picks){
 }
 
 async function read(path){
+  const name=path.split('?')[0]
   for(let i=0;i<12;i++){
-    const r=await fetch(host+'/api/v1/'+path,{redirect:'error',signal:AbortSignal.timeout(75000)})
+    const r=await fetch(host+'/api/v1/'+path,{redirect:'error',signal:AbortSignal.timeout(45000)}).catch(()=>null)
+    if(!r || r.status>=500){
+      console.log(name,'retry',i+1,r?.status??'timeout')
+      if(i>=4)throw Error()
+      await wait(8000)
+      continue
+    }
     if(r.ok){
       const body=await r.json()
       if(!['LOADING','EXPANDING'].includes(body.state)&&body.odds_refresh!=='LOADING')return body
       if(i===11&&Array.isArray(body.matches))return body
-    }else if(![429,502,503,504].includes(r.status))throw Error()
+    }else if(r.status!==429)throw Error()
     await wait(Math.min(60,Math.max(5,Number(r.headers.get('retry-after'))||5))*1000)
   }
   throw Error()
@@ -72,7 +79,10 @@ async function run(request){
     if(!r.ok||data.ok!==true)throw Error()
     return data.result
   }
-  const [feed,models]=await Promise.all([read('fixtures/daily?day='+day+'&odds=true'),read('coupon-models?day='+day)])
+  // Warm the shared fixture cache before requesting the model batch.
+  const feed=await read('fixtures/daily?day='+day+'&odds=true')
+  const models=await read('coupon-models?day='+day)
+  console.log('Bulletin',feed.matches?.length,'models',models.items?.length,models.state)
   if(models.state!=='READY'||!Array.isArray(feed.matches)||!Array.isArray(models.items))throw Error()
   const picks=select(feed.matches,models.items,Date.now())
   if(!picks.length)return 'NO_ELIGIBLE_COUPON'
@@ -109,7 +119,11 @@ if(process.argv[2]==='--test'){
   assert.equal(select(fixtures.slice(0,1),models,now).length,0)
   // Offline delivery contract. Never use real credentials or network in tests.
   Object.assign(process.env,{TELEGRAM_CHAT_ID:'-123',TELEGRAM_BOT_TOKEN:'123:fake',GITHUB_TOKEN:'test'})
-  globalThis.fetch=async url=>Response.json(url.includes('coupon-models')?{state:'READY',items:models}:{matches:fixtures})
+  let first=true
+  globalThis.fetch=async url=>{
+    if(first){first=false;return new Response(null,{status:500})}
+    return Response.json(url.includes('coupon-models')?{state:'READY',items:models}:{matches:fixtures})
+  }
   const records=new Set()
   let sent=0
   async function mock(url,init){
