@@ -1,5 +1,6 @@
 'use client'
 import {useEffect,useMemo,useState} from 'react'
+import { QuickMarkets, type QuickMarket } from './quick-markets'
 import {markets,marketKeys,marketGroups,type Fixture} from '@/lib/paper-coupon'
 import {accuracy, chance,combine,estimate,moneyInput,marketOffers,offerId,pricedRows,decimalOdds,type Pick,type Projection,type Wallet} from '@/lib/virtual-wallet'
 import {Panel} from '@/components/ds/panel'
@@ -23,7 +24,7 @@ export function RecordSummary({wallet}:{wallet:Wallet}){
   </Panel>
 }
 
-export function Wizard({fixtures,day,stake,setStake,apply,names,blocked,onMarket}:{onMarket:(key:keyof typeof markets)=>void;fixtures:Fixture[]|null;day:string;stake:string;setStake:(s:string)=>void;apply:(p:Pick[])=>void;names:Record<string,string>;blocked:boolean}){
+export function Wizard({fixtures,day,stake,setStake,apply,names,blocked,onMarket,market,quick}:{market:keyof typeof markets|'all';quick:QuickMarket|null;onMarket:(key:keyof typeof markets|'all',quick:QuickMarket|null)=>void;fixtures:Fixture[]|null;day:string;stake:string;setStake:(s:string)=>void;apply:(p:Pick[])=>void;names:Record<string,string>;blocked:boolean}){
   const [models,setModels]=useState<Projection[]>([])
   const [status,setStatus]=useState('LOADING')
   const [retry,setRetry]=useState(0)
@@ -34,7 +35,6 @@ export function Wizard({fixtures,day,stake,setStake,apply,names,blocked,onMarket
   const [start,setStart]=useState('00:00')
   const [end,setEnd]=useState('23:59')
   const [manual,setManual]=useState<Record<string,string>>({})
-  const [market,setMarket]=useState('all')
   const [now,setNow]=useState(0)
   useEffect(()=>{
     let active=true,timer:number|undefined,n=0
@@ -63,9 +63,10 @@ export function Wizard({fixtures,day,stake,setStake,apply,names,blocked,onMarket
     const kick=time(Date.parse(f.kickoff_time??f.kickoff_utc??''))
     return (league==='all'||f.league_id===league)&&kick>=start&&kick<=end
   }),[offers,league,start,end])
-  const available=filtered.filter(o=>market==='all'||o.market===market)
-  const groups=useMemo(()=>pricedRows(filtered.filter(o=>market==='all'||o.market===market),now,manual),
-    [filtered,market,now,manual])
+  const available=useMemo(()=>filtered.filter(o=>
+    (market==='all'||o.market===market)&&(!quick||o.index===quick.index)
+  ),[filtered,market,quick])
+  const groups=useMemo(()=>pricedRows(available,now,manual),[available,now,manual])
   const manualRows=market==='all'?[]:available.filter(o=>!o.observed)
   const options=useMemo(()=>{
     return (daily?[3.5]:[3,5,10,25]).map(goal=>({goal,picks:combine(groups,count,goal,daily)}))
@@ -80,7 +81,8 @@ export function Wizard({fixtures,day,stake,setStake,apply,names,blocked,onMarket
       <Panel className="space-y-4 p-4 text-xs font-medium">
         <h3 className="text-base font-semibold">Kupon kriterleri</h3>
         <label className="block">Lig veya turnuva<select className={field} value={league} onChange={e=>setLeague(e.target.value)}><option value="all">Verisi olan tüm ligler</option>{leagues.map(l=><option key={l} value={l}>{names[l]}</option>)}</select></label>
-        <label className="block">Pazar<select className={field} value={market} onChange={e=>{setMarket(e.target.value);if(e.target.value!=='all')onMarket(e.target.value as keyof typeof markets)}}><option value="all">Tüm pazarlar</option>{marketGroups.map(group=>
+        <QuickMarkets value={quick} change={choice=>onMarket(choice?.market??'all',choice)}/>
+        <label className="block">Pazar<select className={field} value={market} onChange={e=>onMarket(e.target.value as keyof typeof markets|'all',null)}><option value="all">Tüm pazarlar</option>{marketGroups.map(group=>
           <optgroup key={group} label={group}>{marketKeys.filter(k=>markets[k].group===group).map(k=>{
             const count=new Set(filtered.filter(o=>o.market===k).map(o=>o.fixture.id)).size
             return <option key={k} value={k}>{markets[k].label} · {count} maç</option>

@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
+import { QuickMarkets, type QuickMarket } from './quick-markets'
 import { Wizard, RecordSummary, percent } from './coupon-wizard'
 import { needsStats, chance, type Final } from '@/lib/virtual-wallet'
 import { PageHeader, Panel, PanelHeader } from '@/components/ds/panel'
@@ -41,7 +42,14 @@ export default function VirtualCoupon(){
   const [editor,setEditor]=useState<Edit|null>(null)
   const [search,setSearch]=useState('')
   const [league,setLeague]=useState('all')
-  const [market,setMarket]=useState<Market>('1X2')
+  const [filter,setFilter]=useState<Market|'all'>('all')
+  const [quick,setQuick]=useState<QuickMarket|null>(null)
+  const market=filter==='all'?'1X2':filter
+  function selectMarket(key:Market|'all',choice:QuickMarket|null){
+    setFilter(key)
+    setQuick(choice)
+    setEditor(null)
+  }
   useEffect(()=>{
     function loadWallet(){
       try{const w=readWallet(localStorage.getItem(key));if(!w)throw Error()
@@ -137,7 +145,7 @@ export default function VirtualCoupon(){
   const cents=moneyInput(stake), calculation=cents===null||stale?null:estimate(validSelected,cents,now)
   const total=stale?null:estimate(validSelected,1,now)?.totalOdds
   const example=chronologicalExample(visible,now)
-  const coverage=visible.filter(f=>markets[market].options.every((_,i)=>makePick(f,market,i,now))).length
+  const coverage=visible.filter(f=>markets[market].options.every((_,i)=>quick&&quick.index!==i||makePick(f,market,i,now))).length
   const remaining=balance(wallet)
   const locked=wallet.tickets.filter(t=>t.result==='pending').reduce((sum,t)=>sum+t.stake,0)
   function choose(p:Pick){
@@ -191,10 +199,10 @@ export default function VirtualCoupon(){
     <div className="flex flex-wrap items-center gap-2">
       {[0,1].map(n=><button className={button} key={n} aria-pressed={offset===n} onClick={()=>{initialDay.current=false;setOffset(n)}}>{n===0?'Bugün':'Yarın'}</button>)}
       <button className={button} onClick={()=>setAttempt(n=>n+1)}>Veriyi yenile</button>
-      <button className={button} disabled={!example.length||manual||market!=='1X2'||refresh==='ERROR'} onClick={()=>{setSelected(example);setEditor(null);setNotice("Oranı bulunan ilk iki maçla MS 1 hesaplama örneği oluşturuldu.")}}>Otomatik hesaplama örneği</button>
+      <button className={button} disabled={!example.length||manual||market!=='1X2'||(quick!==null&&quick.index!==0)||refresh==='ERROR'} onClick={()=>{setSelected(example);setEditor(null);setNotice("Oranı bulunan ilk iki maçla MS 1 hesaplama örneği oluşturuldu.")}}>Otomatik hesaplama örneği</button>
       <button className={button} aria-pressed={manual} onClick={()=>{setEditor(null);setManual(v=>!v)}}>{manual?'Piyasa oranlarını kullan':'Kendi oranımı gir'}</button>
     </div>
-    <Wizard onMarket={key=>{setMarket(key);setEditor(null)}} key={day} day={day} names={names} fixtures={fixtures} stake={stake} setStake={setStake} blocked={refresh==='ERROR'||failed} apply={picks=>{
+    <Wizard market={filter} quick={quick} onMarket={selectMarket} key={day} day={day} names={names} fixtures={fixtures} stake={stake} setStake={setStake} blocked={refresh==='ERROR'||failed} apply={picks=>{
       setManual(false);setEditor(null);setSelected(picks);setNotice('')
       document.getElementById('virtual-draft')?.scrollIntoView({block:'start'})
     }}/>
@@ -202,19 +210,20 @@ export default function VirtualCoupon(){
       <Panel>
         <PanelHeader title="Maç ve oran listesi" description={manual?'Elle giriş açık. Gördüğünüz bir oranı seçiminize yazabilirsiniz.':'Bzzoiro piyasa ortalamaları · Maç öncesi veriler. İddaa.com’a özel oranlar bağlı değil.'}/>
         {fixtures!==null&&<div role="status" className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 text-xs">
-          <span className="font-medium">{markets[market].label} · {coverage}/{visible.length} maçta tüm oranlar</span>
+          <span className="font-medium">{markets[market].label} · {coverage}/{visible.length} maçta {quick?'seçilen oran':'tüm oranlar'}</span>
           <span className="text-muted-foreground">{!markets[market].fields.length?'Bu pazar için elle oran girilebilir.':refresh==='LOADING'?'Piyasa oranları yükleniyor…':refresh==='ERROR'?'Oranlar yenilenemedi. Tekrar deneyin.':refresh==='PAUSED'?'Kaynak sorguları duraklatıldı.':coverage<visible.length?'Eksik oranlar elle girilebilir.':'Saatler TSİ'}</span>
         </div>}
         <div className="grid gap-2 border-b p-4 sm:grid-cols-3">
           <input aria-label="Takım ara" placeholder="Takım ara" className={input} value={search} onChange={e=>setSearch(e.target.value)}/>
           <select aria-label="Lig süz" className={input} value={league} onChange={e=>setLeague(e.target.value)}><option value="all">Tüm ligler</option>{leagues.map(l=><option key={l} value={l}>{names[l]??l}</option>)}</select>
-          <select aria-label="Pazar seç" className={input} value={market} onChange={e=>{setMarket(e.target.value as Market);setEditor(null)}}>{marketGroups.map(group=><optgroup key={group} label={group}>{marketKeys.filter(k=>markets[k].group===group).map(k=><option key={k} value={k}>{markets[k].label}</option>)}</optgroup>)}</select>
+          <select aria-label="Pazar seç" className={input} value={market} onChange={e=>selectMarket(e.target.value as Market,null)}>{marketGroups.map(group=><optgroup key={group} label={group}>{marketKeys.filter(k=>markets[k].group===group).map(k=><option key={k} value={k}>{markets[k].label}</option>)}</optgroup>)}</select>
         </div>
+        <div className="border-b p-4"><QuickMarkets value={quick} change={choice=>selectMarket(choice?.market??'all',choice)}/></div>
         {failed?<p role="alert" className="p-4 text-sm">Maç verisi okunamadı.</p>:fixtures===null?<p role="status" className="p-4 text-sm">Maçlar yükleniyor…</p>:!visible.length?<p className="p-4 text-sm text-muted-foreground">Filtreye uygun başlamamış maç kaydı yok. Yarın sekmesini de kontrol edebilirsiniz.</p>:visible.map(f=>{
           const picked=validSelected.find(p=>p.id===f.id)
           const disabled=validSelected.length>=5&&!picked
           const spec=markets[market]
-          const polled=spec.options.some((_,i)=>makePick(f,market,i,now))?f.odds_summary?.latest.provider_last_polled_at:null
+          const polled=spec.options.some((_,i)=>(!quick||quick.index===i)&&makePick(f,market,i,now))?f.odds_summary?.latest.provider_last_polled_at:null
           return <article data-fixture={f.id} key={f.id} className="border-b p-4 last:border-0">
             <p className="text-xs text-muted-foreground">{names[f.league_id]??f.league_id} · {dateFmt(Date.parse(f.kickoff_time??f.kickoff_utc??''))}</p>
             <h3 className="my-1 font-semibold">{f.home_team} – {f.away_team}</h3>
@@ -222,8 +231,9 @@ export default function VirtualCoupon(){
             {market==='SCORE'?<select className={input} aria-label={f.home_team+' – '+f.away_team+' doğru skor'} disabled={disabled}
               value={editor?.f.id===f.id?editor.index:''} onChange={e=>setEditor(e.target.value===''?null:{f,market,index:Number(e.target.value),value:''})}>
               <option value="">Skor seçin</option>{spec.options.map((o,i)=><option key={o} value={i}>{o}</option>)}
-            </select>:<div className="grid gap-2" style={{gridTemplateColumns:'repeat('+spec.options.length+',minmax(0,1fr))'}}>
+            </select>:<div className="grid gap-2" style={{gridTemplateColumns:'repeat('+(quick?1:spec.options.length)+',minmax(0,1fr))'}}>
               {spec.options.map((option,index)=>{
+                if(quick&&index!==quick.index)return null
                 const p=makePick(f,market,index,now)
                 return <button key={index} disabled={disabled} className={button+' flex flex-col items-center gap-1'} aria-label={f.home_team+' '+f.away_team+' '+spec.label+' '+option}
                   aria-pressed={picked?.market===market&&picked.index===index}

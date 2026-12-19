@@ -1,3 +1,5 @@
+import { useState } from 'react'
+import { QuickMarkets, type QuickMarket } from '../quick-markets'
 import type { Model } from './archive-lab'
 import type { Match, useFeed } from '@/lib/data'
 import { Meter } from '@/components/ds/football'
@@ -64,18 +66,22 @@ function cards(d:Model){
 export function ArchiveMarkets({model,failed,match,publications}:{
   model?:Model;failed:boolean;match:Match;publications:RecordsList
 }){
-  if(!model)return <p role="status" className="text-xs">{failed?'Arşiv alınamadı. Üst panelden tekrar deneyin.':'Marketler hesaplanıyor…'}</p>
+  const [choice,change]=useState<QuickMarket|null>(null)
+  const selector=<QuickMarkets value={choice} change={change}/>
+  if(!model)return <>{selector}<p role="status" className="text-xs">{failed?'Arşiv alınamadı. Üst panelden tekrar deneyin.':'Marketler hesaplanıyor…'}</p></>
+  const visible=cards(model).filter(c=>!choice||c.key===choice.card)
   return <>
+    {selector}
     <p className="text-xs leading-relaxed text-muted-foreground">Ev ve dep. satırları iki takımın seçilen maçlarındaki toplamları gösterir. İsabet, aynı ligdeki önceki doğrulanmış tahminlerin son kayıtlarından hesaplanır. Güncel simülasyonun başarı ölçümü değildir.</p>
     <div className="grid gap-3 md:grid-cols-2">
-      {cards(model).map(c=><article data-archive-market={c.key} key={c.key} className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card/80 p-4 text-xs">
+      {visible.map(c=><article data-archive-market={c.key} key={c.key} className="flex min-w-0 flex-col gap-2 rounded-xl border bg-card/80 p-4 text-xs">
         <div className="flex flex-wrap items-center justify-between gap-1">
           <h3 className="text-sm font-semibold">{c.title}</h3>
           <span className="rounded-md bg-primary/10 px-2 py-1 text-primary">{c.technical?'Geçmiş sıklık':'Simülasyon'}</span>
         </div>
-        {c.rows.length?c.rows.map(([label,v])=><div key={label} className="space-y-1">
+        {c.rows.length?c.rows.filter((_,i)=>!choice||c.technical||i===(c.key==='1x2'?choice.index:0)).map(([label,v])=><div key={label} className="space-y-1">
           <div className="flex flex-wrap justify-between gap-1"><span>{label}</span>
-            <b className="font-mono">{pct(v)}{c.technical?' · Alt '+pct(1-v):''}</b>
+            <b className="font-mono">{pct(v)}{c.technical&&!choice?' · Alt '+pct(1-v):''}</b>
           </div>
           <Meter value={100*v} tone="primary" label={c.title+' '+label}/>
         </div>):<p>{c.technical&&failed?'İstatistikler yenilenemedi. Arşiv analizinden tekrar deneyin.':c.technical&&model.technical==='LOADING'?'İstatistikler yükleniyor…':'Yetersiz veri · Her takım için en az 5 doğrulanmış maç gerekir.'}</p>}
