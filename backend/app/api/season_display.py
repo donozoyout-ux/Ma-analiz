@@ -59,8 +59,8 @@ def detail(mid, league, item, query, insights, enrich=True):
     from app.api.v9_detail import DETAIL
     if not insights:
         state = "IDLE"
-        if enrich and league == "en.2" and item["day"] == str(datetime.now(IST).date()):
-            # Only today's requested Championship profiles. Same queue, quota and identity checks.
+        if enrich and league in ("en.2", "nl.1", "tr.1") and item["day"] == str(datetime.now(IST).date()):
+            # Only today's requested calendar profiles. Same queue, quota and identity checks.
             recent = [list(islice(side_games(games, t, "all"), 6)) for t in ids]
             _, state = DETAIL.view(recent)
         return dict(id=mid, source="Bzzoiro", technical=state,

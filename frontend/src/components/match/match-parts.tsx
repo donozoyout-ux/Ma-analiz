@@ -49,14 +49,14 @@ function average(values:(number|null)[],divisor=1){
   return ((a+b)/divisor).toLocaleString('tr-TR',{minimumFractionDigits:1,maximumFractionDigits:1})
 }
 
-export function FeaturedPick({ match }: { match: Parameters<typeof singlePick>[0] & { experimental?: boolean } }) {
+export function FeaturedPick({ match }: { match: Parameters<typeof singlePick>[0] & { experimental?: boolean; frozenPick?: {label:string;percent:number} } }) {
   if (match.status !== 'yaklasan' || match.score || !(match.kickoff > Date.now())) return null
-  const pick = singlePick(match)
+  const pick = match.frozenPick ?? singlePick(match)
   if (!pick) return <p className="text-xs text-muted-foreground">Tahmin için model verisi bekleniyor</p>
   return (
     <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-left">
       <div className="min-w-0 whitespace-normal">
-        <div className="text-[11px] font-medium text-muted-foreground">Model tahmini{match.experimental ? ' · Deneysel' : ''}</div>
+        <div className="text-[11px] font-medium text-muted-foreground">{match.frozenPick?'Kayıtlı ana tahmin':'Model tahmini'}{match.experimental ? ' · Deneysel' : ''}</div>
         <strong className="text-sm text-foreground">{pick.label}</strong>
       </div>
       <span className="shrink-0 text-lg font-bold tabular-nums text-primary">%{pick.percent}</span>

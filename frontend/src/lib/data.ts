@@ -2,6 +2,7 @@
 
 import { publishedMatch, usePublications } from './v0-predictions'
 import { analysisKey, loadAnalysis, saveAnalysis } from '@/lib/analysis-cache'
+import { useTracking } from './tracking'
 import { calendarMarkets } from './single-pick'
 import { useEffect, useState } from 'react'
 import type { OddsHistory } from './odds-history'
@@ -134,6 +135,7 @@ function adapt(row: Fixture, day: DayBucket) {
         : 'yaklasan',
     eligibility: (preview.probs?'uygun':'sinirli') as Eligibility,
     ...preview,
+    frozenPick: undefined as {label:string;percent:number}|undefined,
     technicalState: undefined as string | undefined,
     reportState: 'pending' as 'pending'|'ready'|'failed',
     cardAverages: [null, null] as (number | null)[],
@@ -215,6 +217,7 @@ export function withReport(match: Match, data: Report): Match {
 }
 export function useFeed(detail = false, week = false) {
   const publications = usePublications()
+  const tracking=useTracking()
   const [days, setDays] = useState<Record<string, Fixture[]>>({})
   const [archive, setArchive] = useState<Archive>()
   const [health, setHealth] = useState<Health>()
@@ -277,11 +280,14 @@ export function useFeed(detail = false, week = false) {
                 watches.push(()=>window.clearTimeout(timer))
               }
             } catch {
-              if (active) {
+              if (active && attempt<2) {
+                const timer=window.setTimeout(()=>void load(match,attempt+1),4000*(attempt+1))
+                watches.push(()=>window.clearTimeout(timer))
+              } else if (active) {
                 setReportErrors(prev=>({...prev,[match.id]:true}))
                 setReports(prev=>{
                   const next = {...prev}
-                  delete next[match.id]
+                  if(next[match.id])next[match.id]={...next[match.id],technical:'PAUSED'}
                   return next
                 })
               }
@@ -354,6 +360,9 @@ export function useFeed(detail = false, week = false) {
   }, [detail, week])
   const today = (days[0] ?? []).map((row) => {
     const m = publishedMatch(adapt(row, 'bugun'), publications)
+    const pick=tracking?.decisions?.[m.id]
+    if(pick&&pick.home===m.home.name&&pick.away===m.away.name&&pick.league===m.leagueKey&&Date.parse(pick.kickoff)===m.kickoff)
+      m.frozenPick={label:pick.label,percent:pick.percent}
     if(reportErrors[m.id])m.reportState='failed'
     return reports[m.id] ? withReport(m, reports[m.id]) : m
   })

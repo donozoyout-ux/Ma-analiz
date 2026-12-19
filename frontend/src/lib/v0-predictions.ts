@@ -83,7 +83,7 @@ export function publishedMatch(match: Match, items: Publication[]): Match {
   }
 }
 
-const leagueNames: Record<string, string> = {
+export const leagueNames: Record<string, string> = {
   all: 'Tümü', 'tr.1': 'Süper Lig', 'en.2': 'Championship', 'nl.1': 'Eredivisie', 'de.bl1': 'Bundesliga', 'en.pl': 'Premier League', 'es.1': 'La Liga',
   'it.1': 'Serie A', 'fr.1': 'Ligue 1', 'be.1': 'Pro League',
 }
