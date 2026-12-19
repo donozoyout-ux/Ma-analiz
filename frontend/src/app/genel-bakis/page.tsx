@@ -1,4 +1,5 @@
 'use client'
+import {DailyLink} from '@/components/tracking-summary'
 import { CalendarRows, homeLeagues, isHomeLeague, useHomeCalendar } from '@/components/landing/home-calendar'
 import { useEffect, useState } from 'react'
 import {usePerformance} from '@/lib/v0-predictions'
@@ -87,6 +88,7 @@ export default function OverviewPage() {
         }
       />
 
+      <DailyLink/>
       <StatGrid cols={4}>
         <StatCard label="Bugünkü maçlar" value={loaded || allExtra.length ? String(today.length + allExtra.length) : '—'}
           hint={new Set([...today.map(m=>m.leagueKey),...allExtra]).size + ' lig'} />

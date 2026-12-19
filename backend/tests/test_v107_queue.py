@@ -72,3 +72,22 @@ def test_only_aggregate_and_upcoming_frozen_choices_are_public():
     assert 'private' not in str(data)
     assert data['decisions']['a']['label']=='Karşılıklı gol var'
     assert project(doc,now.replace(hour=12))['decisions']=={}
+
+
+def test_daily_rate_uses_match_day_and_counts_only_primary_decisions():
+    from app.api.v107_tracking import project, IST
+    now = datetime(2026,12,19,22,tzinfo=IST)
+    zero = dict(correct=0, incorrect=0, pending=0)
+    periods = {k:dict(overall=zero, leagues={}, coupons=zero) for k in ('1','7','30','90')}
+    rows = {}
+    for i, outcome in enumerate([True]*9 + [False]*3 + [None]*12):
+        rows[str(i)] = dict(id=str(i), day='2026-12-19', league='en.2' if i<9 else 'tr.1',
+            locked='2026-12-19T09:00:00+03:00', kickoff='2026-12-19T12:00:00+03:00',
+            result=dict(won=outcome), alternatives=[dict(won=True)])
+    rows["old"] = dict(id="old",day="2026-12-18",league="en.2",result=dict(won=False))
+    doc = dict(schema=1,at=now.isoformat(),rows=rows,summary=periods)
+    daily = project(doc, now)["history"]
+    assert daily["2026-12-19"]["overall"] == dict(correct=9,incorrect=3,pending=12)
+    assert daily["2026-12-19"]["leagues"]["en.2"]["correct"] == 9
+    assert daily["2026-12-18"]["overall"]["incorrect"] == 1
+    assert project(doc, now.replace(day=20))["history"] == daily

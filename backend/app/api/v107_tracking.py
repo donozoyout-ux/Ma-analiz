@@ -36,10 +36,22 @@ def project(doc, now):
         periods[days] = dict(overall=counts(s['overall']),coupons=counts(s['coupons']),
                              leagues={k:counts(v) for k,v in s['leagues'].items() if re.fullmatch(r'[a-z0-9.]{1,20}',k)})
     decisions = {}
+    history = {}
     labels = {'1X2':['Ev sahibi kazanır','Beraberlik','Deplasman kazanır'],
               'OVER_2_5':['2,5 gol alt','2,5 gol üst'],'BTTS':['Karşılıklı gol yok','Karşılıklı gol var']}
     for uid,r in doc['rows'].items():
-        if r['day'] != str(now.date()) or r['id']!=uid:
+        day = r['day']
+        league = r['league']
+        if (r['id'] != uid or not re.fullmatch(r'[a-z0-9.]{1,20}', league)
+                or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', day) or day > str(now.date())):
+            continue
+        won = r.get('result', {}).get('won')
+        field = 'correct' if won is True else 'incorrect' if won is False else 'pending'
+        empty = dict(correct=0, incorrect=0, pending=0)
+        group = history.setdefault(day, dict(overall=empty.copy(), leagues={}))
+        group['overall'][field] += 1
+        group['leagues'].setdefault(league, empty)[field] += 1
+        if day != str(now.date()):
             continue
         kickoff = datetime.fromisoformat(r['kickoff'])
         locked = datetime.fromisoformat(r['locked'])
@@ -51,7 +63,7 @@ def project(doc, now):
                 and type(c['percent']) is int and 0 <= c['percent'] <= 100):
             decisions[uid] = dict(home=r['home'],away=r['away'],league=r['league'],kickoff=r['kickoff'],
                                  label=options[c['index']],percent=c['percent'])
-    return dict(at=stamp.isoformat(),periods=periods,decisions=decisions)
+    return dict(at=stamp.isoformat(),periods=periods,decisions=decisions,history=history)
 
 
 def load(client, now):
