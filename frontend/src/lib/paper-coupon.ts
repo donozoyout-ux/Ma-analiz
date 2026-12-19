@@ -1,13 +1,50 @@
 import { validSummary, quote, type OddsSummary } from './odds-list'
 
-export const markets = {
-  '1X2': { label: 'Maç sonucu', options: ['1', 'X', '2'], fields: ['home_win', 'draw', 'away_win'] },
-  OVER_2_5: { label: '2,5 gol', options: ['Alt', 'Üst'], fields: ['under_25_goals', 'over_25_goals'] },
-  BTTS: { label: 'Karşılıklı gol', options: ['Yok', 'Var'], fields: ['btts_no', 'btts_yes'] },
-  'CORNERS_OVER_9.5': { label: '9,5 korner', options: ['Alt', 'Üst'], fields: [] },
-  'YELLOW_CARDS_OVER_3.5': { label: '3,5 sarı kart', options: ['Alt', 'Üst'], fields: [] },
-  'RED_CARDS_OVER_0.5': { label: '0,5 kırmızı kart', options: ['Alt', 'Üst'], fields: [] },
+type Spec = {label:string; options:string[]; fields:string[]; group:string; metric?:string; line?:number}
+function threshold(group:string, label:string, metric:string, line:number):Spec {
+  return {group,label:label+' '+line+',5',metric,line,options:['Alt','Üst'],fields:[]}
 }
+function goals(n:number):Spec {
+  return {group:'Goller',label:n+',5 gol',options:['Alt','Üst'],fields:['under_'+n+'5_goals','over_'+n+'5_goals']}
+}
+function yesNo(group:string,label:string,metric?:string):Spec {
+  return {group,label,metric,options:['Hayır','Evet'],fields:[]}
+}
+export const markets = {
+  '1X2': {group:'Maç sonucu', label:'Maç sonucu',options:['1','X','2'],fields:['home_win','draw','away_win']},
+  HOME_MARGIN: yesNo('Maç sonucu','Ev sahibi −1,5 handikap'),
+  AWAY_MARGIN: yesNo('Maç sonucu','Deplasman −1,5 handikap'),
+  SCORE: {group:'Maç sonucu', label:'Doğru skor', options:Array.from({length:121},(_,i)=>Math.floor(i/11)+'-'+i%11),fields:[]},
+  OVER_1_5: goals(1), OVER_2_5: goals(2), OVER_3_5: goals(3),
+  BTTS: {group:'Goller',label:'Karşılıklı gol',options:['Yok','Var'],fields:['btts_no','btts_yes']},
+  HALF_GOALS_05: threshold('Devreler','İlk yarı gol','half_goals',0),
+  HALF_GOALS_15: threshold('Devreler','İlk yarı gol','half_goals',1),
+  HALF_BTTS: yesNo('Devreler','İlk yarı karşılıklı gol','half_goals'),
+  SECOND_GOALS_05: threshold('Devreler','İkinci yarı gol','second_goals',0),
+  SECOND_GOALS_15: threshold('Devreler','İkinci yarı gol','second_goals',1),
+  SECOND_BTTS: yesNo('Devreler','İkinci yarı karşılıklı gol','second_goals'),
+  'CORNERS_OVER_8.5': threshold('Korner','Korner','corners',8),
+  'CORNERS_OVER_9.5': threshold('Korner','Korner','corners',9),
+  'CORNERS_OVER_10.5': threshold('Korner','Korner','corners',10),
+  HOME_CORNERS_45: threshold('Korner','Ev sahibi korner','home_corners',4),
+  AWAY_CORNERS_45: threshold('Korner','Deplasman korner','away_corners',4),
+  HALF_CORNERS_35: threshold('Korner','İlk yarı korner','half_corners',3),
+  HALF_CORNERS_45: threshold('Korner','İlk yarı korner','half_corners',4),
+  SECOND_CORNERS_45: threshold('Korner','İkinci yarı korner','second_corners',4),
+  'YELLOW_CARDS_OVER_3.5': threshold('Kartlar','Sarı kart','yellow',3),
+  'YELLOW_CARDS_OVER_4.5': threshold('Kartlar','Sarı kart','yellow',4),
+  'RED_CARDS_OVER_0.5': threshold('Kartlar','Kırmızı kart','red',0),
+  HALF_YELLOW_05: threshold('Kartlar','İlk yarı sarı kart','half_yellow',0),
+  HALF_YELLOW_15: threshold('Kartlar','İlk yarı sarı kart','half_yellow',1),
+  HALF_RED_05: threshold('Kartlar','İlk yarı kırmızı kart','half_red',0),
+  CARDS_35: threshold('Kartlar','Sarı + kırmızı kart','cards',3),
+  CARDS_45: threshold('Kartlar','Sarı + kırmızı kart','cards',4),
+  CARDS_55: threshold('Kartlar','Sarı + kırmızı kart','cards',5),
+} satisfies Record<string,Spec>
+export type Market = keyof typeof markets
+export const marketKeys = Object.keys(markets) as Market[]
+export const marketGroups = [...new Set(marketKeys.map(k=>markets[k].group))]
+export const marketSpec = (key:Market):Spec => markets[key]
 export type Fixture = {
   id: string; date: string; league_id: string; home_team: string; away_team: string
   status: string; score?: number[] | null; live_score_observed_at?: string; kickoff_time?: string; kickoff_utc?: string; schedule_conflict?: boolean; odds_summary?: OddsSummary

@@ -7,7 +7,7 @@ from time import monotonic
 
 import httpx
 
-from app.analysis.v9 import assess, side_games, pair
+from app.analysis.v9 import Game, assess, side_games, pair, measurements
 from app.analysis.v9_index import IST, base_part
 from app.api.home_calendar import EXTRA
 from app.api.cup_fixture_display import NAMES, approved, extend_report, match_id, SEASON, BASE, FINAL
@@ -44,8 +44,27 @@ def forecast(uid, league, cutoff, home, away):
     if min(map(len,samples)) < 5:
         return None
     data = assess(uid, league, cutoff, samples, [row for row in pool if row[1]==league])
-    return dict(sample=data['sample'], simulation=data['simulation'],
+    return dict(_samples=samples, sample=data['sample'], simulation=data['simulation'],
                 similar=len(data['similar']), latest=[s[0][0].day for s in samples])
+
+
+def cached_metrics(samples):
+    # Reading coupon criteria never starts a league-wide enrichment.
+    from app.api.v9_detail import DETAIL
+    with DETAIL.lock:
+        extra = {g.event: dict(DETAIL.cache.get(g.event, {})) for sample in samples for g, _ in sample}
+    groups = [measurements(sample, extra) for sample in samples]
+    for i, sample in enumerate(samples):
+        corners = []
+        for game, side in sample:
+            counts = game.tech.get("corners", extra.get(game.event, {}).get("corners"))
+            if counts is not None:
+                # Home history uses own corners, away history uses the opponent's, and vice versa.
+                corners.append(counts if i == side else counts[::-1])
+        if len(corners) >= 5:
+            for j, key in enumerate(("home_corners", "away_corners")):
+                groups[i][key] = dict(n=len(corners), over4=sum(c[j] > 4 for c in corners)/len(corners))
+    return groups
 
 
 def models(day):
@@ -65,6 +84,8 @@ def models(day):
         result = forecast(f['id'],f['league_id'],now.date().isoformat(),
                           f['home_provider_team_id'],f['away_provider_team_id'])
         if result:
+            result = dict(result)
+            result["metrics"] = cached_metrics(result.pop("_samples"))
             items.append(dict(id=f['id'],league=f['league_id'],home=f['home_team'],away=f['away_team'],
                               kickoff=f['kickoff_time'], **result))
     from app.api.season_display import additional,lookup,detail
@@ -77,7 +98,7 @@ def models(day):
         model = detail(f["id"], *found, {}, True, enrich=False)
         if model.get("simulation"):
             items.append(dict(id=f["id"],league=f["league_id"],home=f["home_team"],away=f["away_team"],
-                kickoff=f["kickoff_time"],simulation=model["simulation"],sample=model["sample"],
+                kickoff=f["kickoff_time"],metrics=model["metrics"],simulation=model["simulation"],sample=model["sample"],
                 latest=model["season_model"]["through"],similar=len(model["similar"])))
     return dict(state='READY',items=items)
 
@@ -104,8 +125,17 @@ def final_rows(payload, league, day, now):
         kick = instant(r['event_date'])
         if kick.astimezone(IST).date()!=day or kick+timedelta(hours=3)>now:
             continue
+        half = pair(r.get('home_score_ht'), r.get('away_score_ht'))
+        if half and any(h > f for h, f in zip(half, score)):
+            half = None
         out[uid] = dict(id=uid,league=league,home=r['home_team'],away=r['away_team'],
                         kickoff=kick.isoformat(),score=score,source='BZZOIRO_FINAL')
+        if half:
+            out[uid]['half'] = half
+        ids = (r.get('home_team_id'), r.get('away_team_id'))
+        if all(type(i) is int and i > 0 for i in ids) and ids[0] != ids[1]:
+            out[uid]['_game'] = Game(str(day), league, r['home_team'], r['away_team'], score,
+                                     *ids, str(r['id']), SEASON, kick.isoformat())
     return out
 
 
@@ -116,7 +146,20 @@ _used = 0
 LIMIT = 80
 
 
-def result(uid,league,day):
+def result(uid, league, day, technical=False):
+    row = dict(_result(uid, league, day))
+    game = row.pop('_game', None)
+    if game and technical:
+        from app.api.v9_detail import DETAIL
+        extra, _ = DETAIL.view([[(game, 0)]])
+        data = extra.get(game.event, {})
+        for field in ('corners', 'yellow', 'red', 'half_corners', 'half_yellow', 'half_red'):
+            if field in data:
+                row[field] = data[field]
+    return row
+
+
+def _result(uid,league,day):
     """Only for local simulations, never promote a provider result into the signed ledger."""
     global _budget_day,_used
     now = datetime.now(IST)

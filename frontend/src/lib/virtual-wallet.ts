@@ -1,9 +1,9 @@
-import { markets, type Fixture, type Publication } from './paper-coupon'
+import { markets, marketSpec, marketKeys, type Market, type Fixture, type Publication } from './paper-coupon'
 import { validSummary, quote } from './odds-list'
 
 export type Pick = {
   id: string; home: string; away: string; league: string; kickoff: number
-  model?: {probability:number;sample:number[];latest:string[]}
+  model?: {historical?:boolean;probability:number;sample:number[];latest:string[]}
   outcome?: 'won'|'lost'
   proof?: 'R2'|'BZZOIRO_FINAL'
   market: keyof typeof markets; index: number; odds: number; source: 'observed' | 'manual'; observedAt: string | null
@@ -113,14 +113,44 @@ function resultOf(p:Pick,ps:Publication[],now:number):'won'|'lost'|'pending'{
     ||!Number.isInteger(e.actual)||!markets[p.market].options[e.actual])return 'pending'
   return e.actual===p.index?'won':'lost'
 }
-export type Final={id:string;home:string;away:string;league:string;kickoff:string;score:number[];source:string}
+export type Final={id:string;home:string;away:string;league:string;kickoff:string;score:number[];source:string;half?:number[];corners?:number[];half_corners?:number[];
+  yellow?:number[];red?:number[];half_yellow?:number[];half_red?:number[]}
+export function needsStats(key:Market){
+  const metric=marketSpec(key).metric
+  return !!metric && !metric.endsWith('goals')
+}
+function actualIndex(key:Market, f:Final):number|undefined {
+  const [a,b]=f.score
+  if(key==='1X2')return a>b?0:a===b?1:2
+  if(key==='BTTS')return Number(a*b>0)
+  if(key==='HOME_MARGIN')return Number(a-b>=2)
+  if(key==='AWAY_MARGIN')return Number(b-a>=2)
+  if(key==='SCORE')return markets.SCORE.options.indexOf(a+'-'+b)
+  if(key==='OVER_1_5'||key==='OVER_2_5'||key==='OVER_3_5')return Number(a+b>Number(key.split('_')[1]))
+  const valid=(v?:number[]):v is number[]=>Array.isArray(v)&&v.length===2&&v.every(x=>Number.isInteger(x)&&x>=0&&x<=100)
+  const {metric,line}=marketSpec(key)
+  const totals:Record<string,number[]|undefined>={corners:f.corners,yellow:f.yellow,red:f.red}
+  if(valid(f.corners)){
+    totals.home_corners=[f.corners[0],0]
+    totals.away_corners=[0,f.corners[1]]
+  }
+  if(valid(f.yellow)&&valid(f.red)) totals.cards=[f.yellow[0]+f.red[0],f.yellow[1]+f.red[1]]
+  for(const [name,total,half] of [['goals',f.score,f.half],['corners',f.corners,f.half_corners],
+    ['yellow',f.yellow,f.half_yellow],['red',f.red,f.half_red]] as const){
+    if(!valid(half)||!valid(total)||half[0]>total[0]||half[1]>total[1])continue
+    totals['half_'+name]=half
+    totals['second_'+name]=[total[0]-half[0],total[1]-half[1]]
+  }
+  const values=metric && totals[metric]
+  if(!values||!valid(values))return
+  return Number(line==null?values[0]*values[1]>0:values[0]+values[1]>line)
+}
 function scoreResult(p:Pick,final:Final|undefined,now:number){
   if(!final||final.source!=='BZZOIRO_FINAL'||final.id!==p.id||final.home!==p.home||final.away!==p.away||
     final.league!==p.league||Date.parse(final.kickoff)!==p.kickoff||p.kickoff+10800000>now||
     !Array.isArray(final.score)||final.score.length!==2||!final.score.every(n=>Number.isInteger(n)&&n>=0&&n<=100))return
-  const [a,b]=final.score
-  const actual=p.market==='1X2'?(a>b?0:a===b?1:2):p.market==='BTTS'?Number(a*b>0):p.market==='OVER_2_5'?Number(a+b>2):null
-  if(actual!==null)return actual===p.index?'won':'lost'
+  const actual=actualIndex(p.market,final)
+  if(actual!==undefined)return actual===p.index?'won':'lost'
 }
 export function settleWallet(w:Wallet,ps:Publication[],now:number,finals:Final[]=[]):Wallet{
   let changed=false
@@ -156,32 +186,77 @@ export function chronologicalExample(fixtures:Fixture[],now:number):Pick[]{
 }
 
 export type Projection={id:string;home:string;away:string;league:string;kickoff:string;sample:number[];latest:string[];
-  simulation:{trials:number;outcomes:number[];over25:number;btts:number}}
+  metrics?:Record<string,Record<string,number>>[];
+  simulation:{trials:number;outcomes:number[];over25:number;btts:number;over15?:number;over35?:number;
+    home_by_two?:number;away_by_two?:number;top?:{score:number[];count:number}[]}}
 export type Rated=Pick&{model:NonNullable<Pick['model']>}
-export function ratedRows(fixtures:Fixture[],models:Projection[],now:number){
-  const groups:Rated[][]=[]
+export type Offer = {fixture:Fixture;market:Market;index:number;model:Rated['model'];observed:Pick|null}
+export function marketOffers(fixtures:Fixture[],models:Projection[],now:number,filter:string='all'){
+  const offers:Offer[]=[]
   for(const f of availableFixtures(fixtures,now)){
     const hits=models.filter(m=>m.id===f.id)
     const m=hits[0],s=m?.simulation
     const time=Date.parse(f.kickoff_time??f.kickoff_utc??'')
     const stamp=Date.parse(f.odds_summary?.latest.provider_last_polled_at??'')
+    const fresh=Number.isFinite(stamp)&&now-stamp<=8*3600000&&stamp<=now
     if(hits.length!==1||m.home!==f.home_team||m.away!==f.away_team||m.league!==f.league_id||
-      time!==Date.parse(m.kickoff)||!Number.isFinite(stamp)||now-stamp>8*3600000||stamp>now||
-      !Array.isArray(m.sample)||m.sample.length!==2||!m.sample.every(n=>Number.isInteger(n)&&n>=5&&n<=10)||
+      time!==Date.parse(m.kickoff)||!Array.isArray(m.sample)||m.sample.length!==2||
+      !m.sample.every(n=>Number.isInteger(n)&&n>=5&&n<=10)||
       !Array.isArray(m.latest)||m.latest.length!==2||!m.latest.every(d=>typeof d==='string'&&d<f.date)||
       s?.trials!==10000||!Array.isArray(s.outcomes)||s.outcomes.length!==3||s.outcomes.reduce((a,b)=>a+b,0)!==s.trials||
       ![...s.outcomes,s.over25,s.btts].every(n=>Number.isInteger(n)&&n>=0&&n<=s.trials))continue
-    const picks:Rated[]=[]
-    for(const market of ['1X2','OVER_2_5','BTTS'] as const){
-      const counts=market==='1X2'?s.outcomes:market==='BTTS'?[s.trials-s.btts,s.btts]:[s.trials-s.over25,s.over25]
-      counts.forEach((count,i)=>{
-        const p=makePick(f,market,i,now)
-        if(p)picks.push({...p,model:{probability:count/s.trials,sample:m.sample,latest:m.latest}})
-      })
+    const counts:Partial<Record<Market,number>>={BTTS:s.btts,OVER_1_5:s.over15,OVER_2_5:s.over25,
+      OVER_3_5:s.over35,HOME_MARGIN:s.home_by_two,AWAY_MARGIN:s.away_by_two}
+    for(const market of marketKeys){
+      if(filter!=='all'&&filter!==market)continue
+      const {metric,line}=marketSpec(market)
+      const add=(index:number,probability:number,sample=m.sample)=>{
+        if(index<0||!Number.isFinite(probability)||probability<0||probability>1)return
+        offers.push({fixture:f,market,index,observed:fresh?makePick(f,market,index,now):null,
+          model:{probability,sample,latest:m.latest,historical:!!metric}})
+      }
+      if(market==='1X2')s.outcomes.forEach((n,i)=>add(i,n/s.trials))
+      else if(market==='SCORE'){
+        for(const row of s.top??[]){
+          if(Number.isInteger(row.count)&&row.count>0&&Array.isArray(row.score))
+            add(markets.SCORE.options.indexOf(row.score.join('-')),row.count/s.trials)
+        }
+      }else if(metric){
+        const stats=m.metrics?.map(team=>team[metric])
+        const field=line===undefined?'both':'over'+line
+        if(stats?.length!==2||!stats.every((v,i)=>v&&Number.isInteger(v.n)&&v.n>=5&&v.n<=m.sample[i]&&
+            Number.isFinite(v[field])&&v[field]>=0&&v[field]<=1))continue
+        const rate=(stats[0][field]+stats[1][field])/2
+        const sample=stats.map(v=>v.n)
+        add(0,1-rate,sample)
+        add(1,rate,sample)
+      }else{
+        const n=counts[market]
+        if(n==null||!Number.isInteger(n)||n<0||n>s.trials)continue
+        add(0,1-n/s.trials)
+        add(1,n/s.trials)
+      }
     }
-    if(picks.length)groups.push(picks)
   }
-  return groups
+  return offers
+}
+
+export const offerId=(o:Offer)=>JSON.stringify([o.fixture.id,o.fixture.kickoff_time??o.fixture.kickoff_utc,
+  o.fixture.home_team,o.fixture.away_team,o.market,o.index])
+export function pricedRows(offers:Offer[],now:number,manual:Record<string,string>={}){
+  const groups=new Map<string,Rated[]>()
+  for(const o of offers){
+    const raw=manual[offerId(o)]
+    const pick=o.observed??(raw?makePick(o.fixture,o.market,o.index,now,raw):null)
+    if(!pick)continue
+    const rows=groups.get(pick.id)??[]
+    rows.push({...pick,model:o.model})
+    groups.set(pick.id,rows)
+  }
+  return [...groups.values()]
+}
+export function ratedRows(fixtures:Fixture[],models:Projection[],now:number){
+  return pricedRows(marketOffers(fixtures,models,now),now)
 }
 
 export function chance(picks:Pick[]){

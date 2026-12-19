@@ -77,9 +77,14 @@ def detail(mid, league, item, query, insights, enrich=True):
             pool = list(examples([(g.day,g.home,g.away,*g.score,g.home_id,g.away_id) for g in games],league))
             models[key] = assess(mid,league,cutoff,samples,pool[::-1])
         model = dict(models[key])
-    extras,technical = DETAIL.view(samples) if enrich else ({}, "IDLE")
+    if enrich:
+        extras, technical = DETAIL.view(samples)
+        metrics = [measurements(s, extras) for s in samples]
+    else:
+        from app.api.coupon_models import cached_metrics
+        metrics, technical = cached_metrics(samples), "IDLE"
     model.update(id=mid,teams=teams,day=item["day"],cutoff=cutoff,base=len(games),extra=0,
-                 state="READY",technical=technical,metrics=[measurements(s,extras) for s in samples],
+                 state="READY",technical=technical,metrics=metrics,
                  latest=games[0].day if games else None,season_model=item.get("preview"),
                  meetings=[dict(day=g.day,league=league,home=g.home,away=g.away,score=g.score)
                            for g in games if {g.home_id,g.away_id}==set(ids)][:10])

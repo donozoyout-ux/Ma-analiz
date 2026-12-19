@@ -171,7 +171,7 @@ def benchmark(pool, league, cutoff):
 
 LINES = {'goals': (1,2,3), 'half_goals': (0,1), 'second_goals': (0,1),
          'corners': (8,9,10), 'half_corners': (3,4), 'second_corners': (4,),
-         'cards': (3,4,5), 'yellow': (3,4), 'half_yellow': (0,1), 'red': (0,)}
+         'cards': (3,4,5), 'yellow': (3,4), 'half_yellow': (0,1), 'half_red': (0,), 'red': (0,)}
 
 
 def measurements(sample, extras):
