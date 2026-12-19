@@ -31,9 +31,26 @@ jobs:
         with:
           node-version: '24'
       - run: node ops/group-coupon.mjs --test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'boto3>=1.35,<2'
       - name: Generate and deliver once per Istanbul day
         env:
+          V107_SLIP: ${{ runner.temp }}/v107-slip.json
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node ops/group-coupon.mjs --send
+
+      - name: Save only the confirmed Telegram selections in the isolated R2 prefix
+        if: always()
+        env:
+          V107_SLIP: ${{ runner.temp }}/v107-slip.json
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET || 'sdfgdsgdg' }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          test -f "$V107_SLIP" || exit 0
+          python3 -I ops/v107.py coupon < "$V107_SLIP"
