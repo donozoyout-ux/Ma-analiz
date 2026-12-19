@@ -45,7 +45,7 @@ test('saved simulation checks actual verified selection rather than top model pi
 })
 
 const paper=await moduleUrl('../src/lib/paper-coupon.ts',{"'./odds-list'":JSON.stringify(odds)})
-const { addCredit, funded, moneyInput, decimalOdds, availableFixtures, makePick, estimate, balance, addTicket, readWallet, settleWallet, accuracy, chance, combine, ratedRows, chronologicalExample }=await import(await moduleUrl('../src/lib/virtual-wallet.ts',{"'./paper-coupon'":JSON.stringify(paper),"'./odds-list'":JSON.stringify(odds)}))
+const { marketOffers, offerId, pricedRows, addCredit, funded, moneyInput, decimalOdds, availableFixtures, makePick, estimate, balance, addTicket, readWallet, settleWallet, accuracy, chance, combine, ratedRows, chronologicalExample }=await import(await moduleUrl('../src/lib/virtual-wallet.ts',{"'./paper-coupon'":JSON.stringify(paper),"'./odds-list'":JSON.stringify(odds)}))
 test('virtual wallet separates user-entered scenario odds from verified market observations',()=>{
   const f=fixture('a')
   assert.equal(makePick(f,'1X2',0,now),null)
@@ -165,4 +165,66 @@ test('repeat virtual credits preserve existing tickets, zero balance and net res
   assert.equal(balance(topped)-funded(topped),-10000)
   for(const bad of [0,-1,1.5,NaN,100000001])assert.equal(addCredit(next,bad),null)
   assert.equal(readWallet(JSON.stringify({...next,added:-1})),null)
+})
+
+test('all wizard markets support prices, identity checks, and verified settlement',()=>{
+  const f=fixture('all')
+  const metrics=Object.fromEntries(['half_goals','second_goals','corners','half_corners','second_corners',
+    'home_corners','away_corners','yellow','red','half_red','half_yellow','cards'].map(k=>[k,
+    {n:6,both:0.5,...Object.fromEntries(Array.from({length:11},(_,n)=>['over'+n,.5]))}]))
+  const m={id:f.id,league:f.league_id,home:f.home_team,away:f.away_team,kickoff,
+    sample:[6,6],latest:['2026-12-01','2026-12-02'],metrics:[metrics,metrics],
+    simulation:{trials:10000,outcomes:[6000,2000,2000],over15:7000,over25:5000,over35:2500,
+      btts:4500,home_by_two:3000,away_by_two:1000,top:[{score:[3,1],count:900}]}}
+  const final={id:f.id,home:m.home,away:m.away,league:m.league,kickoff,score:[3,1],half:[1,0],
+    corners:[6,4],half_corners:[3,1],yellow:[2,2],red:[0,0],half_yellow:[0,1],half_red:[0,0],source:'BZZOIRO_FINAL'}
+  const expected={'1X2':0,HOME_MARGIN:1,AWAY_MARGIN:0,SCORE:34,OVER_1_5:1,OVER_2_5:1,OVER_3_5:1,BTTS:1,
+    HALF_GOALS_05:1,HALF_GOALS_15:0,HALF_BTTS:0,SECOND_GOALS_05:1,SECOND_GOALS_15:1,SECOND_BTTS:1,
+    'CORNERS_OVER_8.5':1,'CORNERS_OVER_9.5':1,'CORNERS_OVER_10.5':0,HOME_CORNERS_45:1,AWAY_CORNERS_45:0,
+    HALF_CORNERS_35:1,HALF_CORNERS_45:0,SECOND_CORNERS_45:1,'YELLOW_CARDS_OVER_3.5':1,
+    'YELLOW_CARDS_OVER_4.5':0,'RED_CARDS_OVER_0.5':0,HALF_YELLOW_05:1,HALF_YELLOW_15:0,HALF_RED_05:0,
+    CARDS_35:1,CARDS_45:0,CARDS_55:0}
+  const offers=marketOffers([f],[m],now)
+  assert.deepEqual(new Set(offers.map(o=>o.market)),new Set(Object.keys(expected)))
+  assert.deepEqual(pricedRows(offers,now),[])
+  const [picks]=pricedRows(offers,now,Object.fromEntries(offers.map(o=>[offerId(o),'1,80'])))
+  const settle=(pick,row)=>settleWallet(addTicket({initial:1000,tickets:[]},
+    {id:'one',stake:100,createdAt:now,result:'pending',picks:[pick]}),[],Date.parse(kickoff)+14400000,[row]).tickets[0].result
+  for(const pick of picks){
+    assert.equal(settle(pick,final),expected[pick.market]===pick.index?'won':'lost',pick.market)
+    assert.equal(settle(pick,{...final,home:'X'}),'pending')
+  }
+  assert.equal(settle(picks.find(p=>p.market==='CARDS_35'),{...final,red:undefined}),'pending')
+  assert.equal(settle(picks.find(p=>p.market==='HALF_GOALS_05'),{...final,half:[4,0]}),'pending')
+  assert.deepEqual(marketOffers([f],[{...m,metrics:[metrics,{corners:{n:4,over9:1}}]}],now,'CORNERS_OVER_9.5'),[])
+  const point={observed_at:'2026-12-15T11:00:00Z',provider_last_polled_at:'2026-12-15T11:00:00Z',
+    odds:{under_15_goals:2,over_15_goals:1.6,under_35_goals:1.3,over_35_goals:3}}
+  const [observed]=ratedRows([{...f,odds_summary:{first:point,latest:point,observations:1,distinct_polls:1}}],[m],now)
+  assert.deepEqual(observed.map(p=>p.odds),[2,1.6,1.3,3])
+})
+
+test('odds list limits each quick filter to its own verified field',async()=>{
+  const {hasQuote,quickFields}=await import(odds)
+  const fields=['home_win','draw','away_win','over_15_goals','over_25_goals','btts_yes']
+  assert.deepEqual(Object.values(quickFields),fields)
+  for(const [key,field] of Object.entries(quickFields)){
+    for(const candidate of fields){
+      const obs={odds:{[candidate]:1.9}}
+      assert.equal(hasQuote({first:obs,latest:obs},key),field===candidate)
+    }
+    assert.equal(hasQuote(null,key),false)
+  }
+})
+test('odds history filters require both teams and preserve a real zero',async()=>{
+  const {historyRate}=await import(odds)
+  const match={id:'a',home:{name:'A'},away:{name:'B'},iso:'2026-12-15',leagueKey:'en.2',kickoff:Date.parse(kickoff),status:'yaklasan'}
+  const team={half_goals:{n:5,over0:.8},half_corners:{n:6,over3:.5},corners:{n:10,over9:0}}
+  const item={id:'a',home:'A',away:'B',league:'en.2',kickoff,sample:[10,10],latest:['2026-12-01','2026-12-02'],metrics:[team,team]}
+  assert.equal(historyRate(match,[item],'half_goals',0,now).rate,.8)
+  assert.equal(historyRate(match,[item],'half_corners',3,now).rate,.5)
+  assert.equal(historyRate(match,[item],'corners',9,now).rate,0)
+  assert.equal(historyRate(match,[item],'corners',8,now),null)
+  for(const change of [{home:'Other'},{metrics:[team,{corners:{n:4,over9:.5}}]},{latest:[match.iso,match.iso]}]){
+    assert.equal(historyRate(match,[{...item,...change}],'corners',9,now),null)
+  }
 })

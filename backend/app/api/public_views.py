@@ -39,7 +39,9 @@ def allowed(path, params):
     if path.endswith('/coupon-final') and MATCH.fullmatch(path[:-13]):
         from app.api.cup_fixture_display import NAMES
         today = datetime.now(IST).date()
-        return (set(params)=={'day','league'} and params['league'] in (*NAMES,'nl.1','en.2')
+        return ((set(params)=={'day','league'} or
+                 (set(params)=={'day','league','technical'} and params['technical']=='1'))
+                and params['league'] in (*NAMES,'nl.1','en.2')
                 and params['day'] in {str(today-timedelta(days=i)) for i in range(15)})
     if path in STATIC:
         return not params
@@ -171,7 +173,8 @@ async def serve(request, call_next):
         if route=='coupon-models':
             data=await run_in_threadpool(models,day)
         else:
-            data=await run_in_threadpool(result,route.split('/')[1],request.query_params['league'],day)
+            data=await run_in_threadpool(result,route.split('/')[1],request.query_params['league'],day,
+                                           request.query_params.get('technical') == '1')
         return JSONResponse(data,headers={"Cache-Control":"private, no-store"})
     if (route.startswith("local-archive/") and request.query_params.get("day")
             and (route.endswith("/insights") or MATCH.fullmatch(route))):
