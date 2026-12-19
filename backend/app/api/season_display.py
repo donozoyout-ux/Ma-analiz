@@ -57,17 +57,41 @@ def detail(mid, league, item, query, insights, enrich=True):
     games, ids, native, season, event = item["_context"]
     teams = [item["home"], item["away"]]
     from app.api.v9_detail import DETAIL
+    from app.api.saved_analysis import saved, sufficient, combine
+    row = None
+    if (enrich and query.get("size","10") == "10" and query.get("venue","all") == "all"
+            and query.get("competition","all") == "all"):
+        row = saved(mid, item["day"], league, teams, item.get("kickoff"), item.get("status"))
+        if row and row["report"]["base"] != len(games):
+            row = None
+        if row and sufficient(row["report"]):
+            if insights:
+                return row["report"]
+            if row.get("profiles") and [p.get("name") for p in row["profiles"]] == teams:
+                return dict(id=mid, source="Bzzoiro", technical="IDLE", teams=row["profiles"])
     if not insights:
         state = "IDLE"
         if enrich and league in ("en.2", "nl.1", "tr.1") and item["day"] == str(datetime.now(IST).date()):
             # Only today's requested calendar profiles. Same queue, quota and identity checks.
             recent = [list(islice(side_games(games, t, "all"), 6)) for t in ids]
             _, state = DETAIL.view(recent)
-        return dict(id=mid, source="Bzzoiro", technical=state,
-                    teams=[profile(games,t,n) for t,n in zip(ids,teams)])
+        profiles = [profile(games,t,n) for t,n in zip(ids,teams)]
+        if row and row.get("profiles") and [p.get("name") for p in row["profiles"]] == teams:
+            for new, old in zip(profiles, row["profiles"]):
+                for window, sample in new["samples"].items():
+                    prior = old["samples"].get(window, {})
+                    if prior.get("form") != sample["form"]:
+                        continue
+                    for key, metric in prior["metrics"].items():
+                        if key in sample["metrics"] and metric["sample_size"] > sample["metrics"][key]["sample_size"]:
+                            sample["metrics"][key] = metric
+        return dict(id=mid, source="Bzzoiro", technical=state, teams=profiles)
     size, venue = int(query.get("size",10)), query.get("venue","all")
     samples = [list(islice(side_games(games,t,venue),size)) for t in ids]
     cutoff = str(datetime.now(IST).date())
+    if row:
+        extras, technical = DETAIL.view(samples)
+        return combine(row["report"], [measurements(s, extras) for s in samples], technical)
     # Each calendar item belongs to one verified schedule snapshot, replaced on refresh.
     # Cache only the score model. Measurements must see new observations on every poll.
     key = (mid, league, cutoff, tuple(ids), size, venue)

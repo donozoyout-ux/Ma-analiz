@@ -61,6 +61,10 @@ def load(client, now):
     key = items[0]['Key']
     if not re.fullmatch(r'v107/reports/[0-9]{13}\.json\.gz',key):
         raise ValueError('scope')
+    return project(read_document(client, key), now)
+
+
+def read_document(client, key):
     obj = client.get_object(Bucket=BUCKET,Key=key)
     with closing(obj['Body']) as body:
         raw = body.read(8_000_001)
@@ -70,7 +74,7 @@ def load(client, now):
         decoded = stream.read(16_000_001)
     if len(decoded)>16_000_000:
         raise ValueError('size')
-    return project(json.loads(decoded),now)
+    return json.loads(decoded)
 
 
 def current():
