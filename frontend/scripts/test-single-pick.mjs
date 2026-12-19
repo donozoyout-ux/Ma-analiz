@@ -32,3 +32,28 @@ test('same general window on both sides, no mixing or missing-as-zero', () => {
   assert.match(get(4).title,/Yetersiz veri/)
   assert.match(get(4,true).title,/Güncelleniyor/)
 })
+
+const { analysisKey, loadAnalysis, saveAnalysis } = await load('analysis-cache')
+test('cache separates filters and fixtures, expires by kickoff and tolerates blocked storage', () => {
+  const store = new Map()
+  const local = {setItem:(k,v)=>store.set(k,v),getItem:k=>store.get(k),removeItem:k=>store.delete(k)}
+  const original = Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  Object.defineProperty(globalThis,'localStorage',{value:local,configurable:true})
+  try {
+    const kickoff = Date.now()+60000
+    const fixture = {id:'m',iso:'2026-12-19',leagueKey:'en.2',kickoff,home:{name:'A'},away:{name:'B'}}
+    const key = analysisKey(fixture,'all-10')
+    saveAnalysis(key,kickoff,{id:'m'})
+    assert.equal(JSON.parse(store.get(key)).expires,kickoff)
+    assert.deepEqual(loadAnalysis(key,v=>v.id==='m'),{id:'m'})
+    assert.notEqual(key,analysisKey(fixture,'home-10'))
+    assert.notEqual(key,analysisKey({...fixture,kickoff:kickoff+1},'all-10'))
+    store.set(key,JSON.stringify({expires:Date.now()-1,value:{id:'m'}}))
+    assert.equal(loadAnalysis(key,()=>true),undefined)
+    local.setItem=()=>{throw Error('quota')}
+    assert.doesNotThrow(()=>saveAnalysis(key,kickoff,{id:'m'}))
+  } finally {
+    if (original) Object.defineProperty(globalThis,'localStorage',original)
+    else delete globalThis.localStorage
+  }
+})

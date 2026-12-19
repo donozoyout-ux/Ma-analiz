@@ -97,7 +97,7 @@ def bsd_schedule(today, league, *, preview=False):
                 if status in ("NOTSTARTED","NS"):
                     status = "NOT_STARTED"
                 result[-1].update(source="Bzzoiro", id=match_id(mid), kickoff=local.isoformat(),
-                                  status=status, _context=(games,teams,native,season,mid))
+                                  status=status, _models={}, _context=(games,teams,native,season,mid))
                 if status in ("FT","FINAL","FINISHED"):
                     result[-1]["score"] = pair(item.get("home_score"),item.get("away_score"))
                 if str(item["status"]).upper() in {"NOT_STARTED","NOTSTARTED","SCHEDULED","NS"}:

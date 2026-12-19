@@ -69,11 +69,12 @@ export function MatchCard({ match, overview=false }: { match: Match; overview?:b
   const cards=average(match.cardAverages??[],2)
   const message=match.reportState==='pending'?'İstatistikler yükleniyor…':
     match.reportState==='failed'?'Maç raporu alınamadı':
+    (!corners||!cards) && match.technicalState==='PAUSED'?'Ek istatistikler şu anda alınamıyor':
     (!corners||!cards)
       ? 'Yetersiz veri: takım başına 5+ maç istatistiği ölçülemedi'
       : null
   return (
-    <article className="cursor-pointer flex flex-col gap-3 rounded-xl border bg-card/80 p-4 transition-colors hover:border-primary/30"
+    <article data-fixture-id={match.id} className="cursor-pointer flex flex-col gap-3 rounded-xl border bg-card/80 p-4 transition-colors hover:border-primary/30"
                     onClick={(event) => {
                       if (!(event.target as HTMLElement).closest('a,button')) event.currentTarget.querySelector('a')?.click()
                     }}>

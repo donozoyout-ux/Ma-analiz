@@ -1,5 +1,6 @@
 'use client'
 
+import { analysisKey, loadAnalysis, saveAnalysis } from '@/lib/analysis-cache'
 import { useEffect, useState } from 'react'
 import { Panel, PanelHeader } from '@/components/ds/panel'
 import { ConsensusHistory } from '@/components/match/consensus-history'
@@ -148,7 +149,7 @@ function Technical({data:d}:{data:Model}){
 
 export function useArchiveModel(match:Match|undefined,size:string,venue:string){
   const [scope,setScope]=useState('all')
-  const [data,setData]=useState<{path:string;value:Model}>()
+  const [data,setData]=useState<{path:string;value:Model;cached?:boolean}>()
   const [failed,fail]=useState(false)
   const [attempt,retry]=useState(0)
   const query=new URLSearchParams({size,venue,competition:scope})
@@ -156,6 +157,16 @@ export function useArchiveModel(match:Match|undefined,size:string,venue:string){
   const path='/api/v1/local-archive/'+encodeURIComponent(match?.id??"")+'/insights?'+query
   useEffect(()=>{
     if(!match)return
+    const cacheKey = analysisKey(match, path)
+    const cached = loadAnalysis<Model>(cacheKey, m =>
+      m.id === match.id && m.day === match.iso && m.teams[0] === match.home.name &&
+      m.teams[1] === match.away.name && m.state === 'READY' && m.technical === 'IDLE' &&
+      m.metrics.length === 2 && m.power.length === 2 && m.sample.length === 2)
+    if (cached) {
+      setData({path,value:cached,cached:true})
+      fail(false)
+      return
+    }
     let active=true, timer:number|undefined
     const abort=new AbortController()
     const deadline=window.setTimeout(()=>{
@@ -176,7 +187,12 @@ export function useArchiveModel(match:Match|undefined,size:string,venue:string){
         setData({path,value:d})
         if(['LOADING','EXPANDING'].includes(d.state)||d.technical==='LOADING'){
           timer=window.setTimeout(poll,d.base?4500:2000)
-        } else window.clearTimeout(deadline)
+        } else {
+          window.clearTimeout(deadline)
+          if (d.state === 'READY' && d.technical === 'IDLE' && d.simulation &&
+              d.metrics?.length === 2 && d.metrics.every(m => m.corners?.n >= 5 && m.cards?.n >= 5))
+            saveAnalysis(cacheKey,match.kickoff,d)
+        }
       }catch{
         window.clearTimeout(deadline)
         if(active)fail(true)
@@ -184,10 +200,10 @@ export function useArchiveModel(match:Match|undefined,size:string,venue:string){
     }
     void poll()
     return ()=>{active=false;abort.abort();window.clearTimeout(timer);window.clearTimeout(deadline)}
-  },[path,attempt,match?.home.name,match?.away.name,match?.id,match?.iso])
+  },[path,attempt,match?.home.name,match?.away.name,match?.id,match?.iso,match?.kickoff,match?.leagueKey])
   const d=match && data?.path===path && data.value.metrics && data.value.day===match.iso &&
     data.value.teams[0]===match.home.name && data.value.teams[1]===match.away.name ? data.value : undefined
-  return {d,scope,setScope,failed,retry}
+  return {d,scope,setScope,failed,retry,cached:!!d && data?.cached===true}
 }
 
 export function ArchiveLab({match,history,size,venue,changeSize,changeVenue,archive}:{archive:ReturnType<typeof useArchiveModel>;match:Match;history?:OddsHistory;size:string;venue:string;changeSize:(v:string)=>void;changeVenue:(v:string)=>void}){

@@ -1,6 +1,7 @@
 'use client'
 
 import { publishedMatch, usePublications } from './v0-predictions'
+import { analysisKey, loadAnalysis, saveAnalysis } from '@/lib/analysis-cache'
 import { calendarMarkets } from './single-pick'
 import { useEffect, useState } from 'react'
 import type { OddsHistory } from './odds-history'
@@ -41,7 +42,7 @@ type Sample = {
   form: { matches: number; form?: string[]; wins?: number }
   metrics: Record<string, { average: number | null; sample_size: number }>
 }
-export type Report = { odds_history?: OddsHistory; manifest?: string; source?: string; analysis?: {
+export type Report = { technical?: string; odds_history?: OddsHistory; manifest?: string; source?: string; analysis?: {
   cards: { key: string; title: string; labels: string[]; values: number[] | null; prior?: number[]; samples: number[]; model: string }[]
   original_manifest?: string; technical_manifest?: string; model_version?: string; model_sha256?: string
   notes: string[]; elo: number[]; created_at: string
@@ -133,6 +134,7 @@ function adapt(row: Fixture, day: DayBucket) {
         : 'yaklasan',
     eligibility: (preview.probs?'uygun':'sinirli') as Eligibility,
     ...preview,
+    technicalState: undefined as string | undefined,
     reportState: 'pending' as 'pending'|'ready'|'failed',
     cardAverages: [null, null] as (number | null)[],
     corners: [null, null] as (number | null)[],
@@ -158,7 +160,18 @@ export function read<T>(path: string): Promise<T> {
   requests.set(cacheKey, { time: Date.now(), promise })
   return promise
 }
+function savedProfile(match: Match) {
+  return loadAnalysis<Report>(analysisKey(match, 'profile'), r =>
+    r.id === match.id && r.teams.length === 2 && r.teams[0].name === match.home.name &&
+    r.teams[1].name === match.away.name && r.teams.every(t => !!t.samples['all-5'].form))
+}
+
 export function reportFor(match: Match, refresh = false) {
+  // Only calendar profiles have no separate live odds or published analysis.
+  if (!refresh && match.calendarFixture) {
+    const cached = savedProfile(match)
+    if (cached) return Promise.resolve(cached)
+  }
   const suffix = match.day === 'arsiv' ? '' : '?day=' + match.iso
   const path = 'local-archive/' + encodeURIComponent(match.id) + suffix
   if (refresh) requests.delete(ARCHIVE_VERSION + ':' + path)
@@ -170,6 +183,11 @@ export function reportFor(match: Match, refresh = false) {
       data.teams[1].name !== match.away.name
     )
       throw Error('Kimlik doğrulanamadı')
+    const enriched = withReport(match, data)
+    if ((!data.technical || data.technical === 'IDLE') &&
+        [...enriched.corners, ...enriched.cardAverages].every(n => n != null)) {
+      saveAnalysis(analysisKey(match, 'profile'), match.kickoff, {id:data.id, teams:data.teams, source:data.source})
+    }
     return data
   })
 }
@@ -188,7 +206,8 @@ export function withReport(match: Match, data: Report): Match {
     home: { ...match.home, form: form(0), logoUrl: data.teams[0].logo_url ?? match.home.logoUrl },
     away: { ...match.away, form: form(1), logoUrl: data.teams[1].logo_url ?? match.away.logoUrl },
     eligibility: samples.every((s) => s.form.matches >= 5) ? 'uygun' : 'yetersiz',
-    reportState:'ready',
+    technicalState:data.technical,
+    reportState:data.technical === 'LOADING' ? 'pending' : 'ready',
     corners: averages('Korner'),
     cardAverages: averages('Tüm kartlar'),
     note: match.leagueKey.startsWith('uefa.') ? 'Bzzoiro · Aynı UEFA turnuvasındaki arşiv maçları. Güncel geçmiş analizi; yayımlanmış tahmin değildir.' : 'Bzzoiro · Maç gününden önceki sonuçlar. İstatistikler güncel arşivden hesaplandı.',
@@ -234,19 +253,67 @@ export function useFeed(detail = false, week = false) {
           setDays((prev) => ({ ...prev, [offset]: rows }))
           setLeagueCoverage(prev=>({...prev,[offset]:Object.fromEntries((body.league_coverage??[]).map(r=>[r.league_id,r.status]))}))
           if (!full || offset > 1) return
-          let cursor=0
-          const worker=async()=>{
-            while(active && cursor<rows.length){
-              const row=rows[cursor++]
-              try {
-                const data=await reportFor(adapt(row,offset?'yarin':'bugun'))
-                if(active)setReports(prev=>({...prev,[row.id]:data}))
-              } catch {
-                if(active)setReportErrors(prev=>({...prev,[row.id]:true}))
+          const pending: Match[] = []
+          const restored: Record<string, Report> = {}
+          for (const row of rows) {
+            const match = adapt(row,offset?'yarin':'bugun')
+            const cached = savedProfile(match)
+            if (cached) restored[row.id] = cached
+            else pending.push(match)
+          }
+          if (Object.keys(restored).length) setReports(prev=>({...prev,...restored}))
+
+          // Requeue slow enrichments without blocking any other fixture.
+          const load = async (match: Match, attempt = 0) => {
+            if (!active) return
+            try {
+              const data = await reportFor(match, attempt > 0)
+              if (!active) return
+              const waiting = data.technical === 'LOADING'
+              setReports(prev=>({...prev,[match.id]:waiting && attempt >= 12
+                ? {...data,technical:'PAUSED'} : data}))
+              if (waiting && attempt < 12) {
+                const timer = window.setTimeout(()=>void load(match, attempt+1), 30000)
+                watches.push(()=>window.clearTimeout(timer))
+              }
+            } catch {
+              if (active) {
+                setReportErrors(prev=>({...prev,[match.id]:true}))
+                setReports(prev=>{
+                  const next = {...prev}
+                  delete next[match.id]
+                  return next
+                })
               }
             }
           }
-          await Promise.all(Array.from({length:offset?1:3},worker))
+          const worker = async (queue: Match[], visibleOnly=false) => {
+            while (active && queue.length) {
+              const visible = new Set(Array.from(document.querySelectorAll<HTMLElement>('[data-fixture-id]'))
+                .filter(el => {
+                  const rect = el.getBoundingClientRect()
+                  return rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight
+                }).map(el=>el.dataset.fixtureId))
+              const i = queue.findIndex(m => visible.has(m.id))
+              if (visibleOnly && i < 0) return
+              await load(queue.splice(Math.max(i,0),1)[0])
+            }
+          }
+          // Calendar profiles are local. A stalled archive read must not block them.
+          const archiveQueue = pending.filter(m=>!m.calendarFixture)
+          // Reserve one lane for scrolling past slow archive requests.
+          if (archiveQueue.length && offset === 0) {
+            let busy = false
+            const prioritize = async () => {
+              if (busy || !active || !archiveQueue.length) return
+              busy = true
+              try { await worker(archiveQueue, true) } finally { busy = false }
+            }
+            window.addEventListener('scroll', prioritize, {passive:true})
+            watches.push(()=>window.removeEventListener('scroll', prioritize))
+          }
+          await Promise.all([worker(pending.filter(m=>m.calendarFixture)),
+            ...Array.from({length:offset?1:2},()=>worker(archiveQueue))])
         })
         .catch(() => {
           if (active && !offset) setFailed(true)
@@ -293,6 +360,7 @@ export function useFeed(detail = false, week = false) {
   const later = [2, 3, 4, 5, 6].flatMap((i) => (days[i] ?? []).map((r) => adapt(r, 'hafta')))
   const tomorrow = (days[1] ?? []).map((r) => {
     const m = publishedMatch(adapt(r, 'yarin'), publications)
+    if(reportErrors[m.id])m.reportState='failed'
     return reports[m.id] ? withReport(m, reports[m.id]) : m
   })
   const past = (archive?.items ?? []).map((r) => adapt({ ...r, league_id: r.league, status: 'FINISHED' }, 'arsiv'))

@@ -130,7 +130,7 @@ export function MatchCenter({ matches: MATCHES, onWeek }: { matches: Match[]; on
               </thead>
               <tbody>
                 {rows.map((m) => (
-                  <tr key={m.id} className="cursor-pointer border-b last:border-0 hover:bg-muted/30"
+                  <tr data-fixture-id={m.id} key={m.id} className="cursor-pointer border-b last:border-0 hover:bg-muted/30"
                     onClick={(event) => {
                       if (!(event.target as HTMLElement).closest('a,button')) event.currentTarget.querySelector('a')?.click()
                     }}>

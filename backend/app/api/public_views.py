@@ -132,7 +132,7 @@ def display(path, body, *, calendar_ids=frozenset()):
         return pick(body, 'id state base extra day teams power sample eligible similar simulation '
                           'season_model meetings nearest_outcomes benchmark metrics technical cutoff latest training publishable')
     if MATCH.fullmatch(path):
-        result = pick(body, "id day manifest source analysis_kind teams")
+        result = pick(body, "id day manifest source analysis_kind teams technical")
         history = body.get("odds_history")
         if history:
             result["odds_history"] = pick(history, "status source kickoff")

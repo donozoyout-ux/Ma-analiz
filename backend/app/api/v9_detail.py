@@ -19,6 +19,16 @@ FIELDS = {'corners':'corner_kicks','yellow':'yellow_cards','red':'red_cards',
           'shots':'total_shots','on_target':'shots_on_target','fouls':'fouls','offsides':'offsides'}
 
 
+ALIASES = {"corners": ("corners", "corner_count", "total_corners"),
+           "yellow": ("yellow_card_count",), "red": ("red_card_count",)}
+
+
+def _value(side, key, field):
+    values = [side[k] for k in (field, *ALIASES.get(key, ())) if side.get(k) is not None]
+    if values and all(type(v) is int and v == values[0] for v in values):
+        return values[0]
+
+
 def stats(raw, event):
     if str(raw.get('event_id')) != event:
         raise ValueError('STATS_ID')
@@ -27,7 +37,7 @@ def stats(raw, event):
         if not isinstance(block,dict):
             continue
         for key, field in FIELDS.items():
-            counts = pair(*[(block.get(s) or {}).get(field) for s in ('home','away')])
+            counts = pair(*[_value(block.get(s) or {}, key, field) for s in ('home','away')])
             if counts is not None:
                 out[prefix+key] = counts
     return out
@@ -95,7 +105,8 @@ class Details:
                             self.pending.clear()
                             self.running = False
                             return
-                        key = next(iter(self.pending))
+                        # Finish verified events first so the first teams get usable samples early.
+                        key = next((k for k in self.pending if k[1]), next(iter(self.pending)))
                         g = self.pending[key]
                         self.used += 1
                     event, suffix = key
@@ -130,6 +141,7 @@ class Details:
                 self.day,self.used = today,0
                 self.cache.clear()
             ids = set()
+            waiting = False
             for group in zip_longest(*samples):
                 for item in group:
                     if not item:
@@ -141,10 +153,12 @@ class Details:
                     if (g.event not in self.cache and len(self.pending)<80
                             and self.used+len(self.pending)<LIMIT):
                         self.pending[g.event,''] = g
+                    elif g.event not in self.cache and self.pending:
+                        waiting = True
             if self.pending and not self.running:
                 self.running = True
                 Thread(target=self.worker,daemon=True).start()
-            active = any(e in ids for e,_ in self.pending)
+            active = waiting or any(e in ids for e,_ in self.pending)
             return ({e:dict(self.cache[e]) for e in ids if e in self.cache},
                     'LOADING' if active else 'PAUSED' if self.used>=LIMIT else 'IDLE')
 

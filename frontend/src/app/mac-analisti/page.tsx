@@ -54,13 +54,13 @@ export default function AnalystPage({
   const [refreshError, setRefreshError] = useState(false)
   useEffect(() => {
     setRefreshError(false)
-    if (!activeFixture?.calendarFixture || !['IDLE', 'PAUSED'].includes(technical ?? '')) return
+    if (archiveModel.cached || !activeFixture?.calendarFixture || !['IDLE', 'PAUSED'].includes(technical ?? '')) return
     let active = true
     reportFor(activeFixture, true)
       .then(profile => { if (active) setResult(profile) })
       .catch(() => { if (active) setRefreshError(true) })
     return () => { active = false }
-  }, [activeFixture?.id, activeFixture?.iso, activeFixture?.calendarFixture, technical, size, venue, archiveModel.scope])
+  }, [activeFixture?.id, activeFixture?.iso, activeFixture?.calendarFixture, technical, size, venue, archiveModel.scope, archiveModel.cached])
   const missing = failed ? 'Bağlantı hatası' : loaded && archive ? 'Maç bulunamadı' : 'Veri bekleniyor'
   const placeholder = {name:'—', short:'—', form:[]}
   const match = fixture ? (data ? withReport(fixture, data) : fixture) : {
