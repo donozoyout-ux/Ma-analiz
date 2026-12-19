@@ -18,7 +18,7 @@ BUCKET = "sdfgdsgdg"
 ROOT = "v107/"
 REPORT = ROOT + "reports/"
 MAX = 8_000_000
-KEY = re.compile(r"v107/(reports/[0-9]{13}|telegram/\d{4}-\d{2}-\d{2})\.json\.gz")
+KEY = re.compile(r"v107/(analysis/\d{4}-\d{2}-\d{2}/[0-9]{13}|reports/[0-9]{13}|telegram/\d{4}-\d{2}-\d{2})\.json\.gz")
 ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 
 
@@ -56,7 +56,7 @@ def create(s3,key,doc):
     if not KEY.fullmatch(key):
         raise ValueError("scope")
     data=gzip.compress(json.dumps(doc,allow_nan=False,separators=(",",":")).encode(),mtime=0)
-    if len(data)>MAX:
+    if len(data)>MAX or len(gzip.decompress(data))>16_000_000:
         raise ValueError("size")
     s3.put_object(Bucket=BUCKET,Key=key,Body=data,IfNoneMatch="*",ContentType="application/gzip",
                   Metadata={"sha256":sha256(data).hexdigest()})
@@ -191,6 +191,103 @@ def coupon(doc):
     return rows
 
 
+def calendar_finals(fixtures,day):
+    """Display-only Bzzoiro calendar. Never query the restricted archive for tr.1."""
+    counts=Counter(f["id"] for f in fixtures)
+    return {f["id"]:dict(id=f["id"],league="tr.1",home=f["home_team"],away=f["away_team"],
+                         kickoff=f["kickoff_time"],score=f["score"],source="BZZOIRO_FINAL")
+            for f in fixtures if f.get("league_id")=="tr.1" and f.get("calendar_fixture") is True
+            and f.get("date")==day and f.get("status") in ("FINISHED","FT","FINAL")
+            and not f.get("schedule_conflict") and counts[f["id"]]==1
+            and f.get("score") is not None and f.get("kickoff_time")}
+
+
+def snapshot(f,fetch):
+    uid,day=f["id"],f["date"]
+    path="local-archive/"+uid
+    report=fetch(path+"/insights?day="+day+"&size=10&venue=all&competition=all")
+    names=[f["home_team"],f["away_team"]]
+    if (report.get("id")!=uid or report.get("teams")!=names or report.get("day")!=day
+            or report.get("state")!="READY" or report.get("cutoff")!=day
+            or report.get("publishable") or report.get("training")
+            or len(report.get("metrics",[]))!=2 or len(report.get("sample",[]))!=2
+            or not all(type(n) is int and 0<=n<=10 for n in report["sample"])):
+        return None
+    # The poll state belongs to the server that computed this snapshot.
+    report["technical"]="IDLE"
+    profiles=None
+    if f.get("calendar_fixture"):
+        profile=fetch(path+"?day="+day)
+        if profile.get("id")==uid and [p["name"] for p in profile["teams"]]==names:
+            profiles=profile["teams"]
+    now=datetime.now(IST)
+    if now>=instant(f["kickoff_time"]) or str(now.date())!=day:
+        return None
+    return dict(at=now.isoformat(),league=f["league_id"],kickoff=f["kickoff_time"],report=report,profiles=profiles)
+
+
+def analyses(s3):
+    now=datetime.now(IST)
+    day=str(now.date())
+    prefix=ROOT+"analysis/"+day+"/"
+    keys=s3.list_objects_v2(Bucket=BUCKET,Prefix=prefix,MaxKeys=1).get("Contents",[])
+    items=read(s3,keys[0]["Key"])["items"] if keys else {}
+    fixtures=get("fixtures/daily?day="+day)["matches"]
+    counts=Counter(f["id"] for f in fixtures)
+    queue=[f for f in fixtures if f.get("date")==day and ID.fullmatch(f["id"]) and counts[f["id"]]==1
+           and not f.get("schedule_conflict") and f.get("status") in ("TIMED","NOT_STARTED","SCHEDULED","UPCOMING")
+           and f.get("score") is None and f.get("regulation") is None and not f.get("live_score_observed_at")
+           and f.get("kickoff_time") and instant(f["kickoff_time"])>now+timedelta(minutes=5)]
+    queue.sort(key=lambda f:(f["id"] in items,instant(f["kickoff_time"])))
+    limit=time.monotonic()+420
+    changes=errors=0
+    eligible=len(queue)
+    queue=queue[:80]
+    import httpx
+    with httpx.Client(timeout=15,follow_redirects=False) as http:
+        def fetch(path):
+            response=http.get(HOST+path)
+            response.raise_for_status()
+            if len(response.content)>500000:
+                raise ValueError("size")
+            return response.json()
+        for attempt in range(3):
+            if not queue or time.monotonic()>limit or errors>=6:
+                break
+            if attempt:
+                time.sleep(35)
+            retry=[]
+            for f in queue:
+                if time.monotonic()>limit or errors>=6:
+                    break
+                uid=f["id"]
+                old=items.get(uid)
+                try:
+                    row=snapshot(f,fetch)
+                    if not row:
+                        if instant(f["kickoff_time"])>datetime.now(IST):
+                            retry.append(f)
+                        continue
+                    if old and old["kickoff"]==row["kickoff"] and old["league"]==row["league"] and old["report"]["teams"]==row["report"]["teams"]:
+                        if old["report"]==row["report"] and old.get("profiles")==row["profiles"]:
+                            continue
+                    items[uid]=row
+                    changes+=1
+                except Exception as exc:
+                    errors+=1
+                    if getattr(getattr(exc,"response",None),"status_code",None)==429:
+                        retry.clear()
+                        break
+                    retry.append(f)
+            queue=retry
+    if changes:
+        key=prefix+str(9999999999999-int(datetime.now(IST).timestamp()*1000))+".json.gz"
+        create(s3,key,dict(schema=1,day=day,items=items))
+    print("V107_ANALYSES",day,"eligible",eligible,"saved",changes,"total",len(items),"errors",errors)
+    if eligible and not items:
+        raise RuntimeError("No analyses available")
+
+
 def track(s3):
     now=datetime.now(IST)
     today=now.date()
@@ -230,6 +327,12 @@ def track(s3):
         if verdict:
             p["result"]=verdict
     fixtures=get("fixtures/daily?day="+day)["matches"]
+    local=calendar_finals(fixtures,day)
+    for p in pending:
+        if p["league"]=="tr.1" and p["day"]==day and "result" not in p:
+            verdict=result(p,local.get(p["id"]),now)
+            if verdict:
+                p["result"]=verdict
     models=get("coupon-models?day="+day)
     if models["state"]!="READY":
         raise ValueError("model state")
@@ -249,6 +352,8 @@ if __name__=="__main__":
     with closing(client()) as s3:
         if sys.argv[1:]==["track"]:
             track(s3)
+        elif sys.argv[1:]==["analyses"]:
+            analyses(s3)
         elif sys.argv[1:]==["coupon"]:
             doc=json.load(sys.stdin)
             create(s3,ROOT+"telegram/"+doc["day"]+".json.gz",coupon(doc))

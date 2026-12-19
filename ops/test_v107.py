@@ -31,6 +31,32 @@ class Store:
 
 
 class Tests(unittest.TestCase):
+    def test_calendar(self):
+        f=dict(F,league_id="tr.1",calendar_fixture=True,status="FINISHED",score=[0,0])
+        rows={}
+        v.capture(rows,[dict(F,league_id="tr.1")],[],NOW)
+        finals=v.calendar_finals([f],F["date"])
+        self.assertFalse(v.result(rows[ID],finals[ID],NOW+timedelta(hours=5))["won"])
+        for change in [dict(status="LIVE"),dict(schedule_conflict=True),dict(calendar_fixture=False),dict(score=None)]:
+            self.assertFalse(v.calendar_finals([dict(f,**change)],F["date"]))
+        self.assertFalse(v.calendar_finals([f,f],F["date"]))
+
+    def test_snapshot(self):
+        d=F["date"]
+        report=dict(id=ID,day=d,teams=["Ev","Dep"],cutoff=d,state="READY",metrics=[{},{}],sample=[10,10],technical="LOADING")
+        with patch.object(v,"datetime",wraps=datetime) as clock:
+            clock.now.return_value=NOW
+            for change in [dict(state="EXPANDING"),dict(id="other"),dict(publishable=True),dict(cutoff="other")]:
+                self.assertIsNone(v.snapshot(F,lambda path:dict(report,**change)))
+            row=v.snapshot(F,lambda path:report)
+            self.assertEqual(row["report"]["technical"],"IDLE")
+            s=Store()
+            key="v107/analysis/"+d+"/1234567890123.json.gz"
+            v.create(s,key,row)
+            self.assertEqual(v.read(s,key),row)
+            clock.now.return_value=NOW+timedelta(hours=1)
+            self.assertIsNone(v.snapshot(F,lambda path:report))
+
     def test_lock(self):
         rows={}
         v.capture(rows,[F,F],[],NOW)
