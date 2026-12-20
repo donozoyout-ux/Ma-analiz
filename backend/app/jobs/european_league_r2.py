@@ -53,6 +53,35 @@ def source_block(league: str, season: str) -> str | None:
     return None
 
 
+#: Account-holder licence approval (2026-12-20, issue #201 decision thread):
+#: the Bzzoiro API Data Usage and License v4.0 covers tr.1 2026-2027; the same
+#: licence already backs the archived tr.1 2024-25/2025-26 seasons. This is a
+#: BZZOIRO ARCHIVE exception only. source_block stays unchanged: OpenFootball
+#: TR sources, daily bulletins and every other gate keep reporting
+#: BLOCKED_SOURCE_LICENSE for tr.1 2026-27/2027-28. Evidence:
+#: reports/BLOCKED_SOURCE_LICENSE_TR_1_2026_2027.md + the approval recorded in
+#: the issue #201 thread; discovery: reports/V10.8_season_discovery.json.
+BZZOIRO_LICENSE_EXCEPTIONS = frozenset({("tr.1", "2026-2027")})
+
+
+def bzzoiro_archive_allowed(league: str, season: str) -> bool:
+    """Scope gate for the verified Bzzoiro v72 archive.
+
+    True when source_block is clear, or when the account-holder-approved Bzzoiro
+    licence exception covers the pair. Leagues outside the OpenFootball
+    bulletin scope raise UNSUPPORTED_SCOPE from source_block; those are Bzzoiro
+    licence-covered expansions gated by BZZOIRO_LEAGUE_IDS/BZZOIRO_SEASON_IDS
+    membership in the caller (versioned_archive.scope), so they are allowed
+    here as well.
+    """
+    if (league, season) in BZZOIRO_LICENSE_EXCEPTIONS:
+        return True
+    try:
+        return source_block(league, season) is None
+    except ValueError:
+        return True
+
+
 def source_versions(league: str, season: str) -> tuple[Source, ...]:
     if blocked := source_block(league, season):
         raise ValueError(blocked)

@@ -54,5 +54,8 @@ def test_pinned_archive():
     store[part["key"]] = b"tampered"
     with pytest.raises(ValueError):
         list(a.history(12,44))
+    # Account-holder approval (2026-12-20, issue #201): tr.1 2026-2027 is in
+    # Bzzoiro archive scope under licence v4.0; 2027-2028 stays unmapped.
+    assert scope("tr.1","2026-2027") == ("11","1539")
     with pytest.raises(ValueError):
-        scope("tr.1","2026-2027")
+        scope("tr.1","2027-2028")

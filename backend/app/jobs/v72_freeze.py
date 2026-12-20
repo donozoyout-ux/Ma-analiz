@@ -93,9 +93,10 @@ def freeze(base, dest, proof_dir=None):
         if any(x["status"] != "FINISHED" for x in candidates) or not r["kickoff_utc"] or r["kickoff_utc"] >= now:
             reasons["not_final"].append(mid)
             continue
-        if r["league"] == "tr.1" and r["season"] == "2026-2027":
-            reasons["blocked"].append(mid)
-            continue
+        # tr.1 2026-2027 is no longer blocked here: scope() enforces the
+        # account-holder-approved Bzzoiro licence exception (see
+        # european_league_r2.BZZOIRO_LICENSE_EXCEPTIONS). Every other gate
+        # (source_block, bulletins, raw partition reader) stays unchanged.
         require(scope(r["league"],r["season"]) == (r["league_id"], r["provider_season"]))
         require(provider == r["source_licence"] == "bzzoiro" and str(mid).isdecimal())
         if mid in events and not attach_identity(r, events[mid]):

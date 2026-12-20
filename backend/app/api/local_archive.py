@@ -156,8 +156,10 @@ def local_archive(league: str = "", season: str = "", team: str = "", day: str =
     if a := _candidate():
         if any(len(v)>100 for v in (league,season,team,day)):
             raise HTTPException(422, "INVALID_FILTER")
-        if league == "tr.1" and season == "2026-2027":
-            raise HTTPException(403,"BLOCKED_SOURCE_LICENSE")
+        # The pinned v72 archive is licence-scope validated at load (scope());
+        # tr.1 2026-27 is included under the account-holder-approved Bzzoiro
+        # licence (issue #201). The raw-partition path below still enforces
+        # source_block via the parts' blocked flags.
         return v72_views.listing(a,league,season,team,day)
     matches, parts, manifest, source = archive_data()
     if any(p.get("blocked") and p["league"] == league and p["season"] == season for p in parts):

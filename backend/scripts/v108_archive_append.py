@@ -87,12 +87,13 @@ def write_local(path: Path, data: bytes) -> None:
 
 
 def gate(row, now, reasons):
-    """Fail-closed per-row gates mirroring v72_freeze."""
+    """Fail-closed per-row gates mirroring v72_freeze.
+
+    Licence scope is enforced by scope() (source_block + the approved
+    Bzzoiro exception for tr.1 2026-27); no league-specific block lives here.
+    """
     league, season = row.get("league"), row.get("season")
     mid = str(row.get("provider_match_id", ""))
-    if league == "tr.1" and season == "2026-2027":
-        reasons["blocked"].append(mid)
-        return False
     if not league or not season:
         reasons["scope"].append(mid)
         return False
