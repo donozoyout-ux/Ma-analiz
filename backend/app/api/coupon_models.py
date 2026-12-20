@@ -12,7 +12,7 @@ from app.analysis.v9_index import IST, base_part
 from app.api.home_calendar import EXTRA
 from app.api.cup_fixture_display import NAMES, approved, extend_report, match_id, SEASON, BASE, FINAL
 from app.api.daily_prediction import nearby_fixtures
-from app.api.v751_history_coverage import BASE_PIN
+from app.api.v751_history_coverage import is_approved_base_pin
 from app.archive.versioned_archive import scope
 from app.core.config import get_settings
 from app.jobs.v74_consensus_pilot import instant, quota, MIN_REMAINING
@@ -28,7 +28,7 @@ def season_part(archive, i):
 def forecast(uid, league, cutoff, home, away):
     from app.api.local_archive import _candidate
     archive = _candidate()
-    if not archive or archive.pin != BASE_PIN:
+    if not archive or not is_approved_base_pin(archive.pin):
         return None
     games,pool = [],[]
     for i, part in sorted(enumerate(archive.parts),key=lambda x:x[1]["season"],reverse=True):
@@ -92,7 +92,7 @@ def models(day):
     from app.api.local_archive import _candidate
     now = datetime.now(IST)
     archive = _candidate()
-    if not archive or archive.pin != BASE_PIN:
+    if not archive or not is_approved_base_pin(archive.pin):
         return dict(state='ERROR',items=[])
     report = extend_report(nearby_fixtures(day,now),day,now)
     items = []

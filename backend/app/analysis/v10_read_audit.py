@@ -59,7 +59,7 @@ def run(cutoff):
                               aws_access_key_id=getenv("R2_ACCESS_KEY_ID"),
                               aws_secret_access_key=getenv("R2_SECRET_ACCESS_KEY"), config=config)) as client:
         budget = Budget(client)
-        archive = Archive(budget.read, pins.BASE_PIN)
+        archive = Archive(budget.read, pins.live_base_pin())
         games, pool = load_base(archive)
         pool, extra = load_history(archive, pool)
     print("V10_VERIFIED base_rows historical_rows loaded_base reads bytes",

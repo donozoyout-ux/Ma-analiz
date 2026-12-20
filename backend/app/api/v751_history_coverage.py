@@ -15,10 +15,28 @@ from app.jobs.v667_transfer import BUCKET
 from app.storage.r2 import R2ObjectStore
 
 PIN = "9f7f460bc447c2eac21dbc5097047e20f6d335a240786296089f9bf960bd14ae"
+#: Historical base package: 6,339 verified matches (frozen 2026-12-13).
 BASE_PIN = "fa8bed7ce653704d27a7f459d58debf2ccd61042269575ccb58a39ec9acdfe82"
+#: V10.8 delta-append package: +73 verified 2026-27 matches through 2026-12-19
+#: (audited by scripts/v108_coverage_audit.py, published append-only by
+#: scripts/v108_archive_append.py; every prior object is untouched).
+BASE_PIN_V108 = "eb803e16bb2e4d95cfb4a1fd8c6f78487017b70944ec7e8082a89998cd624905"
 BASE_PLAN = "ad762774bbd59c3b68d02d5df11089cd1c419f2c9fba2eaa463ecdf8b28418dc"
+#: Approved base pins -> expected verified row counts. The v75 document itself
+#: stays frozen at its historical coverage; only the live base side grows.
+BASE_COUNTS = {BASE_PIN: 6339, BASE_PIN_V108: 6412}
 LOCK = Lock()
 LIMIT = 512_000
+
+
+def is_approved_base_pin(pin):
+    return pin in BASE_COUNTS
+
+
+def live_base_pin():
+    """The approved pin production is configured for; historical default."""
+    pin = getenv("MA_ANALIZ_V72_MANIFEST_SHA")
+    return pin if pin in BASE_COUNTS else BASE_PIN
 
 
 def require(ok):
@@ -26,8 +44,9 @@ def require(ok):
         raise ValueError("HISTORY_COVERAGE_INTEGRITY")
 
 
-def decode(raw, pin, base):
+def decode(raw, pin, base, expected_base):
     require(len(raw) <= LIMIT and sha256(raw).hexdigest() == pin)
+    require(type(expected_base) is int and expected_base > 0)
     m = json.loads(raw)
     require(m["schema"] == "v75/history/1" and m["base_plan"] == BASE_PLAN)
     require(m["publishable"] is False and m["training"] is False)
@@ -50,8 +69,11 @@ def decode(raw, pin, base):
         count += p["rows"]
         league_seasons.append(dict(league=league, season=season, matches=p['rows'], source='score_only'))
     c = m["coverage"]
-    require(sum(base.values()) == c["base"] == 6339)
-    require(count == c["score_only"] == 67240 and c["combined"] == 73579)
+    # The live base archive must match the count approved for its pin; the
+    # frozen v75 document keeps its historical coverage figures.
+    require(sum(base.values()) == expected_base)
+    require(c["base"] == 6339 and c["score_only"] == 67240 and c["combined"] == 73579)
+    require(count == c["score_only"])
     require(c["technical"] == 5291)
     for (league, season), rows in base.items():
         require(re.fullmatch(r'[a-z0-9.]+', league) and '..' not in league)
@@ -59,13 +81,13 @@ def decode(raw, pin, base):
         require(type(rows) is int and rows > 0)
         league_seasons.append(dict(league=league, season=season, matches=rows, source='base'))
     league_seasons.sort(key=lambda row: (row['league'], row['season']))
-    return dict(status="MANIFEST_VERIFIED", base_matches=6339, additional_score_matches=count,
-                total_matches=6339+count, full_technical_matches=c['technical'],
+    return dict(status="MANIFEST_VERIFIED", base_matches=expected_base, additional_score_matches=count,
+                total_matches=expected_base+count, full_technical_matches=c['technical'],
                 training=False, publishable=False, league_seasons=league_seasons)
 
 
-@lru_cache(maxsize=1)
-def cached(pin, base_pin):
+@lru_cache(maxsize=2)
+def cached(pin, base_pin, expected_base):
     from app.api.routes import _archive
     base = _archive(base_pin)
     scopes = {(p["league"], p["season"]): p["rows"] for p in base.parts}
@@ -73,16 +95,17 @@ def cached(pin, base_pin):
         connect_timeout=3, read_timeout=5, retries={"total_max_attempts":1}))
     try:
         require(store.bucket == BUCKET)
-        return decode(store.get_object_bounded("v75/history/"+pin+".json", LIMIT), pin, scopes)
+        return decode(store.get_object_bounded("v75/history/"+pin+".json", LIMIT), pin, scopes, expected_base)
     finally:
         store.client.close()
 
 
 def coverage():
-    if getenv("MA_ANALIZ_V75_HISTORY_PIN") != PIN or getenv("MA_ANALIZ_V72_MANIFEST_SHA") != BASE_PIN:
+    base_pin = getenv("MA_ANALIZ_V72_MANIFEST_SHA")
+    if getenv("MA_ANALIZ_V75_HISTORY_PIN") != PIN or base_pin not in BASE_COUNTS:
         return dict(status="NOT_CONFIGURED")
     try:
         with LOCK:
-            return dict(cached(PIN, BASE_PIN))
+            return dict(cached(PIN, base_pin, BASE_COUNTS[base_pin]))
     except Exception:
         return dict(status="ARCHIVE_UNAVAILABLE")
