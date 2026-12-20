@@ -147,7 +147,7 @@ def main():
     audit = json.loads(AUDIT.read_text(encoding="utf-8"))
     wanted = {row["league"]: set(row.get("missing_ids", [])) for row in audit["leagues"]
               if row.get("missing_from_archive", 0) > 0 and row["league"] in SCOPE}
-    # The audit truncates missing_ids at 60; refuse silently-partial inputs.
+    # The audit truncates missing_ids at 500; refuse silently-partial inputs.
     for row in audit["leagues"]:
         if row.get("missing_from_archive", 0) > len(row.get("missing_ids", [])):
             raise SystemExit("AUDIT_IDS_TRUNCATED")
@@ -172,6 +172,7 @@ def main():
                 report["aborted"] = str(exc)
                 break
             entry["listed_finished"] = listed
+            stop = False
             for mid in sorted(ids):
                 event = found.get(mid)
                 if event is None:
@@ -192,7 +193,14 @@ def main():
                 try:
                     detail = provider.get_event(mid)
                 except ProviderFailure as exc:
-                    entry["rejected"].append({"id": mid, "reason": f"DETAIL:{exc.code}"})
+                    code = getattr(exc, "code", "")
+                    if code == "PROVIDER_RATE_LIMITED":
+                        # Stop the whole run gracefully; collected rows are
+                        # still written and a rerun resumes from the cache.
+                        entry["rejected"].append({"id": mid, "reason": "DETAIL:PROVIDER_RATE_LIMITED"})
+                        stop = True
+                        break
+                    entry["rejected"].append({"id": mid, "reason": f"DETAIL:{code}"})
                     continue
                 raw = json.dumps(detail, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode()
                 (EVIDENCE / f"detail_{mid}.json").write_bytes(raw)
@@ -219,6 +227,10 @@ def main():
                     entry["stats_null"] += not any(row.get(f) is not None for f in STAT_FIELDS)
                 except ProviderFailure as exc:
                     code = getattr(exc, "code", "PROVIDER_ERROR")
+                    if code == "PROVIDER_RATE_LIMITED":
+                        entry["rejected"].append({"id": mid, "reason": "STATS:PROVIDER_RATE_LIMITED"})
+                        stop = True
+                        break
                     if "404" in str(exc):
                         entry["stats_null"] += 1  # terminal: stats absent stays null
                     else:
@@ -226,6 +238,12 @@ def main():
                         continue
                 rows.append(row)
                 entry["collected"] += 1
+            if stop:
+                report["aborted"] = "PROVIDER_RATE_LIMITED"
+                break
+    except Abort as exc:
+        # Request ceiling or provider abort mid-match: keep collected rows.
+        report["aborted"] = str(exc)
     finally:
         provider.close()
     report["requests_used"] = requests_used

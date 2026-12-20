@@ -21,10 +21,16 @@ BASE_PIN = "fa8bed7ce653704d27a7f459d58debf2ccd61042269575ccb58a39ec9acdfe82"
 #: (audited by scripts/v108_coverage_audit.py, published append-only by
 #: scripts/v108_archive_append.py; every prior object is untouched).
 BASE_PIN_V108 = "eb803e16bb2e4d95cfb4a1fd8c6f78487017b70944ec7e8082a89998cd624905"
+#: V10.8 expansion package (issue #201 approvals 2026-12-20): +1,495 verified
+#: 2026-27 matches — tr.1 140 under the approved Bzzoiro licence exception and
+#: the 8 expansion leagues (en.2, en.3, en.4, de.2, nl.1, pt.1, sco.1, gr.1).
+#: Post-append audit (reports/V10.8_COVERAGE_AUDIT_2026-12-20-post-append):
+#: ALL 18 scoped leagues COMPLETE, zero missing matches.
+BASE_PIN_V108_EXT = "01aed2b7de86ec975998dde781db2f039006b1a99fafe407592a82da3dab01f5"
 BASE_PLAN = "ad762774bbd59c3b68d02d5df11089cd1c419f2c9fba2eaa463ecdf8b28418dc"
 #: Approved base pins -> expected verified row counts. The v75 document itself
 #: stays frozen at its historical coverage; only the live base side grows.
-BASE_COUNTS = {BASE_PIN: 6339, BASE_PIN_V108: 6412}
+BASE_COUNTS = {BASE_PIN: 6339, BASE_PIN_V108: 6412, BASE_PIN_V108_EXT: 7907}
 LOCK = Lock()
 LIMIT = 512_000
 
