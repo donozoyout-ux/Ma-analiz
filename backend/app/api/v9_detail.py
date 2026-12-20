@@ -283,11 +283,11 @@ def _daily_target(match_id, day, now):
 def match_insights(match_id: str, day: date | None = None, size: int = 10,
                    venue: str = 'all', competition: str = 'all'):
     from app.api.local_archive import _candidate, visible_archive_match
-    from app.api.v751_history_coverage import BASE_PIN
+    from app.api.v751_history_coverage import is_approved_base_pin
     if size not in (5,10,20) or venue not in ('all','home','away') or competition not in ('all','same'):
         raise HTTPException(422,'FILTER')
     archive = _candidate()
-    if not archive or archive.pin != BASE_PIN:
+    if not archive or not is_approved_base_pin(archive.pin):
         raise HTTPException(503,'INDEX_UNAVAILABLE')
     if day is None:
         target = v72_views.adapt(visible_archive_match(match_id))

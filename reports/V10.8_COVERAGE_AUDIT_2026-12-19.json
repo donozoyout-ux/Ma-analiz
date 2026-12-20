@@ -1,0 +1,400 @@
+{
+  "schema": "v108-coverage-audit-1",
+  "generated_at": "2026-12-20T08:23:26.224386+00:00",
+  "cutoff_ist": "2026-12-19T23:59:59+03:00",
+  "dry_run": true,
+  "writes_performed": 0,
+  "bzzoiro_requests_used": 11,
+  "archive_total_rows": 6339,
+  "archive_2026_27_parts": [
+    {
+      "league": "be.1",
+      "rows": 119,
+      "updated": "2026-12-13T10:02:28.384632+00:00",
+      "sha256": "b1227a9bcffd"
+    },
+    {
+      "league": "de.bl1",
+      "rows": 114,
+      "updated": "2026-12-13T10:01:40.288169+00:00",
+      "sha256": "c40c27f2fe90"
+    },
+    {
+      "league": "en.pl",
+      "rows": 144,
+      "updated": "2026-12-13T10:00:57.178459+00:00",
+      "sha256": "52b009f69558"
+    },
+    {
+      "league": "es.1",
+      "rows": 157,
+      "updated": "2026-12-13T10:01:23.790665+00:00",
+      "sha256": "131e0e0a8b89"
+    },
+    {
+      "league": "fr.1",
+      "rows": 123,
+      "updated": "2026-12-13T10:02:18.059444+00:00",
+      "sha256": "dcdafcedb0e6"
+    },
+    {
+      "league": "it.1",
+      "rows": 144,
+      "updated": "2026-12-13T10:02:00.057835+00:00",
+      "sha256": "956b0b273aae"
+    },
+    {
+      "league": "uefa.cl",
+      "rows": 198,
+      "updated": "2026-12-13T10:09:30.424352+00:00",
+      "sha256": "b2a4556282de"
+    },
+    {
+      "league": "uefa.ecl",
+      "rows": 348,
+      "updated": "2026-12-13T10:27:29.349778+00:00",
+      "sha256": "e66263b2ce4f"
+    },
+    {
+      "league": "uefa.el",
+      "rows": 188,
+      "updated": "2026-12-13T10:15:51.563019+00:00",
+      "sha256": "007309680515"
+    }
+  ],
+  "v75_2026_27_parts": [],
+  "local_bulk_freshness": {
+    "checkpoint_files": 7,
+    "latest_checkpoint": "2026-12-06T12:52:34.072676+00:00",
+    "local_2026_27_leagues": [
+      "be.1",
+      "de.bl1",
+      "en.pl",
+      "es.1",
+      "fr.1",
+      "it.1",
+      "tr.1"
+    ]
+  },
+  "leagues": [
+    {
+      "league": "en.pl",
+      "name": "Premier League",
+      "season": "2026-2027",
+      "provider": "bzzoiro",
+      "licence": "Bzzoiro API Data Usage and License v4.0",
+      "fetch_status": "OK",
+      "played_finished_by_cutoff": 155,
+      "provider_score_ok": 155,
+      "replaced_flagged": 0,
+      "ambiguous_time": 0,
+      "archived_in_r2": 144,
+      "archived_score_ok": 144,
+      "archived_corners_ok": 144,
+      "archived_cards_ok": 144,
+      "archived_first_half_ok": 0,
+      "archived_after_cutoff": 0,
+      "missing_from_archive": 11,
+      "missing_ids": [
+        "209675",
+        "209676",
+        "209677",
+        "209678",
+        "209684",
+        "209686",
+        "209687",
+        "209690",
+        "209691",
+        "209692",
+        "642951"
+      ],
+      "status": "GAP"
+    },
+    {
+      "league": "es.1",
+      "name": "La Liga",
+      "season": "2026-2027",
+      "provider": "bzzoiro",
+      "licence": "Bzzoiro API Data Usage and License v4.0",
+      "fetch_status": "OK",
+      "played_finished_by_cutoff": 166,
+      "provider_score_ok": 166,
+      "replaced_flagged": 0,
+      "ambiguous_time": 0,
+      "archived_in_r2": 157,
+      "archived_score_ok": 157,
+      "archived_corners_ok": 157,
+      "archived_cards_ok": 157,
+      "archived_first_half_ok": 0,
+      "archived_after_cutoff": 0,
+      "missing_from_archive": 9,
+      "missing_ids": [
+        "215670",
+        "215671",
+        "215673",
+        "215677",
+        "215678",
+        "215684",
+        "215686",
+        "215688",
+        "215689"
+      ],
+      "status": "GAP"
+    },
+    {
+      "league": "it.1",
+      "name": "Serie A",
+      "season": "2026-2027",
+      "provider": "bzzoiro",
+      "licence": "Bzzoiro API Data Usage and License v4.0",
+      "fetch_status": "OK",
+      "played_finished_by_cutoff": 155,
+      "provider_score_ok": 155,
+      "replaced_flagged": 0,
+      "ambiguous_time": 0,
+      "archived_in_r2": 144,
+      "archived_score_ok": 144,
+      "archived_corners_ok": 144,
+      "archived_cards_ok": 144,
+      "archived_first_half_ok": 0,
+      "archived_after_cutoff": 0,
+      "missing_from_archive": 11,
+      "missing_ids": [
+        "210197",
+        "210200",
+        "210201",
+        "210202",
+        "210204",
+        "210205",
+        "210207",
+        "210208",
+        "210211",
+        "210213",
+        "210214"
+      ],
+      "status": "GAP"
+    },
+    {
+      "league": "de.bl1",
+      "name": "Bundesliga",
+      "season": "2026-2027",
+      "provider": "bzzoiro",
+      "licence": "Bzzoiro API Data Usage and License v4.0",
+      "fetch_status": "OK",
+      "played_finished_by_cutoff": 123,
+      "provider_score_ok": 123,
+      "replaced_flagged": 0,
+      "ambiguous_time": 0,
+      "archived_in_r2": 114,
+      "archived_score_ok": 114,
+      "archived_corners_ok": 114,
+      "archived_cards_ok": 114,
+      "archived_first_half_ok": 0,
+      "archived_after_cutoff": 0,
+      "missing_from_archive": 9,
+      "missing_ids": [
+        "213777",
+        "213782",
+        "213783",
+        "213786",
+        "213787",
+        "213788",
+        "213789",
+        "213791",
+        "213793"
+      ],
+      "status": "GAP"
+    },
+    {
+      "league": "fr.1",
+      "name": "Ligue 1",
+      "season": "2026-2027",
+      "provider": "bzzoiro",
+      "licence": "Bzzoiro API Data Usage and License v4.0",
+      "fetch_status": "OK",
+      "played_finished_by_cutoff": 126,
+      "provider_score_ok": 126,
+      "replaced_flagged": 0,
+      "ambiguous_time": 0,
+      "archived_in_r2": 123,
+      "archived_score_ok": 123,
+      "archived_corners_ok": 123,
+      "archived_cards_ok": 123,
+      "archived_first_half_ok": 0,
+      "archived_after_cutoff": 0,
+      "missing_from_archive": 3,
+      "missing_ids": [
+        "210557",
+        "210559",
+        "210562"
+      ],
+      "status": "GAP"
+    },
+    {
+      "league": "be.1",
+      "name": "Belçika Pro League",
+      "season": "2026-2027",
+      "provider": "bzzoiro",
+      "licence": "Bzzoiro API Data Usage and License v4.0",
+      "fetch_status": "OK",
+      "played_finished_by_cutoff": 131,
+      "provider_score_ok": 131,
+      "replaced_flagged": 0,
+      "ambiguous_time": 0,
+      "archived_in_r2": 119,
+      "archived_score_ok": 119,
+      "archived_corners_ok": 119,
+      "archived_cards_ok": 119,
+      "archived_first_half_ok": 0,
+      "archived_after_cutoff": 0,
+      "missing_from_archive": 12,
+      "missing_ids": [
+        "211304",
+        "212835",
+        "212836",
+        "212839",
+        "212841",
+        "212844",
+        "212846",
+        "212847",
+        "212848",
+        "212850",
+        "224836",
+        "588006"
+      ],
+      "status": "GAP"
+    },
+    {
+      "league": "uefa.cl",
+      "name": "UEFA Şampiyonlar Ligi",
+      "season": "2026-2027",
+      "provider": "bzzoiro",
+      "licence": "Bzzoiro API Data Usage and License v4.0",
+      "fetch_status": "OK",
+      "played_finished_by_cutoff": 198,
+      "provider_score_ok": 198,
+      "replaced_flagged": 0,
+      "ambiguous_time": 0,
+      "archived_in_r2": 198,
+      "archived_score_ok": 198,
+      "archived_corners_ok": 145,
+      "archived_cards_ok": 198,
+      "archived_first_half_ok": 0,
+      "archived_after_cutoff": 0,
+      "missing_from_archive": 0,
+      "missing_ids": [],
+      "status": "COMPLETE"
+    },
+    {
+      "league": "uefa.el",
+      "name": "UEFA Avrupa Ligi",
+      "season": "2026-2027",
+      "provider": "bzzoiro",
+      "licence": "Bzzoiro API Data Usage and License v4.0",
+      "fetch_status": "OK",
+      "played_finished_by_cutoff": 188,
+      "provider_score_ok": 188,
+      "replaced_flagged": 0,
+      "ambiguous_time": 0,
+      "archived_in_r2": 188,
+      "archived_score_ok": 188,
+      "archived_corners_ok": 157,
+      "archived_cards_ok": 188,
+      "archived_first_half_ok": 0,
+      "archived_after_cutoff": 0,
+      "missing_from_archive": 0,
+      "missing_ids": [],
+      "status": "COMPLETE"
+    },
+    {
+      "league": "uefa.ecl",
+      "name": "UEFA Konferans Ligi",
+      "season": "2026-2027",
+      "provider": "bzzoiro",
+      "licence": "Bzzoiro API Data Usage and License v4.0",
+      "fetch_status": "OK",
+      "played_finished_by_cutoff": 366,
+      "provider_score_ok": 366,
+      "replaced_flagged": 0,
+      "ambiguous_time": 0,
+      "archived_in_r2": 348,
+      "archived_score_ok": 348,
+      "archived_corners_ok": 220,
+      "archived_cards_ok": 348,
+      "archived_first_half_ok": 0,
+      "archived_after_cutoff": 0,
+      "missing_from_archive": 18,
+      "missing_ids": [
+        "601318",
+        "601324",
+        "601328",
+        "601334",
+        "601345",
+        "601348",
+        "601351",
+        "601357",
+        "601361",
+        "601363",
+        "601367",
+        "601368",
+        "601382",
+        "601384",
+        "601396",
+        "601398",
+        "601415",
+        "601419"
+      ],
+      "status": "GAP"
+    }
+  ],
+  "blocked_leagues": [
+    {
+      "league": "tr.1",
+      "name": "Türkiye Süper Lig",
+      "status": "BLOCKED_SOURCE_LICENSE",
+      "evidence": "reports/BLOCKED_SOURCE_LICENSE_TR_1_2026_2027.md"
+    }
+  ],
+  "other_catalogued_leagues": [
+    {
+      "league": "de.2",
+      "status": "NOT_IN_2026_27_ARCHIVE_SCOPE",
+      "note": "2026-27 Bzzoiro season mapping is not configured; display-layer only"
+    },
+    {
+      "league": "en.2",
+      "status": "NOT_IN_2026_27_ARCHIVE_SCOPE",
+      "note": "2026-27 Bzzoiro season mapping is not configured; display-layer only"
+    },
+    {
+      "league": "en.3",
+      "status": "NOT_IN_2026_27_ARCHIVE_SCOPE",
+      "note": "2026-27 Bzzoiro season mapping is not configured; display-layer only"
+    },
+    {
+      "league": "en.4",
+      "status": "NOT_IN_2026_27_ARCHIVE_SCOPE",
+      "note": "2026-27 Bzzoiro season mapping is not configured; display-layer only"
+    },
+    {
+      "league": "gr.1",
+      "status": "NOT_IN_2026_27_ARCHIVE_SCOPE",
+      "note": "2026-27 Bzzoiro season mapping is not configured; display-layer only"
+    },
+    {
+      "league": "nl.1",
+      "status": "NOT_IN_2026_27_ARCHIVE_SCOPE",
+      "note": "2026-27 Bzzoiro season mapping is not configured; display-layer only"
+    },
+    {
+      "league": "pt.1",
+      "status": "NOT_IN_2026_27_ARCHIVE_SCOPE",
+      "note": "2026-27 Bzzoiro season mapping is not configured; display-layer only"
+    },
+    {
+      "league": "sco.1",
+      "status": "NOT_IN_2026_27_ARCHIVE_SCOPE",
+      "note": "2026-27 Bzzoiro season mapping is not configured; display-layer only"
+    }
+  ]
+}

@@ -63,7 +63,7 @@ def base_part(part, rows, now):
 
 
 def load_base(archive):
-    pins.require(archive.pin == pins.BASE_PIN)
+    pins.require(pins.is_approved_base_pin(archive.pin))
     now = datetime.now(timezone.utc)
     games, candidates = [], []
     def read(i):
@@ -80,7 +80,8 @@ def load_base(archive):
 def load_history(archive, candidates):
     raw = archive.read("v75/history/"+pins.PIN+".json")
     base = {(p["league"],p["season"]):p["rows"] for p in archive.parts}
-    verified = pins.decode(raw, pins.PIN, base)
+    pins.require(pins.is_approved_base_pin(archive.pin))
+    verified = pins.decode(raw, pins.PIN, base, pins.BASE_COUNTS[archive.pin])
     parts = json.loads(raw)["parts"]
     pins.require(sum(p["bytes"] for p in parts) <= 8*1024*1024)
     combined = list(candidates)

@@ -20,9 +20,9 @@ def fixture():
                 training=False, publishable=False)
 
 
-def decode(doc, base=None):
+def decode(doc, base=None, expected=6339):
     raw = json.dumps(doc).encode()
-    return h.decode(raw, sha256(raw).hexdigest(), base or {("de.bl1", "2024-2025"):6339})
+    return h.decode(raw, sha256(raw).hexdigest(), base if base is not None else {("de.bl1", "2024-2025"):6339}, expected)
 
 
 def test_coverage():
@@ -59,18 +59,51 @@ def test_overlap_and_bad_hash():
     with pytest.raises(ValueError):
         decode(fixture(), {("test.0","2000-2001"):6339})
     with pytest.raises(ValueError):
-        h.decode(json.dumps(fixture()).encode(), "0"*64, {})
+        h.decode(json.dumps(fixture()).encode(), "0"*64, {}, 6339)
+
+
+def test_v108_pin_counts():
+    # The V10.8 delta-append package carries 6,412 verified base rows while
+    # the frozen v75 document keeps its historical coverage figures.
+    result = decode(fixture(), {("de.bl1", "2024-2025"): 6412}, expected=6412)
+    rows = result.pop("league_seasons")
+    assert result == dict(status="MANIFEST_VERIFIED", base_matches=6412,
+        additional_score_matches=67240, total_matches=73652, full_technical_matches=5291,
+        training=False, publishable=False)
+    assert sum(r["matches"] for r in rows if r["source"] == "base") == 6412
+    # A count mismatch against the approved pin fails closed.
+    with pytest.raises(ValueError):
+        decode(fixture(), {("de.bl1", "2024-2025"): 6412}, expected=6339)
+    with pytest.raises(ValueError):
+        decode(fixture(), {("de.bl1", "2024-2025"): 6339}, expected=6412)
+    assert h.is_approved_base_pin(h.BASE_PIN_V108) and h.is_approved_base_pin(h.BASE_PIN)
+    assert not h.is_approved_base_pin("0" * 64)
+    assert h.BASE_COUNTS == {h.BASE_PIN: 6339, h.BASE_PIN_V108: 6412}
 
 
 def test_missing_and_failed(monkeypatch):
     monkeypatch.delenv("MA_ANALIZ_V75_HISTORY_PIN", raising=False)
     assert h.coverage() == {"status":"NOT_CONFIGURED"}
     monkeypatch.setenv("MA_ANALIZ_V75_HISTORY_PIN", h.PIN)
+    monkeypatch.setenv("MA_ANALIZ_V72_MANIFEST_SHA", "0"*64)
+    assert h.coverage() == {"status":"NOT_CONFIGURED"}  # unapproved base pin fails closed
     monkeypatch.setenv("MA_ANALIZ_V72_MANIFEST_SHA", h.BASE_PIN)
     def fail(*args):
         raise RuntimeError("private")
     monkeypatch.setattr(h,"cached",fail)
     assert h.coverage() == {"status":"ARCHIVE_UNAVAILABLE"}
+
+
+def test_v108_env_pin_is_configured(monkeypatch):
+    monkeypatch.setenv("MA_ANALIZ_V75_HISTORY_PIN", h.PIN)
+    monkeypatch.setenv("MA_ANALIZ_V72_MANIFEST_SHA", h.BASE_PIN_V108)
+    calls = []
+    monkeypatch.setattr(h, "cached", lambda *args: calls.append(args) or {"status": "MANIFEST_VERIFIED"})
+    h.coverage()
+    assert calls == [(h.PIN, h.BASE_PIN_V108, 6412)]
+    assert h.live_base_pin() == h.BASE_PIN_V108
+    monkeypatch.setenv("MA_ANALIZ_V72_MANIFEST_SHA", "0"*64)
+    assert h.live_base_pin() == h.BASE_PIN
 
 
 def test_public_boundary(monkeypatch):
