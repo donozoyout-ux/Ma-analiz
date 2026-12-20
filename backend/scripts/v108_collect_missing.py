@@ -18,6 +18,7 @@ Usage (from backend/):  python scripts/v108_collect_missing.py
 """
 from __future__ import annotations
 
+import argparse
 from datetime import datetime, timezone
 from hashlib import sha256
 import json
@@ -120,6 +121,15 @@ def collect_league(provider, league, wanted):
 
 
 def main():
+    global AUDIT, OUT, EVIDENCE, DATE_TO
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--audit", type=Path, default=AUDIT, help="coverage audit JSON input")
+    parser.add_argument("--delta-dir", type=Path, default=OUT, help="output directory for rows/evidence/report")
+    parser.add_argument("--date-to", default=DATE_TO, help="provider date_to (default 2026-12-19)")
+    args = parser.parse_args()
+    AUDIT, OUT = args.audit, args.delta_dir
+    EVIDENCE = OUT / "evidence"
+    DATE_TO = args.date_to
     if not AUDIT.exists():
         raise SystemExit(f"AUDIT_MISSING: {AUDIT}")
     audit = json.loads(AUDIT.read_text(encoding="utf-8"))
