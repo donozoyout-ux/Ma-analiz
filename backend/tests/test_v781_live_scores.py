@@ -50,8 +50,12 @@ def test_identity_and_zero_score():
     assert live.observation(row,payload(status="notstarted"),ident,NOW)["score"] is None
     with pytest.raises(ValueError):
         live.observation(row,payload(away_team_id=3),ident,NOW)
-    with pytest.raises(ValueError):
-        live.identity(fixture(league_id="tr.1"),DAY,NOW)
+    # tr.1 2026-2027 is in archive scope under the approved Bzzoiro licence
+    # (issue #201): identity resolves through scope() and a mismatched
+    # provider season fails the identity check (None), it does not raise.
+    assert live.identity(fixture(league_id="tr.1"),DAY,NOW) is None
+    tr = live.identity(fixture(league_id="tr.1", provider_season_id="1539"),DAY,NOW)
+    assert tr and tr[1:3] == ("11","1539")
     assert live.identity(fixture(status="FINISHED"),DAY,NOW) is None
     assert live.identity(fixture(kickoff_time=(NOW+timedelta(hours=1)).isoformat()),DAY,NOW) is None
 

@@ -1,4 +1,4 @@
-"""V10.8 READ-ONLY coverage audit: 2026-2027 season through 2026-12-19 (IST).
+"""V10.8 READ-ONLY coverage audit: 2026-2027 season through an IST cutoff (--cutoff).
 
 Compares the licensed Bzzoiro finished-match list against the verified R2
 v72 archive for every scoped league. Dry run by design:
@@ -7,9 +7,8 @@ v72 archive for every scoped league. Dry run by design:
   Archive reader (SHA-256, fingerprint, licence, FINISHED status, index).
 - Bzzoiro: authenticated GETs through the guarded provider client with a
   hard request ceiling; 429/auth failures abort fail-closed (partial report).
-- tr.1 2026-2027 stays BLOCKED_SOURCE_LICENSE (see
-  reports/BLOCKED_SOURCE_LICENSE_TR_1_2026_2027.md): it is reported, never
-  fetched and never fabricated.
+- tr.1 2026-2027 is in scope under the account-holder-approved Bzzoiro licence
+  exception (issue #201, 2026-12-20); the OpenFootball TR gate stays blocked.
 - Missing data is reported as missing; it is never written as zero.
 
 Usage (from backend/):  python scripts/v108_coverage_audit.py [--save]
@@ -44,6 +43,9 @@ MAX_PAGES_PER_LEAGUE = 10
 SEASON = "2026-2027"
 
 #: league -> (bzzoiro league id, bzzoiro season id, display name)
+#: V10.8 expansion (issue #201 approval): tr.1 2026-27 under the Bzzoiro
+#: licence v4.0 exception + the eight archive-expansion leagues discovered in
+#: reports/V10.8_season_discovery.json (cross-verified with home_calendar.EXTRA).
 SCOPE = {
     "en.pl": ("1", "1058", "Premier League"),
     "es.1": ("3", "1307", "La Liga"),
@@ -54,12 +56,18 @@ SCOPE = {
     "uefa.cl": ("7", "1112", "UEFA Şampiyonlar Ligi"),
     "uefa.el": ("8", "1269", "UEFA Avrupa Ligi"),
     "uefa.ecl": ("83", "1606", "UEFA Konferans Ligi"),
+    "tr.1": ("11", "1539", "Türkiye Süper Lig"),
+    "en.2": ("12", "1111", "Championship"),
+    "en.3": ("86", "1655", "League One"),
+    "en.4": ("87", "1674", "League Two"),
+    "de.2": ("94", "1967", "2. Bundesliga"),
+    "nl.1": ("10", "1268", "Eredivisie"),
+    "pt.1": ("2", "1310", "Primeira Liga"),
+    "sco.1": ("13", "1355", "İskoçya Premiership"),
+    "gr.1": ("24", "1569", "Yunanistan Super Lig"),
 }
-BLOCKED = {
-    "tr.1": ("Türkiye Süper Lig", "BLOCKED_SOURCE_LICENSE",
-             "reports/BLOCKED_SOURCE_LICENSE_TR_1_2026_2027.md"),
-}
-OTHER_CATALOGUED = ["de.2", "en.2", "en.3", "en.4", "gr.1", "nl.1", "pt.1", "sco.1"]
+BLOCKED: dict = {}
+OTHER_CATALOGUED = []
 
 requests_used = 0
 
@@ -234,7 +242,7 @@ def build_report():
             "archived_first_half_ok": sum(v["first_half_ok"] for v in idx.values()),
             "archived_after_cutoff": len(after_cutoff),
             "missing_from_archive": len(missing),
-            "missing_ids": missing[:60],
+            "missing_ids": missing[:500],
             "status": ("BLOCKED" if league in BLOCKED else
                        "COMPLETE" if fetch.get("status") == "OK" and not missing else
                        "GAP" if fetch.get("status") == "OK" else "PARTIAL"),
@@ -280,13 +288,15 @@ def render_markdown(report):
             f"| {row['name']} ({row['league']}) | {row['played_finished_by_cutoff']} | {row['archived_in_r2']} "
             f"| {row['missing_from_archive']} | {row['archived_score_ok']} | {row['archived_corners_ok']} "
             f"| {row['archived_cards_ok']} | {row['archived_first_half_ok']} | {row['status']} |")
-    lines += ["", "## Lisans engeli", ""]
-    for row in report["blocked_leagues"]:
-        lines.append(f"- **{row['name']} ({row['league']})**: `{row['status']}` — kanıt: `{row['evidence']}`. "
-                     "Veri çekilmedi, üretilmedi; engelli kapsam rapor edildi.")
-    lines += ["", "## Diğer kataloglu ligler", ""]
-    for row in report["other_catalogued_leagues"]:
-        lines.append(f"- {row['league']}: {row['status']} — {row['note']}")
+    if report["blocked_leagues"]:
+        lines += ["", "## Lisans engeli", ""]
+        for row in report["blocked_leagues"]:
+            lines.append(f"- **{row['name']} ({row['league']})**: `{row['status']}` — kanıt: `{row['evidence']}`. "
+                         "Veri çekilmedi, üretilmedi; engelli kapsam rapor edildi.")
+    if report["other_catalogued_leagues"]:
+        lines += ["", "## Diğer kataloglu ligler", ""]
+        for row in report["other_catalogued_leagues"]:
+            lines.append(f"- {row['league']}: {row['status']} — {row['note']}")
     gaps = [r for r in report["leagues"] if r["missing_from_archive"]]
     lines += ["", "## Eksik maç ayrıntısı", ""]
     if not gaps:

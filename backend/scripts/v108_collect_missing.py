@@ -10,11 +10,14 @@ leagues (licensed Bzzoiro GETs only), and for every missing match:
    missing field stays null (missing is never coerced to zero),
 4. stores every raw payload under v108_delta/evidence/ for auditability.
 
-Quota: hard request ceiling, provider rate/quota guards, fail-closed on
-429/auth errors with a partial-results report. No writes outside
-data/bzzoiro_bulk/v108_delta/. tr.1 2026-27 is BLOCKED and never fetched.
+Quota: hard request ceiling (--max-requests), provider rate/quota guards,
+fail-closed on 429/auth errors with a partial-results report. No writes
+outside the delta directory. tr.1 2026-27 is in scope under the
+account-holder-approved Bzzoiro licence exception (issue #201).
 
-Usage (from backend/):  python scripts/v108_collect_missing.py
+Usage (from backend/):
+  python scripts/v108_collect_missing.py [--audit PATH] [--delta-dir DIR]
+                                         [--date-to YYYY-MM-DD] [--max-requests N]
 """
 from __future__ import annotations
 
@@ -46,10 +49,16 @@ STAT_FIELDS = ("home_corners", "away_corners", "home_yellow_cards", "away_yellow
 SIDES = ("home", "away")
 
 #: league -> (bzzoiro league id, bzzoiro season id)
+#: V10.8 expansion (issue #201 approval): tr.1 under the approved Bzzoiro
+#: licence exception + the eight archive-expansion leagues discovered in
+#: reports/V10.8_season_discovery.json.
 SCOPE = {
     "en.pl": ("1", "1058"), "es.1": ("3", "1307"), "it.1": ("4", "1375"),
     "de.bl1": ("5", "1091"), "fr.1": ("6", "1311"), "be.1": ("14", "1327"),
     "uefa.cl": ("7", "1112"), "uefa.el": ("8", "1269"), "uefa.ecl": ("83", "1606"),
+    "tr.1": ("11", "1539"), "en.2": ("12", "1111"), "en.3": ("86", "1655"),
+    "en.4": ("87", "1674"), "de.2": ("94", "1967"), "nl.1": ("10", "1268"),
+    "pt.1": ("2", "1310"), "sco.1": ("13", "1355"), "gr.1": ("24", "1569"),
 }
 
 requests_used = 0
@@ -121,15 +130,18 @@ def collect_league(provider, league, wanted):
 
 
 def main():
-    global AUDIT, OUT, EVIDENCE, DATE_TO
+    global AUDIT, OUT, EVIDENCE, DATE_TO, MAX_REQUESTS
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--audit", type=Path, default=AUDIT, help="coverage audit JSON input")
     parser.add_argument("--delta-dir", type=Path, default=OUT, help="output directory for rows/evidence/report")
     parser.add_argument("--date-to", default=DATE_TO, help="provider date_to (default 2026-12-19)")
+    parser.add_argument("--max-requests", type=int, default=MAX_REQUESTS,
+                        help="hard request ceiling for this run (provider quota guards still apply)")
     args = parser.parse_args()
     AUDIT, OUT = args.audit, args.delta_dir
     EVIDENCE = OUT / "evidence"
     DATE_TO = args.date_to
+    MAX_REQUESTS = args.max_requests
     if not AUDIT.exists():
         raise SystemExit(f"AUDIT_MISSING: {AUDIT}")
     audit = json.loads(AUDIT.read_text(encoding="utf-8"))

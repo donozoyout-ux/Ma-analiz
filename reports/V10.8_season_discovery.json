@@ -1,0 +1,582 @@
+{
+ "leagues_listed": 119,
+ "verify:en.pl": {
+  "league_id": "1",
+  "season_id_found": "1058",
+  "season_id_mapped": "1058",
+  "match": true
+ },
+ "verify:es.1": {
+  "league_id": "3",
+  "season_id_found": "1307",
+  "season_id_mapped": "1307",
+  "match": true
+ },
+ "verify:it.1": {
+  "league_id": "4",
+  "season_id_found": "1375",
+  "season_id_mapped": "1375",
+  "match": true
+ },
+ "verify:de.bl1": {
+  "league_id": "5",
+  "season_id_found": "1091",
+  "season_id_mapped": "1091",
+  "match": true
+ },
+ "verify:fr.1": {
+  "league_id": "6",
+  "season_id_found": "1311",
+  "season_id_mapped": "1311",
+  "match": true
+ },
+ "verify:be.1": {
+  "league_id": "14",
+  "season_id_found": "1327",
+  "season_id_mapped": "1327",
+  "match": true
+ },
+ "verify:tr.1": {
+  "league_id": "11",
+  "season_id_found": "1539",
+  "season_id_mapped": "1539",
+  "match": true
+ },
+ "en.pl": {
+  "candidates": [
+   {
+    "id": "1",
+    "name": "Premier League",
+    "country": "England"
+   }
+  ],
+  "league_id": "1",
+  "season_id_2026_2027": "1058",
+  "season_names": [
+   [
+    2026,
+    "Premier League 26/27",
+    "1058"
+   ],
+   [
+    2025,
+    "Premier League 25/26",
+    "337"
+   ],
+   [
+    2024,
+    "Premier League 24/25",
+    "336"
+   ],
+   [
+    2023,
+    "Premier League 23/24",
+    "335"
+   ],
+   [
+    2022,
+    "Premier League 22/23",
+    "334"
+   ]
+  ]
+ },
+ "es.1": {
+  "candidates": [
+   {
+    "id": "3",
+    "name": "La Liga",
+    "country": "Spain"
+   }
+  ],
+  "league_id": "3",
+  "season_id_2026_2027": "1307",
+  "season_names": [
+   [
+    2026,
+    "LaLiga 26/27",
+    "1307"
+   ],
+   [
+    2025,
+    "LaLiga 25/26",
+    "294"
+   ],
+   [
+    2024,
+    "LaLiga 24/25",
+    "293"
+   ],
+   [
+    2023,
+    "LaLiga 23/24",
+    "292"
+   ],
+   [
+    2022,
+    "LaLiga 22/23",
+    "291"
+   ]
+  ]
+ },
+ "it.1": {
+  "candidates": [
+   {
+    "id": "4",
+    "name": "Serie A",
+    "country": "Italy"
+   }
+  ],
+  "league_id": "4",
+  "season_id_2026_2027": "1375",
+  "season_names": [
+   [
+    2026,
+    "Serie A 26/27",
+    "1375"
+   ],
+   [
+    2025,
+    "Serie A 25/26",
+    "358"
+   ],
+   [
+    2024,
+    "Serie A 24/25",
+    "357"
+   ],
+   [
+    2023,
+    "Serie A 23/24",
+    "356"
+   ],
+   [
+    2022,
+    "Serie A 22/23",
+    "355"
+   ]
+  ]
+ },
+ "de.bl1": {
+  "candidates": [
+   {
+    "id": "5",
+    "name": "Bundesliga",
+    "country": "Germany"
+   }
+  ],
+  "league_id": "5",
+  "season_id_2026_2027": "1091",
+  "season_names": [
+   [
+    2026,
+    "Bundesliga 26/27",
+    "1091"
+   ],
+   [
+    2025,
+    "Bundesliga 25/26",
+    "228"
+   ],
+   [
+    2024,
+    "Bundesliga 24/25",
+    "227"
+   ],
+   [
+    2023,
+    "Bundesliga 23/24",
+    "226"
+   ],
+   [
+    2022,
+    "Bundesliga 22/23",
+    "225"
+   ]
+  ]
+ },
+ "fr.1": {
+  "candidates": [
+   {
+    "id": "6",
+    "name": "Ligue 1",
+    "country": "France"
+   }
+  ],
+  "league_id": "6",
+  "season_id_2026_2027": "1311",
+  "season_names": [
+   [
+    2026,
+    "Ligue 1 26/27",
+    "1311"
+   ],
+   [
+    2025,
+    "Ligue 1 25/26",
+    "317"
+   ],
+   [
+    2024,
+    "Ligue 1 24/25",
+    "316"
+   ],
+   [
+    2023,
+    "Ligue 1 23/24",
+    "315"
+   ],
+   [
+    2022,
+    "Ligue 1 22/23",
+    "314"
+   ]
+  ]
+ },
+ "be.1": {
+  "candidates": [
+   {
+    "id": "14",
+    "name": "Pro League",
+    "country": "Belgium"
+   }
+  ],
+  "league_id": "14",
+  "season_id_2026_2027": "1327",
+  "season_names": [
+   [
+    2026,
+    "Pro League 26/27",
+    "1327"
+   ],
+   [
+    2025,
+    "Pro League 25/26",
+    "338"
+   ],
+   [
+    2024,
+    "Pro League 24/25",
+    "676"
+   ],
+   [
+    2023,
+    "Pro League 23/24",
+    "677"
+   ],
+   [
+    2022,
+    "Pro League 22/23",
+    "678"
+   ]
+  ]
+ },
+ "tr.1": {
+  "candidates": [],
+  "season_id_2026_2027": null,
+  "note": "AMBIGUOUS_OR_MISSING"
+ },
+ "en.2": {
+  "candidates": [
+   {
+    "id": "12",
+    "name": "Championship",
+    "country": "England"
+   }
+  ],
+  "league_id": "12",
+  "season_id_2026_2027": "1111",
+  "season_names": [
+   [
+    2026,
+    "Championship 26/27",
+    "1111"
+   ],
+   [
+    2025,
+    "Championship 25/26",
+    "243"
+   ],
+   [
+    2024,
+    "Championship 24/25",
+    "242"
+   ],
+   [
+    2023,
+    "Championship 23/24",
+    "241"
+   ],
+   [
+    2022,
+    "Championship 22/23",
+    "240"
+   ]
+  ]
+ },
+ "en.3": {
+  "candidates": [
+   {
+    "id": "86",
+    "name": "League One",
+    "country": "England"
+   }
+  ],
+  "league_id": "86",
+  "season_id_2026_2027": "1655",
+  "season_names": [
+   [
+    2026,
+    "League One 26/27",
+    "1655"
+   ],
+   [
+    2025,
+    "League One 25/26",
+    "1656"
+   ],
+   [
+    2024,
+    "League One 24/25",
+    "1657"
+   ],
+   [
+    2023,
+    "League One 23/24",
+    "1658"
+   ],
+   [
+    2022,
+    "League One 22/23",
+    "1659"
+   ]
+  ]
+ },
+ "en.4": {
+  "candidates": [
+   {
+    "id": "87",
+    "name": "League Two",
+    "country": "England"
+   }
+  ],
+  "league_id": "87",
+  "season_id_2026_2027": "1674",
+  "season_names": [
+   [
+    2026,
+    "League Two 26/27",
+    "1674"
+   ],
+   [
+    2025,
+    "League Two 25/26",
+    "1675"
+   ],
+   [
+    2024,
+    "League Two 24/25",
+    "1676"
+   ],
+   [
+    2023,
+    "League Two 23/24",
+    "1677"
+   ],
+   [
+    2022,
+    "League Two 22/23",
+    "1678"
+   ]
+  ]
+ },
+ "de.2": {
+  "candidates": [
+   {
+    "id": "94",
+    "name": "2. Bundesliga",
+    "country": "Germany"
+   }
+  ],
+  "league_id": "94",
+  "season_id_2026_2027": "1967",
+  "season_names": [
+   [
+    2026,
+    "2. Bundesliga 26/27",
+    "1967"
+   ],
+   [
+    2025,
+    "2. Bundesliga 25/26",
+    "1968"
+   ],
+   [
+    2024,
+    "2. Bundesliga 24/25",
+    "1969"
+   ],
+   [
+    2023,
+    "2nd Bundesliga 23/24",
+    "1970"
+   ],
+   [
+    2022,
+    "2nd Bundesliga 22/23",
+    "1971"
+   ]
+  ]
+ },
+ "nl.1": {
+  "candidates": [
+   {
+    "id": "10",
+    "name": "Eredivisie",
+    "country": "Netherlands"
+   }
+  ],
+  "league_id": "10",
+  "season_id_2026_2027": "1268",
+  "season_names": [
+   [
+    2026,
+    "Eredivisie 26/27",
+    "1268"
+   ],
+   [
+    2025,
+    "VriendenLoterij Eredivisie 25/26",
+    "279"
+   ],
+   [
+    2024,
+    "Eredivisie 24/25",
+    "278"
+   ],
+   [
+    2023,
+    "Eredivisie 23/24",
+    "277"
+   ],
+   [
+    2022,
+    "Eredivisie 22/23",
+    "276"
+   ]
+  ]
+ },
+ "pt.1": {
+  "candidates": [
+   {
+    "id": "2",
+    "name": "Liga Portugal Betclic",
+    "country": "Portugal"
+   }
+  ],
+  "league_id": "2",
+  "season_id_2026_2027": "1310",
+  "season_names": [
+   [
+    2026,
+    "Liga Portugal 26/27",
+    "1310"
+   ],
+   [
+    2025,
+    "Liga Portugal 25/26",
+    "305"
+   ],
+   [
+    2024,
+    "Liga Portugal 24/25",
+    "304"
+   ],
+   [
+    2023,
+    "Liga Portugal 23/24",
+    "303"
+   ],
+   [
+    2022,
+    "Primeira Liga 22/23",
+    "302"
+   ]
+  ]
+ },
+ "sco.1": {
+  "candidates": [
+   {
+    "id": "13",
+    "name": "Scottish Premiership",
+    "country": "Scotland"
+   }
+  ],
+  "league_id": "13",
+  "season_id_2026_2027": "1355",
+  "season_names": [
+   [
+    2026,
+    "Premiership 26/27",
+    "1355"
+   ],
+   [
+    2025,
+    "Premiership 25/26",
+    "345"
+   ],
+   [
+    2024,
+    "Premiership 24/25",
+    "344"
+   ],
+   [
+    2023,
+    "Premiership 23/24",
+    "343"
+   ],
+   [
+    2022,
+    "Premiership 22/23",
+    "728"
+   ]
+  ]
+ },
+ "gr.1": {
+  "candidates": [
+   {
+    "id": "24",
+    "name": "Stoiximan Super League",
+    "country": "Greece"
+   }
+  ],
+  "league_id": "24",
+  "season_id_2026_2027": "1569",
+  "season_names": [
+   [
+    2026,
+    "Super League 26/27",
+    "1569"
+   ],
+   [
+    2025,
+    "Super League 25/26",
+    "364"
+   ],
+   [
+    2024,
+    "Super League 24/25",
+    "363"
+   ],
+   [
+    2023,
+    "Stoiximan Super League 23/24",
+    "362"
+   ],
+   [
+    2022,
+    "Stoiximan Super League 22/23",
+    "783"
+   ]
+  ]
+ }
+}

@@ -65,6 +65,26 @@ BZZOIRO_SEASON_IDS: dict[tuple[str, str], str] = {
     ("tr.1", "2026-2027"): "1539",
 }
 
+#: V10.8 archive-scope expansion (account-holder approval, 2026-12-20, issue
+#: #201 decision thread): additional licensed Bzzoiro leagues for the verified
+#: v72 archive ONLY. Discovered via the licensed API and cross-verified with
+#: the existing home_calendar.EXTRA mappings (en.2=12/1111, nl.1=10/1268);
+#: evidence: reports/V10.8_season_discovery.json. The daily bulletin, calendar
+#: and raw-partition pipelines intentionally keep using BZZOIRO_LEAGUE_IDS /
+#: BZZOIRO_SEASON_IDS above, so their behaviour is unchanged.
+BZZOIRO_V108_ARCHIVE_LEAGUES: dict[str, str] = {
+    "en.2": "12", "en.3": "86", "en.4": "87", "de.2": "94",
+    "nl.1": "10", "pt.1": "2", "sco.1": "13", "gr.1": "24",
+}
+BZZOIRO_V108_ARCHIVE_SEASONS: dict[tuple[str, str], str] = {
+    ("en.2", "2026-2027"): "1111", ("en.3", "2026-2027"): "1655",
+    ("en.4", "2026-2027"): "1674", ("de.2", "2026-2027"): "1967",
+    ("nl.1", "2026-2027"): "1268", ("pt.1", "2026-2027"): "1310",
+    ("sco.1", "2026-2027"): "1355", ("gr.1", "2026-2027"): "1569",
+}
+BZZOIRO_ARCHIVE_LEAGUE_IDS: dict[str, str] = {**BZZOIRO_LEAGUE_IDS, **BZZOIRO_V108_ARCHIVE_LEAGUES}
+BZZOIRO_ARCHIVE_SEASON_IDS: dict[tuple[str, str], str] = {**BZZOIRO_SEASON_IDS, **BZZOIRO_V108_ARCHIVE_SEASONS}
+
 REQUIRED_COLUMNS = frozenset({
     "provider",
     "provider_match_id",

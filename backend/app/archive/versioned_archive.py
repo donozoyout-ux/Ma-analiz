@@ -5,8 +5,8 @@ from io import BytesIO
 import json
 import re
 
-from app.archive.bzzoiro_reader import BZZOIRO_LEAGUE_IDS, BZZOIRO_SEASON_IDS
-from app.jobs.european_league_r2 import source_block
+from app.archive.bzzoiro_reader import BZZOIRO_ARCHIVE_LEAGUE_IDS, BZZOIRO_ARCHIVE_SEASON_IDS
+from app.jobs.european_league_r2 import bzzoiro_archive_allowed
 
 CUPS = {"uefa.cl": ("7", "1112"), "uefa.el": ("8", "1269"), "uefa.ecl": ("83", "1606")}
 PREFIX = "v72/bzzoiro/"
@@ -29,8 +29,15 @@ def scope(league, season):
     if league in CUPS:
         require(season == "2026-2027")
         return CUPS[league]
-    require(league in BZZOIRO_LEAGUE_IDS and not source_block(league, season))
-    return BZZOIRO_LEAGUE_IDS[league], BZZOIRO_SEASON_IDS[league, season]
+    # Membership first so unmapped pairs fail cleanly, then the licence gate:
+    # source_block plus the account-holder-approved Bzzoiro exception for
+    # tr.1 2026-2027 (see european_league_r2.BZZOIRO_LICENSE_EXCEPTIONS).
+    # The ARCHIVE mappings add the V10.8 expansion leagues; the daily
+    # bulletin/calendar/raw pipelines keep using BZZOIRO_LEAGUE_IDS unchanged.
+    require(league in BZZOIRO_ARCHIVE_LEAGUE_IDS)
+    require((league, season) in BZZOIRO_ARCHIVE_SEASON_IDS)
+    require(bzzoiro_archive_allowed(league, season))
+    return BZZOIRO_ARCHIVE_LEAGUE_IDS[league], BZZOIRO_ARCHIVE_SEASON_IDS[league, season]
 
 
 def fingerprint(parts):
