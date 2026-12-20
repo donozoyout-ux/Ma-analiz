@@ -78,8 +78,10 @@ def test_v108_pin_counts():
         decode(fixture(), {("de.bl1", "2024-2025"): 6339}, expected=6412)
     assert h.is_approved_base_pin(h.BASE_PIN_V108) and h.is_approved_base_pin(h.BASE_PIN)
     assert h.is_approved_base_pin(h.BASE_PIN_V108_EXT)
+    assert h.is_approved_base_pin(h.BASE_PIN_V108_TOPUP)
     assert not h.is_approved_base_pin("0" * 64)
-    assert h.BASE_COUNTS == {h.BASE_PIN: 6339, h.BASE_PIN_V108: 6412, h.BASE_PIN_V108_EXT: 7907}
+    assert h.BASE_COUNTS == {h.BASE_PIN: 6339, h.BASE_PIN_V108: 6412,
+                             h.BASE_PIN_V108_EXT: 7907, h.BASE_PIN_V108_TOPUP: 7934}
     # The expansion package decodes with its own approved count.
     result = decode(fixture(), {("de.bl1", "2024-2025"): 7907}, expected=7907)
     assert result["base_matches"] == 7907 and result["total_matches"] == 7907 + 67240

@@ -27,10 +27,16 @@ BASE_PIN_V108 = "eb803e16bb2e4d95cfb4a1fd8c6f78487017b70944ec7e8082a89998cd62490
 #: Post-append audit (reports/V10.8_COVERAGE_AUDIT_2026-12-20-post-append):
 #: ALL 18 scoped leagues COMPLETE, zero missing matches.
 BASE_PIN_V108_EXT = "01aed2b7de86ec975998dde781db2f039006b1a99fafe407592a82da3dab01f5"
+#: V10.8 evening top-up (2026-12-20): +27 verified matches finished after the
+#: expansion audit (Saturday fixtures). One fixture remained pending provider
+#: score posting at collection time and is picked up by the next audit pass;
+#: missing data is never coerced (post-top-up audit + VERIFY PASS on record).
+BASE_PIN_V108_TOPUP = "38fe9a13141da981cadf4aaa32b3c7339538803f3795f4ca47594533a28ccba5"
 BASE_PLAN = "ad762774bbd59c3b68d02d5df11089cd1c419f2c9fba2eaa463ecdf8b28418dc"
 #: Approved base pins -> expected verified row counts. The v75 document itself
 #: stays frozen at its historical coverage; only the live base side grows.
-BASE_COUNTS = {BASE_PIN: 6339, BASE_PIN_V108: 6412, BASE_PIN_V108_EXT: 7907}
+BASE_COUNTS = {BASE_PIN: 6339, BASE_PIN_V108: 6412, BASE_PIN_V108_EXT: 7907,
+               BASE_PIN_V108_TOPUP: 7934}
 LOCK = Lock()
 LIMIT = 512_000
 
