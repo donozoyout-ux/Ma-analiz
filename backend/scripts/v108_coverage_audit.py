@@ -33,6 +33,7 @@ CUTOFF = datetime(2026, 12, 19, 23, 59, 59, tzinfo=IST)
 CUTOFF_UTC = CUTOFF.astimezone(timezone.utc)
 DATE_FROM = "2026-06-15"
 DATE_TO = "2026-12-19"
+TAG = "2026-12-19"
 BUCKET = "sdfgdsgdg"
 V72_BASE_PIN = "fa8bed7ce653704d27a7f459d58debf2ccd61042269575ccb58a39ec9acdfe82"
 V75_PIN = "9f7f460bc447c2eac21dbc5097047e20f6d335a240786296089f9bf960bd14ae"
@@ -260,8 +261,9 @@ def build_report():
 
 
 def render_markdown(report):
+    cutoff = datetime.fromisoformat(report["cutoff_ist"]).astimezone(IST)
     lines = [
-        "# V10.8 Kapsam Denetimi — 2026-2027 sezonu (19 Aralık 2026 23:59 IST dahil)",
+        f"# V10.8 Kapsam Denetimi — 2026-2027 sezonu ({cutoff:%d.%m.%Y %H:%M} IST dahil)",
         "",
         f"- Üretim: `{report['generated_at']}` · **dry-run** (yazma işlemi: {report['writes_performed']})",
         f"- Bzzoiro istekleri: {report['bzzoiro_requests_used']} / {MAX_REQUESTS} (kota korumalı)",
@@ -303,19 +305,35 @@ def render_markdown(report):
 
 
 def main():
+    global CUTOFF, CUTOFF_UTC, DATE_TO, V72_BASE_PIN, TAG
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--save", action="store_true", help="write reports/V10.8_COVERAGE_AUDIT_2026-12-19.{json,md}")
+    parser.add_argument("--save", action="store_true", help="write reports/V10.8_COVERAGE_AUDIT_<tag>.{json,md}")
+    parser.add_argument("--cutoff", default=None,
+                        help="timezone-aware ISO cutoff, e.g. 2026-12-20T23:59:59+03:00 (default 2026-12-19 IST)")
+    parser.add_argument("--date-to", default=None, help="provider date_to (default: cutoff's IST date)")
+    parser.add_argument("--base-pin", default=V72_BASE_PIN, help="R2 v72 manifest pin to audit against")
+    parser.add_argument("--tag", default=None, help="report tag (default: cutoff's IST date)")
     args = parser.parse_args()
+    if args.cutoff:
+        CUTOFF = datetime.fromisoformat(args.cutoff)
+        if CUTOFF.tzinfo is None or CUTOFF.utcoffset() is None:
+            raise SystemExit("CUTOFF_TIMEZONE_REQUIRED")
+        CUTOFF_UTC = CUTOFF.astimezone(timezone.utc)
+        DATE_TO = args.date_to or CUTOFF.astimezone(IST).date().isoformat()
+    elif args.date_to:
+        DATE_TO = args.date_to
+    V72_BASE_PIN = args.base_pin
+    TAG = args.tag or CUTOFF.astimezone(IST).date().isoformat()
     report = build_report()
     markdown = render_markdown(report)
     print(markdown)
     if args.save:
         out = BACKEND.parent / "reports"
         out.mkdir(exist_ok=True)
-        (out / "V10.8_COVERAGE_AUDIT_2026-12-19.json").write_text(
+        (out / f"V10.8_COVERAGE_AUDIT_{TAG}.json").write_text(
             json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-        (out / "V10.8_COVERAGE_AUDIT_2026-12-19.md").write_text(markdown, encoding="utf-8")
-        print(f"\nSAVED: {out / 'V10.8_COVERAGE_AUDIT_2026-12-19.json'}")
+        (out / f"V10.8_COVERAGE_AUDIT_{TAG}.md").write_text(markdown, encoding="utf-8")
+        print(f"\nSAVED: {out / f'V10.8_COVERAGE_AUDIT_{TAG}.json'}")
 
 
 if __name__ == "__main__":
