@@ -1,0 +1,156 @@
+name: V10.8 render release (pin switch + deploy + verify)
+
+# One-shot (reusable) release tool for the V10.8 archive pins.
+# Requires the RENDER_API_KEY repository secret (Account Settings -> API Keys
+# on dashboard.render.com). The key is never printed. Steps:
+#   1. confirm the target service identity (name/branch, non-secret fields)
+#   2. PUT MA_ANALIZ_V72_MANIFEST_SHA=<pin> (single-key env update) + readback
+#   3. trigger a deploy and poll until live (free-plan builds can take minutes)
+#   4. verify the live coverage endpoint reports the expected base_matches
+# Nothing else is modified; rollback = rerun with the previous pin.
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_pin:
+        description: 'v72 manifest pin to activate (64 hex chars)'
+        required: true
+        default: '01aed2b7de86ec975998dde781db2f039006b1a99fafe407592a82da3dab01f5'
+      expected_base_matches:
+        description: 'expected base_matches after release (v751 coverage)'
+        required: true
+        default: '7907'
+      service_id:
+        description: 'Render service id'
+        required: true
+        default: 'srv-dbu6sc0jo6nc738c8dqg'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: v108-render-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'donozoyout-ux/Ma-analiz'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      MANIFEST_PIN: ${{ inputs.manifest_pin }}
+      EXPECTED_BASE: ${{ inputs.expected_base_matches }}
+      SERVICE_ID: ${{ inputs.service_id }}
+      LIVE_BASE: https://ma-analiz-2.onrender.com/api/v1/v751/history-coverage
+    steps:
+      - name: Preflight (inputs + secret present)
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          pin = os.environ.get("MANIFEST_PIN", "")
+          if not re.fullmatch(r"[a-f0-9]{64}", pin):
+              sys.exit("MANIFEST_PIN_MUST_BE_64_HEX")
+          if not os.environ.get("RENDER_API_KEY"):
+              sys.exit("RENDER_API_KEY_SECRET_MISSING: add it under Settings -> Secrets and variables -> Actions")
+          if not re.fullmatch(r"\d+", os.environ.get("EXPECTED_BASE", "")):
+              sys.exit("EXPECTED_BASE_MUST_BE_INT")
+          print("PREFLIGHT_OK")
+          PY
+      - name: Confirm service identity
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          def api(method, path, body=None):
+              req = urllib.request.Request(
+                  "https://api.render.com/v1" + path, method=method,
+                  data=json.dumps(body).encode() if body is not None else None,
+                  headers={"Authorization": "Bearer " + os.environ["RENDER_API_KEY"],
+                           "Accept": "application/json",
+                           "Content-Type": "application/json"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  raw = r.read()
+              return json.loads(raw) if raw else None
+          svc = api("GET", f"/services/{os.environ['SERVICE_ID']}")
+          name, branch = svc.get("name"), svc.get("branch") or svc.get("serviceDetails", {}).get("branch")
+          print("SERVICE", svc.get("id"), name, "branch=", branch, "plan=", svc.get("plan"))
+          if not name or "naliz" not in str(name).lower().replace("ç", "c"):
+              raise SystemExit(f"UNEXPECTED_SERVICE_NAME:{name}")
+          if branch and branch != "codex/v67-complete-analysis":
+              raise SystemExit(f"UNEXPECTED_BRANCH:{branch}")
+          PY
+      - name: Switch manifest pin (env update + readback)
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          def api(method, path, body=None):
+              req = urllib.request.Request(
+                  "https://api.render.com/v1" + path, method=method,
+                  data=json.dumps(body).encode() if body is not None else None,
+                  headers={"Authorization": "Bearer " + os.environ["RENDER_API_KEY"],
+                           "Accept": "application/json",
+                           "Content-Type": "application/json"})
+              with urllib.request.urlopen(req, timeout=30) as r:
+                  raw = r.read()
+              return json.loads(raw) if raw else None
+          sid = os.environ["SERVICE_ID"]
+          pin = os.environ["MANIFEST_PIN"]
+          api("PUT", f"/services/{sid}/env-vars/MA_ANALIZ_V72_MANIFEST_SHA", {"value": pin})
+          got = api("GET", f"/services/{sid}/env-vars/MA_ANALIZ_V72_MANIFEST_SHA")
+          if not got or got.get("value") != pin:
+              raise SystemExit("ENV_READBACK_MISMATCH")
+          print("ENV_SWITCHED pin=", pin[:12], "...")
+          PY
+      - name: Trigger deploy and poll until live
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+          def api(method, path, body=None):
+              req = urllib.request.Request(
+                  "https://api.render.com/v1" + path, method=method,
+                  data=json.dumps(body).encode() if body is not None else None,
+                  headers={"Authorization": "Bearer " + os.environ["RENDER_API_KEY"],
+                           "Accept": "application/json",
+                           "Content-Type": "application/json"})
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  raw = r.read()
+              return json.loads(raw) if raw else None
+          sid = os.environ["SERVICE_ID"]
+          dep = api("POST", f"/services/{sid}/deploys", {})
+          did = dep.get("id")
+          print("DEPLOY_TRIGGERED", did, dep.get("status"))
+          deadline = time.time() + 30 * 60
+          while time.time() < deadline:
+              time.sleep(30)
+              d = api("GET", f"/services/{sid}/deploys/{did}")
+              status = d.get("status")
+              print("DEPLOY_STATUS", status)
+              if status in ("live", "deploy_failed", "canceled", "build_failed", "failed"):
+                  if status != "live":
+                      raise SystemExit(f"DEPLOY_NOT_LIVE:{status}")
+                  break
+          else:
+              raise SystemExit("DEPLOY_TIMEOUT")
+          print("DEPLOY_LIVE", did)
+          PY
+      - name: Verify live coverage endpoint
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.request
+          url = os.environ["LIVE_BASE"]
+          want = int(os.environ["EXPECTED_BASE"])
+          deadline = time.time() + 10 * 60
+          last = None
+          while time.time() < deadline:
+              try:
+                  with urllib.request.urlopen(url, timeout=45) as r:
+                      doc = json.loads(r.read())
+                  last = doc
+                  if doc.get("status") == "MANIFEST_VERIFIED" and doc.get("base_matches") == want:
+                      print("LIVE_VERIFIED base_matches=", doc["base_matches"], "total_matches=", doc["total_matches"])
+                      break
+              except Exception as exc:
+                  last = f"ERROR:{type(exc).__name__}"
+              time.sleep(30)
+          else:
+              raise SystemExit(f"LIVE_VERIFY_FAILED last={last}")
+          PY
