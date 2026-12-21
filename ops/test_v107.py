@@ -2,6 +2,7 @@ import copy
 import io
 import unittest
 from datetime import datetime, timedelta, timezone
+from uuid import NAMESPACE_URL, uuid5
 from unittest.mock import patch
 import v107 as v
 
@@ -40,6 +41,13 @@ class Tests(unittest.TestCase):
         for change in [dict(status="LIVE"),dict(schedule_conflict=True),dict(calendar_fixture=False),dict(score=None)]:
             self.assertFalse(v.calendar_finals([dict(f,**change)],F["date"]))
         self.assertFalse(v.calendar_finals([f,f],F["date"]))
+
+    def test_fixture_uid(self):
+        # Regression anchor: verified against the live report row for
+        # Bzzoiro event 216084 (Beşiktaş JK - Çaykur Rizespor, 2026-12-20).
+        self.assertEqual(v.fixture_uid(216084), 'f55bffb9-b7da-55c9-8d0c-9cea7220b9c6')
+        self.assertEqual(v.fixture_uid(216084),
+                         str(uuid5(NAMESPACE_URL, 'ma-analiz/bzzoiro/match/216084')))
 
     def test_tr_settle(self):
         kick=NOW-timedelta(hours=5)
