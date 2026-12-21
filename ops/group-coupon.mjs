@@ -24,12 +24,17 @@ const {markets}=await import(lib+'paper-coupon.ts')
 function select(fixtures,models,now){
   const offers=marketOffers(fixtures,models,now).filter(o=>o.observed &&
     o.fixture.date===day && date(o.observed.kickoff)===day && o.observed.kickoff>now+15*60000)
-  return combine(pricedRows(offers,now),0,3.5,true)
+  const groups=pricedRows(offers,now)
+  // Spec (2026-12-21): 3–4 matches, total odds 3–4, the most probable ones.
+  // combine(count=N, strictDaily) returns the probability-maximising path
+  // whose total odds land inside [3,4]; prefer exactly 3 legs, fall back to 4.
+  const three=combine(groups,3,3.5,true)
+  return three.length?three:combine(groups,4,3.5,true)
 }
 const clean=s=>s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,' ').slice(0,80)
 function message(picks){
   const total=picks.reduce((a,p)=>a*p.odds,1)
-  assert.ok(picks.length>=1&&picks.length<=5&&total>=3&&total<=4)
+  assert.ok(picks.length>=3&&picks.length<=4&&total>=3&&total<=4)
   return ['⚽ Maç Analisti · Günün sanal kuponu',day+' · TSİ','',
     ...picks.map(p=>clock(p.kickoff)+'  '+clean(p.home)+' – '+clean(p.away)+'\n'+
       markets[p.market].label+' · '+markets[p.market].options[p.index]+'  |  '+fmt(p.odds)+
@@ -108,19 +113,19 @@ async function run(request){
 if(process.argv[2]==='--test'){
   const now=Date.parse(day+'T08:00:00+03:00')
   const time=new Date(now-60000).toISOString(),kickoff=new Date(now+3600000).toISOString()
-  const obs={provider_last_polled_at:time,observed_at:time,odds:{over_15_goals:1.85}}
-  const fixtures=['a','b'].map(id=>({id,date:day,status:'SCHEDULED',league_id:'en.pl',home_team:id,away_team:'away'+id,
+  const obs={provider_last_polled_at:time,observed_at:time,odds:{over_15_goals:1.5}}
+  const fixtures=['a','b','c'].map(id=>({id,date:day,status:'SCHEDULED',league_id:'en.pl',home_team:id,away_team:'away'+id,
     kickoff_time:kickoff,odds_summary:{first:obs,latest:obs,observations:1,distinct_polls:1}}))
   const models=fixtures.map(f=>({id:f.id,home:f.home_team,away:f.away_team,league:f.league_id,kickoff,
     sample:[10,10],latest:['2025-01-01','2025-01-02'],simulation:{trials:10000,outcomes:[5000,3000,2000],btts:6000,over25:5000,over15:8000}}))
   const original=Date.now
   Date.now=()=>now
   const picks=select(fixtures,models,now)
-  assert.equal(picks.length,2)
-  assert.match(message(picks),/3,4225/)
+  assert.equal(picks.length,3)
+  assert.match(message(picks),/3,375/)
   assert.equal(select(fixtures,models,now+3600000).length,0)
   assert.equal(select(fixtures,[],now).length,0)
-  assert.equal(select(fixtures.slice(0,1),models,now).length,0)
+  assert.equal(select(fixtures.slice(0,2),models,now).length,0)
   // Offline delivery contract. Never use real credentials or network in tests.
   Object.assign(process.env,{TELEGRAM_CHAT_ID:'-123',TELEGRAM_BOT_TOKEN:'123:fake',GITHUB_TOKEN:'test'})
   let first=true

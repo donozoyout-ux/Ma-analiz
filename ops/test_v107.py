@@ -1,7 +1,7 @@
 import copy
 import io
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 import v107 as v
 
@@ -40,6 +40,45 @@ class Tests(unittest.TestCase):
         for change in [dict(status="LIVE"),dict(schedule_conflict=True),dict(calendar_fixture=False),dict(score=None)]:
             self.assertFalse(v.calendar_finals([dict(f,**change)],F["date"]))
         self.assertFalse(v.calendar_finals([f,f],F["date"]))
+
+    def test_tr_settle(self):
+        kick=NOW-timedelta(hours=5)
+        base=dict(id=ID,league='tr.1',home='Ev',away='Dep',day='2026-12-19',
+                  kickoff=kick.isoformat(),locked=(NOW-timedelta(hours=6)).isoformat(),
+                  primary=dict(market='1X2',index=0,percent=60))
+        finals={ID:dict(id=ID,league='tr.1',home='Ev',away='Dep',
+                        kickoff=kick.astimezone(timezone.utc).isoformat(),
+                        score=[2,0],source='BZZOIRO_FINAL')}
+        row=dict(base)
+        with patch.object(v,'tr_finals',lambda day,token:finals if day=='2026-12-19' else {}):
+            self.assertEqual(v.settle_tr([row],NOW,'tok'),1)
+            self.assertTrue(row['result']['won'])
+        # No token / no finals -> stays pending; identity mismatch -> stays pending.
+        row2=dict(base); row3=dict(base,home='Wrong')
+        with patch.object(v,'tr_finals',lambda day,token:{}):
+            self.assertEqual(v.settle_tr([row2],NOW,''),0)
+            self.assertNotIn('result',row2)
+        with patch.object(v,'tr_finals',lambda day,token:finals):
+            self.assertEqual(v.settle_tr([row3],NOW,'tok'),0)
+            self.assertNotIn('result',row3)
+        # Only the two most recent eligible days are queried per run.
+        calls=[]
+        older=[dict(base,day='2026-12-17',kickoff=(NOW-timedelta(hours=48)).isoformat(),
+                    locked=(NOW-timedelta(hours=49)).isoformat()),
+               dict(base,day='2026-12-18',kickoff=(NOW-timedelta(hours=36)).isoformat(),
+                    locked=(NOW-timedelta(hours=37)).isoformat()),
+               dict(base,day='2026-12-19',kickoff=(NOW-timedelta(hours=5)).isoformat(),
+                    locked=(NOW-timedelta(hours=6)).isoformat())]
+        with patch.object(v,'tr_finals',lambda day,token:(calls.append(day),{})[1]):
+            self.assertEqual(v.settle_tr(older,NOW,'tok'),0)
+        self.assertEqual(calls,['2026-12-18','2026-12-19'])
+        # Rows too young (kickoff+3h not reached) are never queried.
+        young=dict(base,kickoff=(NOW-timedelta(minutes=90)).isoformat(),
+                   locked=(NOW-timedelta(hours=2)).isoformat())
+        calls.clear()
+        with patch.object(v,'tr_finals',lambda day,token:(calls.append(day),{})[1]):
+            self.assertEqual(v.settle_tr([young],NOW,'tok'),0)
+        self.assertEqual(calls,[])
 
     def test_snapshot(self):
         d=F["date"]
