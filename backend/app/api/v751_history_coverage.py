@@ -37,11 +37,17 @@ BASE_PIN_V108_TOPUP = "38fe9a13141da981cadf4aaa32b3c7339538803f3795f4ca47594533a
 #: without a posted provider score through two retries and is intentionally
 #: left for the next pass - never coerced, never fabricated.
 BASE_PIN_V108_NIGHT = "f3fd7250187f6dccb5ab8183e8d92db630065106d92fceb09b0656485091f53f"
+#: V10.8 day pass (2026-12-21, 20:5x IST): +11 verified fixtures finished
+#: after the night pass (Sun late + Mon slots). en.pl 209680 still had no
+#: posted provider score after three attempts and stays excluded - never
+#: coerced, never fabricated; the next pass retries it.
+BASE_PIN_V108_DAY = "ad38d742fc3a898a280a3f472f65e35d0fe2bab48cbefc7d442abffd46ead242"
 BASE_PLAN = "ad762774bbd59c3b68d02d5df11089cd1c419f2c9fba2eaa463ecdf8b28418dc"
 #: Approved base pins -> expected verified row counts. The v75 document itself
 #: stays frozen at its historical coverage; only the live base side grows.
 BASE_COUNTS = {BASE_PIN: 6339, BASE_PIN_V108: 6412, BASE_PIN_V108_EXT: 7907,
-               BASE_PIN_V108_TOPUP: 7934, BASE_PIN_V108_NIGHT: 7938}
+               BASE_PIN_V108_TOPUP: 7934, BASE_PIN_V108_NIGHT: 7938,
+               BASE_PIN_V108_DAY: 7949}
 LOCK = Lock()
 LIMIT = 512_000
 
