@@ -288,6 +288,81 @@ def analyses(s3):
         raise RuntimeError("No analyses available")
 
 
+BZZOIRO_EVENTS = "https://sports.bzzoiro.com/api/v2/events/"
+TR_LEAGUE_ID = "11"      # Türkiye Süper Lig (Bzzoiro league id)
+TR_SEASON_ID = "1539"    # 2026-2027 (cross-verified: reports/V10.8_season_discovery.json)
+TR_MIN_REMAINING = 1500  # quota reserve, same convention as the v74 pilot
+
+
+def tr_finals(day, token):
+    """One licensed read-only GET for a single-day tr.1 window.
+
+    Account-holder approval (2026-12-20, issue #201): the Bzzoiro API Data
+    Usage and License v4.0 covers tr.1 2026-2027. Settlement-only source; it
+    never writes and never touches the blocked bulletin/archive-write paths.
+    Fail-closed: missing token, quota/auth problems or unexpected shapes all
+    return {} - rows stay pending and nothing is ever guessed.
+    """
+    if not token or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day or ""):
+        return {}
+    import httpx
+    try:
+        with httpx.Client(timeout=20, follow_redirects=False) as client:
+            resp = client.get(BZZOIRO_EVENTS,
+                              params={"league_id": TR_LEAGUE_ID, "season_id": TR_SEASON_ID,
+                                      "date_from": day, "date_to": day, "limit": 200},
+                              headers={"Authorization": "Token " + token, "Accept": "application/json",
+                                       "User-Agent": "MacAnaliz-v107-tr-settlement/1"})
+        if resp.status_code in (401, 402, 403, 429):
+            return {}
+        resp.raise_for_status()
+        remaining = re.search(r'^"football";r=(\d+);t=\d+$', resp.headers.get("RateLimit", ""))
+        if not re.fullmatch(r'"football";q=7500;w=86400', resp.headers.get("RateLimit-Policy", "")) \
+                or not remaining or int(remaining.group(1)) < TR_MIN_REMAINING:
+            return {}
+        doc = resp.json()
+    except Exception:
+        return {}
+    finals = {}
+    for event in doc.get("results", []) if isinstance(doc, dict) else []:
+        try:
+            score = [event.get("home_score"), event.get("away_score")]
+            if (str(event.get("status", "")).upper() in ("FINISHED", "FINAL", "FT")
+                    and not event.get("replaced_by")
+                    and all(type(x) is int and 0 <= x <= 100 for x in score)):
+                finals[str(event["id"])] = dict(id=str(event["id"]), league="tr.1",
+                    home=event.get("home_team"), away=event.get("away_team"),
+                    kickoff=event.get("event_date"), score=score, source="BZZOIRO_FINAL")
+        except (KeyError, TypeError, ValueError):
+            continue
+    return finals
+
+
+def settle_tr(rows, now, token):
+    """Settle pending tr.1 rows from the licensed finals above.
+
+    At most the two most recent eligible days per run. result() keeps the
+    exact-identity checks (id/league/teams/kickoff), the locked-before-
+    kickoff rule and the 3-hour posting window; anything uncertain stays
+    pending.
+    """
+    pending = [r for r in rows if r.get("league") == "tr.1" and "result" not in r
+               and r.get("day") and instant(r["kickoff"]) + timedelta(hours=3) <= now
+               and (now - instant(r["kickoff"])).days <= 14]
+    settled = 0
+    for day in sorted({r["day"] for r in pending})[-2:]:
+        finals = tr_finals(day, token)
+        if not finals:
+            continue
+        for row in pending:
+            if row["day"] == day:
+                verdict = result(row, finals.get(str(row["id"])), now)
+                if verdict:
+                    row["result"] = verdict
+                    settled += 1
+    return settled
+
+
 def track(s3):
     now=datetime.now(IST)
     today=now.date()
@@ -333,6 +408,10 @@ def track(s3):
             verdict=result(p,local.get(p["id"]),now)
             if verdict:
                 p["result"]=verdict
+    # tr.1 rows from previous days settle from the licensed Bzzoiro source
+    # (account-holder approval, issue #201); same-day rows above stay on the
+    # display-calendar path.
+    settled_tr=settle_tr(pending,now,os.getenv("BZZOIRO_API_KEY",""))
     models=get("coupon-models?day="+day)
     if models["state"]!="READY":
         raise ValueError("model state")
@@ -344,7 +423,7 @@ def track(s3):
     # Inverted timestamp makes the first lexicographical key the latest snapshot.
     key=REPORT+str(9999999999999-int(now.timestamp()*1000))+".json.gz"
     create(s3,key,dict(schema=1,at=now.isoformat(),rows=rows,coupons=coupons,summary=report))
-    print("V107_VERIFIED",day,report["1"]["overall"],"coupons",len(coupons),"unavailable",failures)
+    print("V107_VERIFIED",day,report["1"]["overall"],"coupons",len(coupons),"unavailable",failures,"tr_settled",settled_tr)
 
 
 if __name__=="__main__":

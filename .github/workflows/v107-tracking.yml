@@ -33,6 +33,7 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET || 'sdfgdsgdg' }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          BZZOIRO_API_KEY: ${{ secrets.BZZOIRO_API_KEY }}
         run: |
           python -I ops/v107.py track
           python -I ops/v107.py analyses
