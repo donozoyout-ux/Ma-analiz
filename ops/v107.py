@@ -10,6 +10,7 @@ from collections import Counter
 from datetime import datetime, timedelta
 from hashlib import sha256
 from urllib.parse import urlsplit
+from uuid import NAMESPACE_URL, uuid5
 from zoneinfo import ZoneInfo
 
 IST = ZoneInfo("Europe/Istanbul")
@@ -294,6 +295,15 @@ TR_SEASON_ID = "1539"    # 2026-2027 (cross-verified: reports/V10.8_season_disco
 TR_MIN_REMAINING = 1500  # quota reserve, same convention as the v74 pilot
 
 
+def fixture_uid(bzzoiro_id):
+    """The feed/report fixture UUID derived from a Bzzoiro event id.
+
+    Same derivation the display stack uses (uuid5 over the namespaced
+    source id), verified against the live report row for event 216084.
+    """
+    return str(uuid5(NAMESPACE_URL, "ma-analiz/bzzoiro/match/" + str(bzzoiro_id)))
+
+
 def tr_finals(day, token):
     """One licensed read-only GET for a single-day tr.1 window.
 
@@ -330,7 +340,9 @@ def tr_finals(day, token):
             if (str(event.get("status", "")).upper() in ("FINISHED", "FINAL", "FT")
                     and not event.get("replaced_by")
                     and all(type(x) is int and 0 <= x <= 100 for x in score)):
-                finals[str(event["id"])] = dict(id=str(event["id"]), league="tr.1",
+                # Rows are keyed by fixture UUID, not the numeric event id.
+                uid = fixture_uid(event["id"])
+                finals[uid] = dict(id=uid, league="tr.1",
                     home=event.get("home_team"), away=event.get("away_team"),
                     kickoff=event.get("event_date"), score=score, source="BZZOIRO_FINAL")
         except (KeyError, TypeError, ValueError):
