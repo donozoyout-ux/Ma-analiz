@@ -78,6 +78,8 @@ const leagues = [
   ['be.1', 'Pro League', 'Belçika'],
   ['tr.1', 'Süper Lig', 'Türkiye'],
   ['en.2','Championship','İngiltere'], ['nl.1','Eredivisie','Hollanda'],
+  ['pt.1','Primeira Liga','Portekiz'], ['en.3','League One','İngiltere'], ['en.4','League Two','İngiltere'],
+  ['de.2','2. Bundesliga','Almanya'], ['sco.1','İskoçya Premiership','İskoçya'], ['gr.1','Super League','Yunanistan'],
   ['uefa.cl', 'Şampiyonlar Ligi', 'Avrupa'],
   ['uefa.el', 'Avrupa Ligi', 'Avrupa'],
   ['uefa.ecl', 'Konferans Ligi', 'Avrupa'],

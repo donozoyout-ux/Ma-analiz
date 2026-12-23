@@ -18,13 +18,21 @@ SEASON = "2026-2027"
 NAMES = {"uefa.cl": "Şampiyonlar Ligi", "uefa.el": "Avrupa Ligi", "uefa.ecl": "Konferans Ligi"}
 NAMES.update({"be.1":"Pro League","de.bl1":"Bundesliga","en.pl":"Premier League",
               "es.1":"La Liga","it.1":"Serie A","fr.1":"Ligue 1"})
+# V10.8 feed-scope expansion (issue #201): licensed Bzzoiro leagues already in
+# the verified v72 archive (BZZOIRO_V108_ARCHIVE_LEAGUES) join the display and
+# prediction feed. Labels match frontend/src/components/landing/historical-scope.tsx.
+NAMES.update({"pt.1":"Primeira Liga","en.3":"League One","en.4":"League Two",
+              "de.2":"2. Bundesliga","sco.1":"İskoçya Premiership","gr.1":"Super League"})
 LIVE = {"LIVE", "IN_PLAY", "IN_PROGRESS", "1ST_HALF", "2ND_HALF", "HT", "HALFTIME", "EXTRA_TIME", "PENALTIES"}
 FINAL = {"FINISHED", "FINAL", "FT"}
 OTHER = {"SCHEDULED", "NOT_STARTED", "POSTPONED", "REPLACED", "CANCELLED", "CANCELED"}
 BASE = "https://sports.bzzoiro.com/api/v2/"
 TTL = 6 * 3600
 FAILURE_TTL = 900
-BUDGET = 36
+# 16 scoped leagues: up to ~9 absent-from-report leagues per 6h TTL cycle x 4
+# cycles = 36 baseline reads/day, plus failure-retry headroom. Still negligible
+# against the licensed 7500/day quota (1500 reserve kept by the ops pipelines).
+BUDGET = 48
 
 
 def match_id(native):
