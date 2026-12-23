@@ -261,10 +261,12 @@ def _daily_target(match_id, day, now):
         raise HTTPException(404, "VERIFIED_FIXTURE_NOT_FOUND")
     fixture = selected[0]
     league = fixture["league_id"]
-    if league in CUPS:
+    if league in CUPS or league not in DOMESTIC_LEAGUES:
+        # Cups and the V10.8 Bzzoiro feed-scope leagues share one identity gate:
+        # approved() re-validates licence scope, provider IDs and the Istanbul day.
         if not v6610.enabled() or not approved_cup(fixture):
             raise HTTPException(403, "BLOCKED_SOURCE_SCOPE")
-    elif league not in DOMESTIC_LEAGUES or source_block(league, fixture["season"]):
+    elif source_block(league, fixture["season"]):
         raise HTTPException(403, "BLOCKED_SOURCE_SCOPE")
     target = {"league": league, "date": day.isoformat()}
     for side in ("home", "away"):

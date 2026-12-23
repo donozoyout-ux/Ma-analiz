@@ -90,3 +90,17 @@ def test_home_calendar_cross_verification():
     for league in ("en.2", "nl.1"):
         assert EXTRA[league] == (BZZOIRO_ARCHIVE_LEAGUE_IDS[league],
                                  BZZOIRO_ARCHIVE_SEASON_IDS[(league, "2026-2027")])
+
+
+def test_feed_scope_leagues_agree_with_archive():
+    # V10.8 feed-scope expansion: every display-scope league outside the daily
+    # bulletin must resolve through the same licensed archive identities.
+    from app.api.cup_fixture_display import NAMES, SEASON
+    from app.archive.versioned_archive import scope
+    from app.api.r2_daily_bulletin import DOMESTIC_LEAGUES
+    expanded = {"pt.1", "en.3", "en.4", "de.2", "sco.1", "gr.1"}
+    assert expanded <= set(NAMES)
+    assert not (expanded & set(DOMESTIC_LEAGUES))  # display feed only, bulletin untouched
+    for league in sorted(expanded):
+        assert scope(league, SEASON) == (BZZOIRO_ARCHIVE_LEAGUE_IDS[league],
+                                         BZZOIRO_ARCHIVE_SEASON_IDS[(league, "2026-2027")])

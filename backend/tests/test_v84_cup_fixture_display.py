@@ -101,6 +101,85 @@ def test_display_only_fixture_gets_cup_archive_analysis(monkeypatch):
     assert exc.value.status_code==403
 
 
+# V10.8 feed-scope expansion: licensed Bzzoiro leagues outside the daily
+# bulletin join the display/prediction feed through the same identity gates.
+FEED_LEAGUES = {"pt.1": ("2", "1310"), "en.3": ("86", "1655"), "en.4": ("87", "1674"),
+                "de.2": ("94", "1967"), "sco.1": ("13", "1355"), "gr.1": ("24", "1569")}
+
+
+class FeedProvider:
+    def __init__(self, native, season, *args, **kwargs):
+        self.calls = []
+        self.native, self.season = native, season
+    def list_events(self, **kwargs):
+        self.calls.append(kwargs)
+        rows = [raw(league_id=int(self.native), season_id=int(self.season))]
+        return dict(count=len(rows), results=rows, next=None)
+    def close(self):
+        pass
+
+
+@pytest.mark.parametrize("league,native,season",
+                         [(lg, n, s) for lg, (n, s) in sorted(FEED_LEAGUES.items())])
+def test_v108_feed_leagues_are_reviewed_display_scope(league, native, season):
+    from app.archive.versioned_archive import scope
+    assert cups.NAMES[league]
+    assert scope(league, cups.SEASON) == (native, season)
+    provider = FeedProvider(native, season)
+    rows = cups.collect(provider, league, FIXED.date(), FIXED)
+    assert len(rows) == 1 and cups.approved(rows[0])
+    assert provider.calls[0]["league_id"] == native
+    assert provider.calls[0]["season_id"] == season
+    assert rows[0]["score"] is None and rows[0]["display_only"]
+
+
+def test_v108_feed_league_identity_mismatch_rejected():
+    class WrongLeague(FeedProvider):
+        def list_events(self, **kwargs):
+            return dict(count=1, next=None, results=[raw(league_id=86, season_id=1655)])
+    with pytest.raises(ValueError):
+        cups.collect(WrongLeague("2", "1310"), "pt.1", FIXED.date(), FIXED)
+
+
+def test_daily_target_accepts_approved_feed_league(monkeypatch):
+    from app.api import v9_detail
+    monkeypatch.setattr("app.storage.v6610.enabled", lambda: True)
+    row = cups.collect(FeedProvider("2", "1310"), "pt.1", FIXED.date(), FIXED)[0]
+    monkeypatch.setattr(v9_detail, "nearby_fixtures", lambda *_: {"matches": []})
+    monkeypatch.setattr(v9_detail, "extend_report", lambda *_: {"matches": [row]})
+    target, fixture = v9_detail._daily_target(row["id"], FIXED.date() + timedelta(days=1), FIXED)
+    assert target["league"] == "pt.1" and target["date"] == "2026-12-17"
+    assert (target["home_provider_team_id"], target["away_provider_team_id"]) == (42, 43)
+    assert fixture is row
+
+
+def test_daily_target_rejects_unapproved_feed_league(monkeypatch):
+    from fastapi import HTTPException
+    from app.api import v9_detail
+    monkeypatch.setattr("app.storage.v6610.enabled", lambda: True)
+    row = cups.collect(FeedProvider("2", "1310"), "pt.1", FIXED.date(), FIXED)[0]
+    row["provider_season_id"] = "999"
+    monkeypatch.setattr(v9_detail, "nearby_fixtures", lambda *_: {"matches": []})
+    monkeypatch.setattr(v9_detail, "extend_report", lambda *_: {"matches": [row]})
+    with pytest.raises(HTTPException) as exc:
+        v9_detail._daily_target(row["id"], FIXED.date() + timedelta(days=1), FIXED)
+    assert exc.value.status_code == 403 and exc.value.detail == "BLOCKED_SOURCE_SCOPE"
+
+
+def test_local_archive_match_rejects_unapproved_feed_league(monkeypatch):
+    from fastapi import HTTPException
+    monkeypatch.setattr("app.storage.v6610.enabled", lambda: True)
+    monkeypatch.setattr(local_archive, "_candidate", lambda: None)
+    monkeypatch.setattr(local_archive, "archive_data", lambda: ({}, [], "pin", "TEST"))
+    row = cups.collect(FeedProvider("2", "1310"), "pt.1", FIXED.date(), FIXED)[0]
+    row["provider_season_id"] = "999"
+    monkeypatch.setattr(local_archive, "nearby_fixtures", lambda *_: {"matches": []})
+    monkeypatch.setattr(local_archive, "extend_report", lambda *_: {"matches": [row]})
+    with pytest.raises(HTTPException) as exc:
+        local_archive.local_archive_match(row["id"], FIXED.date() + timedelta(days=1))
+    assert exc.value.status_code == 403 and exc.value.detail == "BLOCKED_SOURCE_SCOPE"
+
+
 def test_display_contract_redacts_provider_identity_and_never_enables_other_routes():
     row = cups.collect(Provider(),"uefa.ecl",FIXED.date(),FIXED)[0]
     result = public_views.display("fixtures/daily",{"matches":[row]})
