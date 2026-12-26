@@ -103,12 +103,15 @@ def league_reliability(rows):
     return {lg: (sse / n if n else None, n) for lg, (sse, n) in stats.items()}
 
 
-def combine(groups, prob_key, target=3.5, min_legs=1):
-    """Faithful port of the pinned frontend combine(groups,0,target,strictDaily=true)."""
+def combine(groups, prob_key, target=3.5, count=None, min_legs=1):
+    """Faithful port of the pinned frontend combine(groups,count,target,strictDaily=true).
+    count=None mirrors the 1-5 leg search (min_legs filters the surfaced options);
+    count=N mirrors combine(groups,N,...): exactly N legs, DP still builds the
+    1..N-1 building blocks, only paths[N] is surfaced."""
     paths = [dict() for _ in range(6)]
     paths[0][0] = dict(odds=1.0, prob=1.0, picks=())
     for group in groups:
-        for n in range(5, 0, -1):
+        for n in range(count or 5, 0, -1):
             for prev in list(paths[n - 1].values()):
                 for leg in group:
                     if any(p["fid"] == leg["fid"] for p in prev["picks"]):
@@ -121,14 +124,19 @@ def combine(groups, prob_key, target=3.5, min_legs=1):
                     old = paths[n].get(b)
                     if old is None or prob > old["prob"]:
                         paths[n][b] = dict(odds=odds, prob=prob, picks=prev["picks"] + (leg,))
-    options = [x for n in range(min_legs, 6) for x in paths[n].values()]
+    if count:
+        options = list(paths[count].values())
+    else:
+        options = [x for n in range(min_legs, 6) for x in paths[n].values()]
     eligible = [o for o in options if 3 <= o["odds"] <= 4]
     eligible.sort(key=lambda o: (-o["prob"], abs(math.log(o["odds"] / target))))
     return eligible[0] if eligible else None
 
 
-def evaluate(rows, prob_key, blocked, gate, min_legs=1):
-    """Rebuild day coupons from the scored rows; win = every leg won."""
+def evaluate(rows, prob_key, blocked, gate, min_legs=1, spec="min_legs"):
+    """Rebuild day coupons from the scored rows; win = every leg won.
+    spec="min_legs": DP over 1-5 legs, options filtered to >=min_legs.
+    spec="live34":   the shipped ops spec — exactly 3 legs, fall back to exactly 4."""
     by_day = defaultdict(list)
     for r in rows:
         by_day[r["d"]].append(r)
@@ -145,7 +153,10 @@ def evaluate(rows, prob_key, blocked, gate, min_legs=1):
                     continue
                 per_match[r["uid"]].append(dict(fid=r["uid"], odds=1 / p, prob=p, cal=cp, won=w))
         groups = list(per_match.values())
-        best = combine(groups, prob_key, min_legs=min_legs)
+        if spec == "live34":
+            best = combine(groups, prob_key, count=3) or combine(groups, prob_key, count=4)
+        else:
+            best = combine(groups, prob_key, min_legs=min_legs)
         if best is None:
             continue
         coupons += 1
@@ -234,23 +245,23 @@ def main():
         print(f"{key:<18} {n:>7}  {psum/n:>10.3f}  {w/n:>14.3f}")
 
     variants = [
-        ("S0 baseline", "prob", set(), None, 1),
-        ("S1 league filter (C)", "prob", weak, None, 1),
-        ("S2 calibrated (A+B)", "cal", set(), None, 1),
-        ("S2b calibrated, min 2 legs", "cal", set(), None, 2),
-        ("S2c calibrated, min 3 legs", "cal", set(), None, 3),
-        ("S3 calibrated+filter (A+B+C)", "cal", weak, None, 1),
-        ("S3b calibrated+filter, min 2", "cal", weak, None, 2),
-        ("S3c calibrated+filter, min 3", "cal", weak, None, 3),
+        ("S0 baseline (1-5 legs)", "prob", set(), None, 1, "min_legs"),
+        ("S0-live spec 3->4 (shipped)", "prob", set(), None, 1, "live34"),
+        ("S1 league filter (C)", "prob", weak, None, 1, "min_legs"),
+        ("S2 calibrated (A+B)", "cal", set(), None, 1, "min_legs"),
+        ("S2b calibrated, min 2 legs", "cal", set(), None, 2, "min_legs"),
+        ("S2c calibrated, min 3 legs", "cal", set(), None, 3, "min_legs"),
+        ("S5-live spec 3->4 calibrated (SHIP)", "cal", set(), None, 1, "live34"),
+        ("S3 calibrated+filter (A+B+C)", "cal", weak, None, 1, "min_legs"),
     ]
     for t in GATE_THRESHOLDS:
-        variants.append((f"S4 gate>={t:.2f} (B)", "prob", set(), t, 1))
+        variants.append((f"S4 gate>={t:.2f} (B)", "prob", set(), t, 1, "min_legs"))
     for split, rows in (("TRAIN", train), ("TEST", test)):
         print(f"\n== {split} ==")
-        print(f"{'variant':<32} {'coupons':>8} {'won':>5} {'rate':>7} {'legs':>6} {'engJ':>6} {'calJ':>6}")
-        for name, key, blocked, gate, min_legs in variants:
-            res = evaluate(rows, key, blocked, gate, min_legs)
-            print(f"{name:<32} {res['coupons']:>8} {res['won']:>5} {str(res['rate'])+'%':>7} "
+        print(f"{'variant':<38} {'coupons':>8} {'won':>5} {'rate':>7} {'legs':>6} {'engJ':>6} {'calJ':>6}")
+        for name, key, blocked, gate, min_legs, spec in variants:
+            res = evaluate(rows, key, blocked, gate, min_legs, spec)
+            print(f"{name:<38} {res['coupons']:>8} {res['won']:>5} {str(res['rate'])+'%':>7} "
                   f"{str(res['mean_legs']):>6} {str(res['mean_engine_joint']):>6} {str(res['mean_calibrated_joint']):>6}")
 
 
