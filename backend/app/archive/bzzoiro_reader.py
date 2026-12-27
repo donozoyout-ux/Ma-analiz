@@ -82,8 +82,50 @@ BZZOIRO_V108_ARCHIVE_SEASONS: dict[tuple[str, str], str] = {
     ("nl.1", "2026-2027"): "1268", ("pt.1", "2026-2027"): "1310",
     ("sco.1", "2026-2027"): "1355", ("gr.1", "2026-2027"): "1569",
 }
+#: V10.9 historical-season archive scope (account-holder request, 2026-12-26/27,
+#: issue #201 follow-up): the verified v72 archive previously resolved only the
+#: 2024-25 .. 2026-27 seasons. To backfill card/corner history across every
+#: archived league, register the historical Bzzoiro season ids. These ids were
+#: discovered through the licensed API (list_seasons) and cross-verified by the
+#: V10.9 collector identity gate (reports/V10.9_*); the Bzzoiro API Data Usage
+#: and License v4.0 covers these historical seasons through the same API, and
+#: the licence gate (bzzoiro_archive_allowed) already permits them - source_block
+#: raises UNSUPPORTED_SCOPE for the pre-2024 pairs, which the gate treats as
+#: allowed. The daily bulletin / calendar / raw-partition pipelines keep using
+#: BZZOIRO_SEASON_IDS above, so their behaviour is unchanged.
+BZZOIRO_HISTORICAL_ARCHIVE_SEASONS: dict[tuple[str, str], str] = {
+    # Core seven leagues: 2021-22 .. 2023-24 (2024-25 .. 2026-27 already above).
+    ("be.1", "2021-2022"): "679", ("be.1", "2022-2023"): "678", ("be.1", "2023-2024"): "677",
+    ("de.bl1", "2021-2022"): "224", ("de.bl1", "2022-2023"): "225", ("de.bl1", "2023-2024"): "226",
+    ("en.pl", "2021-2022"): "333", ("en.pl", "2022-2023"): "334", ("en.pl", "2023-2024"): "335",
+    ("es.1", "2021-2022"): "290", ("es.1", "2022-2023"): "291", ("es.1", "2023-2024"): "292",
+    ("fr.1", "2021-2022"): "313", ("fr.1", "2022-2023"): "314", ("fr.1", "2023-2024"): "315",
+    ("it.1", "2021-2022"): "354", ("it.1", "2022-2023"): "355", ("it.1", "2023-2024"): "356",
+    # tr.1 historical seasons stay deliberately UNMAPPED: tr.1 is licence-sensitive
+    # (its 2026-27 archive entry needed a dedicated account-holder exception) and
+    # test_scope_tr1_approved_and_future_stays_closed pins pre-2024 tr.1 as closed.
+    # Opening tr.1 history is a separate, explicit decision - not part of V10.9.
+    # Expansion eight leagues: 2021-22 .. 2025-26 (only 2026-27 was registered).
+    ("en.2", "2021-2022"): "239", ("en.2", "2022-2023"): "240", ("en.2", "2023-2024"): "241",
+    ("en.2", "2024-2025"): "242", ("en.2", "2025-2026"): "243",
+    ("en.3", "2021-2022"): "1660", ("en.3", "2022-2023"): "1659", ("en.3", "2023-2024"): "1658",
+    ("en.3", "2024-2025"): "1657", ("en.3", "2025-2026"): "1656",
+    ("en.4", "2021-2022"): "1679", ("en.4", "2022-2023"): "1678", ("en.4", "2023-2024"): "1677",
+    ("en.4", "2024-2025"): "1676", ("en.4", "2025-2026"): "1675",
+    ("de.2", "2021-2022"): "1972", ("de.2", "2022-2023"): "1971", ("de.2", "2023-2024"): "1970",
+    ("de.2", "2024-2025"): "1969", ("de.2", "2025-2026"): "1968",
+    ("nl.1", "2021-2022"): "275", ("nl.1", "2022-2023"): "276", ("nl.1", "2023-2024"): "277",
+    ("nl.1", "2024-2025"): "278", ("nl.1", "2025-2026"): "279",
+    ("pt.1", "2021-2022"): "301", ("pt.1", "2022-2023"): "302", ("pt.1", "2023-2024"): "303",
+    ("pt.1", "2024-2025"): "304", ("pt.1", "2025-2026"): "305",
+    ("sco.1", "2021-2022"): "729", ("sco.1", "2022-2023"): "728", ("sco.1", "2023-2024"): "343",
+    ("sco.1", "2024-2025"): "344", ("sco.1", "2025-2026"): "345",
+    ("gr.1", "2021-2022"): "784", ("gr.1", "2022-2023"): "783", ("gr.1", "2023-2024"): "362",
+    ("gr.1", "2024-2025"): "363", ("gr.1", "2025-2026"): "364",
+}
 BZZOIRO_ARCHIVE_LEAGUE_IDS: dict[str, str] = {**BZZOIRO_LEAGUE_IDS, **BZZOIRO_V108_ARCHIVE_LEAGUES}
-BZZOIRO_ARCHIVE_SEASON_IDS: dict[tuple[str, str], str] = {**BZZOIRO_SEASON_IDS, **BZZOIRO_V108_ARCHIVE_SEASONS}
+BZZOIRO_ARCHIVE_SEASON_IDS: dict[tuple[str, str], str] = {
+    **BZZOIRO_SEASON_IDS, **BZZOIRO_V108_ARCHIVE_SEASONS, **BZZOIRO_HISTORICAL_ARCHIVE_SEASONS}
 
 REQUIRED_COLUMNS = frozenset({
     "provider",

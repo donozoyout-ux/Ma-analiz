@@ -104,3 +104,46 @@ def test_feed_scope_leagues_agree_with_archive():
     for league in sorted(expanded):
         assert scope(league, SEASON) == (BZZOIRO_ARCHIVE_LEAGUE_IDS[league],
                                          BZZOIRO_ARCHIVE_SEASON_IDS[(league, "2026-2027")])
+
+
+def test_v109_historical_seasons_resolve():
+    # V10.9 (account-holder request 2026-12-26/27): historical seasons for the
+    # card/corner backfill resolve through scope() and pass the licence gate.
+    assert scope("en.2", "2024-2025") == ("12", "242")
+    assert scope("nl.1", "2021-2022") == ("10", "275")
+    assert scope("en.pl", "2023-2024") == ("1", "335")
+    assert scope("de.bl1", "2022-2023") == ("5", "225")
+    assert scope("gr.1", "2025-2026") == ("24", "364")
+    for pair in (("en.2", "2024-2025"), ("nl.1", "2021-2022"),
+                 ("en.pl", "2023-2024"), ("gr.1", "2025-2026")):
+        assert bzzoiro_archive_allowed(*pair) is True
+
+
+def test_v109_tr1_history_stays_closed():
+    # tr.1 is licence-sensitive; its pre-2024 seasons stay deliberately unmapped
+    # (test_scope_tr1_approved_and_future_stays_closed pins them closed).
+    from app.archive.bzzoiro_reader import BZZOIRO_HISTORICAL_ARCHIVE_SEASONS
+    for year in ("2021-2022", "2022-2023", "2023-2024"):
+        assert ("tr.1", year) not in BZZOIRO_HISTORICAL_ARCHIVE_SEASONS
+    with pytest.raises(ValueError):
+        scope("tr.1", "2023-2024")
+
+
+def test_v109_historical_matches_discovery_evidence():
+    # Every registered historical id must equal the licensed discovery value.
+    path = Path(__file__).resolve().parents[2] / "reports" / "V10.9_season_discovery.json"
+    if not path.exists():
+        pytest.skip("V10.9 discovery evidence not present")
+    from app.archive.bzzoiro_reader import BZZOIRO_HISTORICAL_ARCHIVE_SEASONS
+    season_map = json.loads(path.read_text(encoding="utf-8"))["season_map"]
+    checked = 0
+    for league, years in season_map.items():
+        if league == "tr.1":
+            continue  # deliberately excluded from the historical registry
+        for year, sid in years.items():
+            key = (league, f"{year}-{int(year) + 1}")
+            if key in BZZOIRO_HISTORICAL_ARCHIVE_SEASONS:
+                assert BZZOIRO_HISTORICAL_ARCHIVE_SEASONS[key] == sid, key
+                checked += 1
+    # 6 core leagues (ex-tr.1) x 3 seasons + 8 expansion leagues x 5 seasons = 58.
+    assert checked >= 55

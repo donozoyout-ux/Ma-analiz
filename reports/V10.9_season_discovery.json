@@ -1,0 +1,438 @@
+{
+ "season_map": {
+  "en.pl": {
+   "2021": "333",
+   "2022": "334",
+   "2023": "335",
+   "2024": "336",
+   "2025": "337"
+  },
+  "es.1": {
+   "2021": "290",
+   "2022": "291",
+   "2023": "292",
+   "2024": "293",
+   "2025": "294"
+  },
+  "it.1": {
+   "2021": "354",
+   "2022": "355",
+   "2023": "356",
+   "2024": "357",
+   "2025": "358"
+  },
+  "de.bl1": {
+   "2021": "224",
+   "2022": "225",
+   "2023": "226",
+   "2024": "227",
+   "2025": "228"
+  },
+  "fr.1": {
+   "2021": "313",
+   "2022": "314",
+   "2023": "315",
+   "2024": "316",
+   "2025": "317"
+  },
+  "be.1": {
+   "2021": "679",
+   "2022": "678",
+   "2023": "677",
+   "2024": "676",
+   "2025": "338"
+  },
+  "tr.1": {
+   "2021": "851",
+   "2022": "850",
+   "2023": "378",
+   "2024": "379",
+   "2025": "380"
+  },
+  "en.2": {
+   "2021": "239",
+   "2022": "240",
+   "2023": "241",
+   "2024": "242",
+   "2025": "243"
+  },
+  "en.3": {
+   "2021": "1660",
+   "2022": "1659",
+   "2023": "1658",
+   "2024": "1657",
+   "2025": "1656"
+  },
+  "en.4": {
+   "2021": "1679",
+   "2022": "1678",
+   "2023": "1677",
+   "2024": "1676",
+   "2025": "1675"
+  },
+  "de.2": {
+   "2021": "1972",
+   "2022": "1971",
+   "2023": "1970",
+   "2024": "1969",
+   "2025": "1968"
+  },
+  "nl.1": {
+   "2021": "275",
+   "2022": "276",
+   "2023": "277",
+   "2024": "278",
+   "2025": "279"
+  },
+  "pt.1": {
+   "2021": "301",
+   "2022": "302",
+   "2023": "303",
+   "2024": "304",
+   "2025": "305"
+  },
+  "sco.1": {
+   "2021": "729",
+   "2022": "728",
+   "2023": "343",
+   "2024": "344",
+   "2025": "345"
+  },
+  "gr.1": {
+   "2021": "784",
+   "2022": "783",
+   "2023": "362",
+   "2024": "363",
+   "2025": "364"
+  }
+ },
+ "sample": {
+  "en.pl/2022": {
+   "event": 317303,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "en.pl/2024": {
+   "event": 307031,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "es.1/2022": {
+   "event": 316210,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "es.1/2024": {
+   "event": 305733,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "it.1/2022": {
+   "event": 317684,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "it.1/2024": {
+   "event": 307649,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "de.bl1/2022": {
+   "event": 314698,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "de.bl1/2024": {
+   "event": 303874,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "fr.1/2022": {
+   "event": 316901,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "fr.1/2024": {
+   "event": 306354,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "be.1/2022": {
+   "event": 258640,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "be.1/2024": {
+   "event": 238213,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "tr.1/2022": {
+   "event": 261128,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "tr.1/2024": {
+   "event": 308465,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "en.2/2022": {
+   "event": 315288,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "en.2/2024": {
+   "event": 304435,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "en.3/2022": {
+   "event": 255520,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "en.3/2024": {
+   "event": 234778,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "en.4/2022": {
+   "event": 256128,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "en.4/2024": {
+   "event": 235365,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "de.2/2022": {
+   "event": 630318,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "de.2/2024": {
+   "event": 629702,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "nl.1/2022": {
+   "event": 315830,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "nl.1/2024": {
+   "event": 305347,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "pt.1/2022": {
+   "event": 316520,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "pt.1/2024": {
+   "event": 306043,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "sco.1/2022": {
+   "event": 259463,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "sco.1/2024": {
+   "event": 307269,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "gr.1/2022": {
+   "event": 260059,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  },
+  "gr.1/2024": {
+   "event": 307773,
+   "status": "finished",
+   "corners_cards_present": [
+    "home_corners",
+    "away_corners",
+    "home_yellow_cards",
+    "away_yellow_cards"
+   ],
+   "has_stats_obj": true
+  }
+ },
+ "requests_used": 75
+}
