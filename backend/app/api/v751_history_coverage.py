@@ -42,12 +42,19 @@ BASE_PIN_V108_NIGHT = "f3fd7250187f6dccb5ab8183e8d92db630065106d92fceb09b0656485
 #: posted provider score after three attempts and stays excluded - never
 #: coerced, never fabricated; the next pass retries it.
 BASE_PIN_V108_DAY = "ad38d742fc3a898a280a3f472f65e35d0fe2bab48cbefc7d442abffd46ead242"
+#: V10.9 historical card/corner backfill (account-holder request 2026-12-26/27,
+#: issue #201 follow-up): +2,300 verified 2024-25 matches carrying corners/cards
+#: across the five expansion leagues (en.2, en.3, en.4, de.2, nl.1). Append-only
+#: on top of BASE_PIN_V108_DAY; every prior object untouched (VERIFY PASS on
+#: record). For these leagues/seasons the base copy supersedes the frozen v75
+#: score_only one - see the supersede logic in decode().
+BASE_PIN_V109_HIST = "2e4ea0dbd26f237cda9f9b82a2f6126bf008f98004a507629a8ab229344aace9"
 BASE_PLAN = "ad762774bbd59c3b68d02d5df11089cd1c419f2c9fba2eaa463ecdf8b28418dc"
 #: Approved base pins -> expected verified row counts. The v75 document itself
 #: stays frozen at its historical coverage; only the live base side grows.
 BASE_COUNTS = {BASE_PIN: 6339, BASE_PIN_V108: 6412, BASE_PIN_V108_EXT: 7907,
                BASE_PIN_V108_TOPUP: 7934, BASE_PIN_V108_NIGHT: 7938,
-               BASE_PIN_V108_DAY: 7949}
+               BASE_PIN_V108_DAY: 7949, BASE_PIN_V109_HIST: 10249}
 LOCK = Lock()
 LIMIT = 512_000
 
@@ -77,6 +84,7 @@ def decode(raw, pin, base, expected_base):
     require(isinstance(parts, list) and len(parts) == 177)
     scopes = set()
     count = 0
+    superseded = 0
     league_seasons = []
     for p in parts:
         league, season, checksum = p["league"], p["season"], p["sha256"]
@@ -87,9 +95,18 @@ def decode(raw, pin, base, expected_base):
         require(type(p["rows"]) is int and 0 < p["rows"] <= 1200)
         require(type(p["bytes"]) is int and 0 < p["bytes"] <= 2_000_000)
         pair = league, season
-        require(pair not in scopes and pair not in base)
+        # V10.9: the live base archive may now intentionally cover a (league,
+        # season) that the frozen v75 document holds as score_only - the
+        # historical card/corner backfill. The base copy carries the technical
+        # stats and supersedes the score_only one, so the pair no longer has to
+        # be absent from base; it must still be unique within v75 itself. A
+        # superseded pair is counted once (as base) and never double-listed.
+        require(pair not in scopes)
         scopes.add(pair)
         count += p["rows"]
+        if pair in base:
+            superseded += p["rows"]
+            continue
         league_seasons.append(dict(league=league, season=season, matches=p['rows'], source='score_only'))
     c = m["coverage"]
     # The live base archive must match the count approved for its pin; the
@@ -104,8 +121,12 @@ def decode(raw, pin, base, expected_base):
         require(type(rows) is int and rows > 0)
         league_seasons.append(dict(league=league, season=season, matches=rows, source='base'))
     league_seasons.sort(key=lambda row: (row['league'], row['season']))
-    return dict(status="MANIFEST_VERIFIED", base_matches=expected_base, additional_score_matches=count,
-                total_matches=expected_base+count, full_technical_matches=c['technical'],
+    # Score-only matches the live base archive has not superseded; total stays
+    # the unique-match count (base + non-superseded score_only), so a backfilled
+    # (league, season) is never double-counted.
+    additional = count - superseded
+    return dict(status="MANIFEST_VERIFIED", base_matches=expected_base, additional_score_matches=additional,
+                total_matches=expected_base+additional, full_technical_matches=c['technical'],
                 training=False, publishable=False, league_seasons=league_seasons)
 
 
