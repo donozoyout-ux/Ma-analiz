@@ -49,12 +49,20 @@ BASE_PIN_V108_DAY = "ad38d742fc3a898a280a3f472f65e35d0fe2bab48cbefc7d442abffd46e
 #: record). For these leagues/seasons the base copy supersedes the frozen v75
 #: score_only one - see the supersede logic in decode().
 BASE_PIN_V109_HIST = "2e4ea0dbd26f237cda9f9b82a2f6126bf008f98004a507629a8ab229344aace9"
+#: V10.9 historical backfill, batch 2 (2026-12-27): +2,300 verified 2025-26
+#: matches carrying corners/cards across the same five expansion leagues (en.2,
+#: en.3, en.4, de.2, nl.1). Append-only on top of BASE_PIN_V109_HIST; every prior
+#: object untouched (VERIFY PASS on record). These 2025-26 seasons were absent
+#: from the frozen v75 score_only document, so this is a pure base addition (no
+#: supersede); the supersede logic still governs any base/v75 overlap.
+BASE_PIN_V109_HIST2 = "6bc361aaf946efdf390c1460ed8277397b06777539dc76cc93e413e069e2ae9d"
 BASE_PLAN = "ad762774bbd59c3b68d02d5df11089cd1c419f2c9fba2eaa463ecdf8b28418dc"
 #: Approved base pins -> expected verified row counts. The v75 document itself
 #: stays frozen at its historical coverage; only the live base side grows.
 BASE_COUNTS = {BASE_PIN: 6339, BASE_PIN_V108: 6412, BASE_PIN_V108_EXT: 7907,
                BASE_PIN_V108_TOPUP: 7934, BASE_PIN_V108_NIGHT: 7938,
-               BASE_PIN_V108_DAY: 7949, BASE_PIN_V109_HIST: 10249}
+               BASE_PIN_V108_DAY: 7949, BASE_PIN_V109_HIST: 10249,
+               BASE_PIN_V109_HIST2: 12549}
 LOCK = Lock()
 LIMIT = 512_000
 
