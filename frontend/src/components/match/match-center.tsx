@@ -141,7 +141,7 @@ export function MatchCenter({ matches: MATCHES, onWeek }: { matches: Match[]; on
                       <div className="flex flex-col gap-1.5">
                         {[m.home, m.away].map((t, i) => (
                           <div key={t.short} className="flex items-center gap-2">
-                            <TeamBadge name={t.name} short={t.short} size="sm" />
+                            <TeamBadge name={t.name} short={t.short} size="sm" logoUrl={t.logoUrl} />
                             <span className="font-medium">{t.name}</span>
                             {m.score && (
                               <span className="tabular ml-auto pr-4 font-mono font-semibold">{m.score[i]}</span>

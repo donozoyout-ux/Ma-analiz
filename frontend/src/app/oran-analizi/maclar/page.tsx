@@ -73,7 +73,7 @@ function MatchTable({league,matches,market,rates}:{league:string;matches:Match[]
           <th scope="row" className="col-span-4 min-w-0 px-2 py-2 text-left font-normal md:py-3">
             <div className="flex min-w-0 flex-col gap-1.5">
               {([m.home,m.away] as const).map((t,i)=><div key={i} className="flex items-center gap-2">
-                <TeamBadge name={t.name} short={t.short} size="sm"/>
+                <TeamBadge name={t.name} short={t.short} size="sm" logoUrl={t.logoUrl}/>
                 <span className="min-w-0 flex-1 break-words text-xs font-medium">{t.name}</span>
                 {Array.isArray(m.score)&&m.score.length===2&&m.score.every(x=>Number.isInteger(x)&&x>=0)&&<span className="font-mono text-xs font-semibold tabular-nums">{m.score[i]}</span>}
               </div>)}
