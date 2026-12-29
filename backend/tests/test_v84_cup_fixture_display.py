@@ -92,6 +92,10 @@ def test_display_only_fixture_gets_cup_archive_analysis(monkeypatch):
     result = local_archive.local_archive_match(row["id"], FIXED.date()+timedelta(days=1))
     assert result["analysis"] is None
     assert result["teams"][0]["name"]=="Home"
+    # The day path has no V72 pin in production; verified Bzzoiro provider IDs
+    # must still receive the identification logo URL (regression: missing logos).
+    assert result["teams"][0]["logo_url"]=="https://sports.bzzoiro.com/img/team/42/"
+    assert result["teams"][1]["logo_url"]=="https://sports.bzzoiro.com/img/team/43/"
     assert result["teams"][0]["samples"]["all-5"]["form"]["matches"]==5
     assert result["teams"][0]["samples"]["all-5"]["metrics"]["Korner"]["average"] is None
     assert result["analysis_kind"]=="RETROSPECTIVE_STATISTICS_NOT_PREMATCH_PUBLICATION"

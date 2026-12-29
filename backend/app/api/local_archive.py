@@ -299,6 +299,10 @@ def local_archive_match(match_id: str, day: date | None = Query(None)):
                                 technical_manifest=v6610.HISTORY_SHA if a else manifest)
     rows = list(v72_views.related(a, target)) if a else matches.values()
     from app.api.v741_odds_view import view as odds_view
+    # Provider team IDs here are always verified Bzzoiro identities: the day path
+    # takes them from the bzzoiro fixture or resolve_verified_team_id(), and the
+    # unpinning archive path from the R2 Bzzoiro manifest rows. _display_profile
+    # still re-validates the integer range before attaching the identification URL.
     return {"odds_history": odds_view(fixture) if day is not None and fixture["league_id"] not in CUPS else {"status":"NO_OBSERVATIONS","observations":[]}, "analysis": analysis, "id": match_id, "day": target["date"], "source": source, "manifest": manifest,
             "analysis_kind": "RETROSPECTIVE_STATISTICS_NOT_PREMATCH_PUBLICATION",
-            "teams": [_display_profile(rows, target, side, now, bzzoiro=bool(a)) for side in ("home", "away")]}
+            "teams": [_display_profile(rows, target, side, now, bzzoiro=True) for side in ("home", "away")]}

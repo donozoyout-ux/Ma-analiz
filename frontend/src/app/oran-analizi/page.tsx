@@ -261,12 +261,12 @@ function OddsDetail({requested}:{requested:string}) {
           <Field label="Maç" value={fixture?.id??''} onChange={setId}>{!fixture&&<option value="">Maç seçin</option>}{filtered.map(m=><option key={m.id} value={m.id}>{m.date} · {m.time} · {m.home.name} – {m.away.name}</option>)}</Field>
         </div>
         {match&&<div className="grid grid-cols-[minmax(0,1fr)_minmax(0,88px)_minmax(0,1fr)] items-center gap-2 border-t pt-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] md:gap-6">
-          <HeaderTeam team={match.home} logoUrl={data?.teams[0]?.logo_url}/>
+          <HeaderTeam team={match.home} logoUrl={match.home.logoUrl}/>
           <div className="flex flex-col items-center gap-2 text-center"><span className="text-xs text-muted-foreground">{match.league}</span>
             <span className="flex items-center gap-1 font-mono text-lg font-semibold"><Clock className="size-3.5"/>{match.time}</span>
             <span className="text-xs text-muted-foreground">{match.date}</span>
             <Link href={'/mac-analisti?mac='+encodeURIComponent(match.id)} className="inline-flex items-center gap-1 text-xs text-primary">Maç analizi <ArrowRight className="size-3"/></Link>
-          </div><HeaderTeam team={match.away} away logoUrl={data?.teams[1]?.logo_url}/>
+          </div><HeaderTeam team={match.away} away logoUrl={match.away.logoUrl}/>
         </div>}
       </Panel>
       {failed&&!fixture ? <Empty title="Maç bülteni alınamadı" description="Bağlantıyı kontrol edin ve sayfayı yenileyin."/> :

@@ -62,7 +62,7 @@ export default function AnalystPage({
     return () => { active = false }
   }, [activeFixture?.id, activeFixture?.iso, activeFixture?.calendarFixture, technical, size, venue, archiveModel.scope, archiveModel.cached])
   const missing = failed ? 'Bağlantı hatası' : loaded && archive ? 'Maç bulunamadı' : 'Veri bekleniyor'
-  const placeholder = {name:'—', short:'—', form:[]}
+  const placeholder = {name:'—', short:'—', form:[], logoUrl:undefined}
   const match = fixture ? (data ? withReport(fixture, data) : fixture) : {
     eligibility:null, id:'', home:placeholder,away:placeholder, date:'—', league:'—', note:missing, score:null,
     model:'—',probs:null,markets:{} as Record<string,number|null>
@@ -121,7 +121,7 @@ export default function AnalystPage({
                 <FormStrip form={home.form} label={home.name} />
               </div>
               <span className="shrink-0 md:order-last">
-                <TeamBadge name={home.name} short={home.short} size="xl" logoUrl={data?.teams[0]?.logo_url} />
+                <TeamBadge name={home.name} short={home.short} size="xl" logoUrl={home.logoUrl} />
               </span>
             </div>
 
@@ -143,7 +143,7 @@ export default function AnalystPage({
             </div>
 
             <div className="flex items-center gap-3">
-              <TeamBadge name={away.name} short={away.short} size="xl" logoUrl={data?.teams[1]?.logo_url} />
+              <TeamBadge name={away.name} short={away.short} size="xl" logoUrl={away.logoUrl} />
               <div className="flex min-w-0 flex-col gap-1.5">
                 <p className="truncate text-lg font-semibold md:text-xl">{away.name}</p>
                 <FormStrip form={away.form} label={away.name} />
