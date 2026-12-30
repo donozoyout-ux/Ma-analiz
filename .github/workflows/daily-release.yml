@@ -95,9 +95,24 @@ jobs:
           if signer.public_key().public_bytes_raw().hex() != os.environ["MA_ANALIZ_INDEX_PUBLIC_KEY"]:
               raise SystemExit("SIGNER_MISMATCH: public key secret does not match the private key")
           from app.analysis.v66_archive_forecast import model_hash
-          print("RUNTIME model_hash:", model_hash(), flush=True)
+          expected_hash = model_hash()
+          print("RUNTIME model_hash:", expected_hash, flush=True)
           root = Path(os.environ["WORKER_VOLUME"])
           root.mkdir(parents=True, exist_ok=True)
+          # Self-heal: a cached volume stamped under a different model-hash basis
+          # (e.g. the pre-normalization LF run) would wedge every later publish at
+          # the inspect gate. Reset to a cold start so the tick recreates the
+          # predictions under the current basis. Legacy bundle predictions match
+          # the pin and are never flagged, so this cannot loop.
+          if (root / "state.json").exists():
+              stale = worker.read_file(root / "state.json")
+              bad = [mid for mid, saved in stale.get("predictions", {}).items()
+                     if saved["payload"]["forecast"].get("model_sha256") != expected_hash]
+              if bad:
+                  import shutil
+                  print("STALE_VOLUME stale_predictions=", len(bad), "- cold reset", flush=True)
+                  shutil.rmtree(root)
+                  root.mkdir(parents=True, exist_ok=True)
           _inspect = v68.inspect
           def _diag(doc):
               try:
