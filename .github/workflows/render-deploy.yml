@@ -40,9 +40,13 @@ jobs:
             'https://api.render.com/v1/services?limit=100' | python3 -c '
           import json,sys
           services=json.load(sys.stdin)
-          sid=next((s["service"]["id"] for s in services if s["service"]["name"]=="Ma-analiz-2"), None)
-          assert sid, "SERVICE_NOT_FOUND"
-          print(sid)')
+          items=[s.get("service", s) for s in services]
+          match=next(((s["name"], s["id"]) for s in items
+                      if "ma-analiz" in str(s.get("name","")).lower()), None)
+          if not match:
+              print("AVAILABLE:", *[str(s.get("name")) for s in items], sep="\n", file=sys.stderr)
+              raise SystemExit("SERVICE_NOT_FOUND")
+          print(match[1])')
           echo "service=$svc" >> "$GITHUB_OUTPUT"
           deploy=$(curl -sf -X POST -H "Authorization: Bearer $RENDER_API_KEY" -H 'Accept: application/json' \
             -H 'Content-Type: application/json' \
