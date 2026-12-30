@@ -1,7 +1,11 @@
 name: Retention schedule watchdog
 on:
-  schedule:
-    - cron: '41 * * * *'
+  # Schedule disabled 2026-12-30 together with retention-scheduler: the
+  # watchdog alerts when the retention schedule goes stale, and that schedule
+  # is now intentionally dispatch-only (SQL_CONNECTION_FAILED; production is
+  # r2_only). Re-enable both together once a reachable DATABASE_URL exists.
+  # schedule:
+  #   - cron: '41 * * * *'
   workflow_dispatch:
 
 permissions:
