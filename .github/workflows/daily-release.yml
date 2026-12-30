@@ -59,6 +59,26 @@ jobs:
           path: /tmp/worker-state
           key: worker-state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: worker-state-
+      - name: Align model file line endings with the pinned model hash
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          # The MODEL pin in app/storage/v68.py and every prediction published so
+          # far were hashed from CRLF working-tree bytes (the 2026-12-15 publisher
+          # ran on a Windows checkout). Linux runners check out LF, which changes
+          # model_hash() and fails the release inspect gate with
+          # MODEL_OR_EVIDENCE_CONFLICT. Normalize the three hashed model files to
+          # CRLF before the tick stamps new predictions. Runner-local only: nothing
+          # is committed, and the reader compares the stored model_sha256 against
+          # the MODEL constant without ever recomputing it from file bytes.
+          for name in ("v66_archive_forecast.py", "local_model_selection.py",
+                       "local_rating.py"):
+              path = Path("app/analysis") / name
+              raw = path.read_bytes()
+              path.write_bytes(raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+              print("normalized to CRLF:", name)
+          PY
       - name: Tick, stage, build and publish the signed release
         working-directory: backend
         run: |
