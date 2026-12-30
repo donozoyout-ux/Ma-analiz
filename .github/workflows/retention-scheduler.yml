@@ -8,9 +8,15 @@ on:
       - '.github/workflows/retention-scheduler.yml'
       - '.github/workflows/retention-watchdog.yml'
       - 'backend/**'
-  schedule:
-    - cron: '7,22,37,52 * * * *'
-    - cron: '2 * * * *'
+  # Schedule disabled 2026-12-30: every scheduled run failed with
+  # SQL_CONNECTION_FAILED (the Render PostgreSQL instance is unreachable and
+  # production runs MA_ANALIZ_STORAGE_MODE=r2_only; deletes are disabled via
+  # OPERATIONAL_DELETE_ENABLED/AUTO_RETENTION_DELETE_ENABLED=false, so the
+  # scheduled runs had no functional effect, only failure noise). Re-enable by
+  # restoring the crons below once a reachable DATABASE_URL exists:
+  # schedule:
+  #   - cron: '7,22,37,52 * * * *'
+  #   - cron: '2 * * * *'
   workflow_dispatch:
     inputs:
       mode:

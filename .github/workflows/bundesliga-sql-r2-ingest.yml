@@ -1,10 +1,16 @@
 name: Bundesliga PostgreSQL and R2 daily ingest
 on:
-  schedule:
-    # Istanbul 09:10 and 21:10: update today's fixtures and scores
-    - cron: '10 6,18 * * *'
-    # Istanbul 01:10: finalize previous local calendar day
-    - cron: '10 22 * * *'
+  # Schedule disabled 2026-12-30: every scheduled run failed (SQL_CONNECTION_FAILED
+  # against the unreachable Render PostgreSQL, plus a missing required secret),
+  # so it has produced no data. de.bl1 display coverage is served by the Bzzoiro
+  # display cache (NAMES scope) and the OpenFootball upcoming-fixture sync; the
+  # verified archive backfill covers history. Re-enable by restoring the crons
+  # below once the database and secrets are healthy:
+  # schedule:
+  #   # Istanbul 09:10 and 21:10: update today's fixtures and scores
+  #   - cron: '10 6,18 * * *'
+  #   # Istanbul 01:10: finalize previous local calendar day
+  #   - cron: '10 22 * * *'
   workflow_dispatch:
     inputs:
       mode:
