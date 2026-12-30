@@ -1,0 +1,73 @@
+name: Render deploy trigger
+# Manual deploy trigger for the Render web service via the Render API.
+# Render auto-deploy is disabled for this service (autoDeployTrigger: "off"),
+# so deploys were dashboard-only. This workflow keeps that one-click control
+# in GitHub Actions: it looks up the service by name, triggers a deploy of the
+# branch configured on the service, then waits for the build to finish.
+on:
+  workflow_dispatch:
+    inputs:
+      clear_cache:
+        description: 'Render build cache handling'
+        type: choice
+        default: 'do_not_clear'
+        options: ['do_not_clear', 'clear']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Trigger deploy for the Render service
+        id: trigger
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          CLEAR_CACHE: ${{ inputs.clear_cache }}
+        run: |
+          set -eu
+          if [ -z "$RENDER_API_KEY" ]; then
+            echo '::error::RENDER_API_KEY secret is not available'
+            exit 1
+          fi
+          svc=$(curl -sf -H "Authorization: Bearer $RENDER_API_KEY" -H 'Accept: application/json' \
+            'https://api.render.com/v1/services?limit=100' | python3 -c '
+          import json,sys
+          services=json.load(sys.stdin)
+          sid=next((s["service"]["id"] for s in services if s["service"]["name"]=="Ma-analiz-2"), None)
+          assert sid, "SERVICE_NOT_FOUND"
+          print(sid)')
+          echo "service=$svc" >> "$GITHUB_OUTPUT"
+          deploy=$(curl -sf -X POST -H "Authorization: Bearer $RENDER_API_KEY" -H 'Accept: application/json' \
+            -H 'Content-Type: application/json' \
+            -d "{\"clearCache\": \"$CLEAR_CACHE\"}" \
+            "https://api.render.com/v1/services/$svc/deploys" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+          echo "DEPLOY_TRIGGERED id=$deploy service=$svc"
+      - name: Wait for the deploy to finish
+        env:
+          RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+          SVC: ${{ steps.trigger.outputs.service }}
+          DEPLOY: ${{ steps.trigger.outputs.deploy }}
+        run: |
+          set -eu
+          for i in $(seq 1 56); do
+            status=$(curl -sf -H "Authorization: Bearer $RENDER_API_KEY" -H 'Accept: application/json' \
+              "https://api.render.com/v1/services/$SVC/deploys/$DEPLOY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status","unknown"))')
+            echo "poll ${i}: $status"
+            case "$status" in
+              live) echo 'DEPLOY_LIVE'; exit 0 ;;
+              build_failed|canceled|deactivated)
+                echo "::error::DEPLOY_$status"
+                exit 1 ;;
+            esac
+            sleep 30
+          done
+          echo '::error::DEPLOY_STILL_RUNNING - check the Render dashboard'
+          exit 1
