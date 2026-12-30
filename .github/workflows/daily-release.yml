@@ -6,7 +6,8 @@ name: Daily verified release publisher
 # This replaces the missing "dedicated persistent worker volume": the runner
 # keeps the worker state in the Actions cache between runs (state.json,
 # outbox, analyses, snapshots, quota.json, proposal marker). Publish code only
-# exists on the deploy branch, checked out below.
+# exists on the deploy branch, checked out below. /tmp is the ubuntu runner
+# temp dir (runner.temp), usable from the job-level env context.
 #
 # Rotation note: the reader (Render env MA_ANALIZ_INDEX_PUBLIC_KEY) must carry
 # the matching public key; releases signed with a retired key are rejected and
@@ -32,7 +33,7 @@ jobs:
       MA_ANALIZ_STORAGE_MODE: r2_only
       MA_ANALIZ_V6610: '1'
       MA_ANALIZ_R2_READ_ONLY: '1'
-      WORKER_VOLUME: ${{ runner.temp }}/worker-state
+      WORKER_VOLUME: /tmp/worker-state
       R2_REGION: auto
       R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -55,7 +56,7 @@ jobs:
       - name: Restore worker volume
         uses: actions/cache/restore@v4
         with:
-          path: ${{ runner.temp }}/worker-state
+          path: /tmp/worker-state
           key: worker-state-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: worker-state-
       - name: Tick, stage, build and publish the signed release
@@ -95,5 +96,5 @@ jobs:
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: ${{ runner.temp }}/worker-state
+          path: /tmp/worker-state
           key: worker-state-${{ github.run_id }}-${{ github.run_attempt }}
