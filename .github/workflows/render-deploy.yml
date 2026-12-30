@@ -53,8 +53,16 @@ jobs:
           print("VISIBLE_SERVICES=%d" % len(items), file=sys.stderr)
           for s in items:
               print("  - %s (%s)" % (s.get("name"), s.get("id")), file=sys.stderr)
+          def fold(name):
+              s=str(name).lower()
+              for a,b in (("ç","c"),("ğ","g"),("ı","i"),("ö","o"),("ü","u"),("ş","s"),("â","a")):
+                  s=s.replace(a,b)
+              return s.replace(" ","")
+          # The Render display name may be re-spelled (e.g. Turkish "Maçanaliz-2"
+          # for the ma-analiz-2.onrender.com service); match the folded form:
+          # contains "analiz" and ends with "2" (the -2 production service).
           match=next(((s["name"], s["id"]) for s in items
-                      if "ma-analiz" in str(s.get("name","")).lower()), None)
+                      if "analiz" in fold(s.get("name","")) and fold(s.get("name","")).endswith("2")), None)
           if not match:
               raise SystemExit("SERVICE_NOT_FOUND: check VISIBLE_SERVICES above and the API key workspace scope")
           print(match[1])' "$list")
