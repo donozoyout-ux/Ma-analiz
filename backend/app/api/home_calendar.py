@@ -174,7 +174,10 @@ def calendar():
                         logging.getLogger(__name__).warning("Calendar unavailable %s (%s)", key, type(exc).__name__)
                         rows = None
                     # Bound provider reads even on failures. The bulletin cache is independent.
-                    ttl = 21600
+                    # A failed fetch must not blank the league for 6h: retry after 15 min
+                    # (the same failure window CupDisplayCache uses) so one transient
+                    # provider error cannot remove calendar leagues for most of a day.
+                    ttl = 21600 if rows is not None else 900
                     SAVED[key] = today, monotonic()+ttl, rows
                 rows = SAVED[key][2]
                 return key, None if rows is None else [{k:v for k,v in row.items() if not k.startswith("_")} for row in rows]
