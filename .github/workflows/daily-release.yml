@@ -138,7 +138,7 @@ jobs:
           with closing(open_client()) as client:
               proposal = v68.publish(client, root / "outbox", pins, version, signer)
               print("PLAN", json.dumps({"index": proposal["index"],
-                                        "objects": len(proposal["plan"]["objects"])}), flush=True)
+                                        "plan_keys": sorted(proposal["plan"].keys())}), flush=True)
               final = v68.publish(client, root / "outbox", pins, version, signer,
                                   approval=proposal["approval"])
           print("RELEASED version=", final["version"], "pins=", len(final["pins"]), flush=True)
