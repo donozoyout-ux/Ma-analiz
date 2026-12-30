@@ -36,22 +36,45 @@ jobs:
             echo '::error::RENDER_API_KEY secret is not available'
             exit 1
           fi
-          svc=$(curl -sf -H "Authorization: Bearer $RENDER_API_KEY" -H 'Accept: application/json' \
-            'https://api.render.com/v1/services?limit=100' | python3 -c '
+          list=$(mktemp)
+          code=$(curl -s -o "$list" -w '%{http_code}' -H "Authorization: Bearer $RENDER_API_KEY" \
+            -H 'Accept: application/json' 'https://api.render.com/v1/services?limit=100')
+          echo "GET /v1/services -> HTTP $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::RENDER_API_HTTP_$code"
+            head -c 400 "$list" >&2 || true
+            rm -f "$list"
+            exit 1
+          fi
+          svc=$(python3 -c '
           import json,sys
-          services=json.load(sys.stdin)
-          items=[s.get("service", s) for s in services]
+          services=json.load(open(sys.argv[1]))
+          items=[s.get("service", s) for s in services] if isinstance(services, list) else []
+          print("VISIBLE_SERVICES=%d" % len(items), file=sys.stderr)
+          for s in items:
+              print("  - %s (%s)" % (s.get("name"), s.get("id")), file=sys.stderr)
           match=next(((s["name"], s["id"]) for s in items
                       if "ma-analiz" in str(s.get("name","")).lower()), None)
           if not match:
-              print("AVAILABLE:", *[str(s.get("name")) for s in items], sep="\n", file=sys.stderr)
-              raise SystemExit("SERVICE_NOT_FOUND")
-          print(match[1])')
+              raise SystemExit("SERVICE_NOT_FOUND: check VISIBLE_SERVICES above and the API key workspace scope")
+          print(match[1])' "$list")
+          rm -f "$list"
           echo "service=$svc" >> "$GITHUB_OUTPUT"
-          deploy=$(curl -sf -X POST -H "Authorization: Bearer $RENDER_API_KEY" -H 'Accept: application/json' \
+          deploy_resp=$(mktemp)
+          dcode=$(curl -s -o "$deploy_resp" -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $RENDER_API_KEY" -H 'Accept: application/json' \
             -H 'Content-Type: application/json' \
             -d "{\"clearCache\": \"$CLEAR_CACHE\"}" \
-            "https://api.render.com/v1/services/$svc/deploys" | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+            "https://api.render.com/v1/services/$svc/deploys")
+          echo "POST deploys -> HTTP $dcode"
+          if [ "$dcode" != "200" ] && [ "$dcode" != "201" ]; then
+            echo "::error::RENDER_DEPLOY_HTTP_$dcode"
+            head -c 400 "$deploy_resp" >&2 || true
+            rm -f "$deploy_resp"
+            exit 1
+          fi
+          deploy=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["id"])' "$deploy_resp")
+          rm -f "$deploy_resp"
           echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
           echo "DEPLOY_TRIGGERED id=$deploy service=$svc"
       - name: Wait for the deploy to finish
@@ -62,8 +85,17 @@ jobs:
         run: |
           set -eu
           for i in $(seq 1 56); do
-            status=$(curl -sf -H "Authorization: Bearer $RENDER_API_KEY" -H 'Accept: application/json' \
-              "https://api.render.com/v1/services/$SVC/deploys/$DEPLOY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("status","unknown"))')
+            resp=$(mktemp)
+            code=$(curl -s -o "$resp" -w '%{http_code}' -H "Authorization: Bearer $RENDER_API_KEY" \
+              -H 'Accept: application/json' "https://api.render.com/v1/services/$SVC/deploys/$DEPLOY")
+            if [ "$code" != "200" ]; then
+              echo "poll ${i}: transient HTTP $code - retrying"
+              rm -f "$resp"
+              sleep 30
+              continue
+            fi
+            status=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("status","unknown"))' "$resp")
+            rm -f "$resp"
             echo "poll ${i}: $status"
             case "$status" in
               live) echo 'DEPLOY_LIVE'; exit 0 ;;
