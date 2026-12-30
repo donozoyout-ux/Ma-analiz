@@ -1,0 +1,99 @@
+name: Daily verified release publisher
+# Publishes the signed v68 daily release: Bzzoiro tick (collect/settle) ->
+# stage (day packages + analyses + pins.json) -> build (outbox + signed
+# manifest) -> two-phase v68.publish (plan, then approval-bound write).
+#
+# This replaces the missing "dedicated persistent worker volume": the runner
+# keeps the worker state in the Actions cache between runs (state.json,
+# outbox, analyses, snapshots, quota.json, proposal marker). Publish code only
+# exists on the deploy branch, checked out below.
+#
+# Rotation note: the reader (Render env MA_ANALIZ_INDEX_PUBLIC_KEY) must carry
+# the matching public key; releases signed with a retired key are rejected and
+# the reader serves the pinned base snapshot until a new release lands.
+on:
+  schedule:
+    - cron: '40 5,13,21 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-release-publisher
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'donozoyout-ux/Ma-analiz' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      MA_ANALIZ_STORAGE_MODE: r2_only
+      MA_ANALIZ_V6610: '1'
+      MA_ANALIZ_R2_READ_ONLY: '1'
+      WORKER_VOLUME: ${{ runner.temp }}/worker-state
+      R2_REGION: auto
+      R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ secrets.R2_BUCKET }}
+      BZZOIRO_API_KEY: ${{ secrets.BZZOIRO_API_KEY }}
+      MA_ANALIZ_INDEX_PRIVATE_KEY: ${{ secrets.MA_ANALIZ_INDEX_PRIVATE_KEY }}
+      MA_ANALIZ_INDEX_PUBLIC_KEY: ${{ secrets.MA_ANALIZ_INDEX_PUBLIC_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: codex/v67-complete-analysis
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: python -m pip install -r backend/requirements.txt
+      - name: Restore worker volume
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/worker-state
+          key: worker-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: worker-state-
+      - name: Tick, stage, build and publish the signed release
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          import json, os
+          from contextlib import closing
+          from pathlib import Path
+          from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+          from app.jobs import v6610_daily as worker, v79_outbox
+          from app.storage import v68
+          from app.storage.v6610 import open_client
+
+          signer = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(os.environ["MA_ANALIZ_INDEX_PRIVATE_KEY"]))
+          if signer.public_key().public_bytes_raw().hex() != os.environ["MA_ANALIZ_INDEX_PUBLIC_KEY"]:
+              raise SystemExit("SIGNER_MISMATCH: public key secret does not match the private key")
+          root = Path(os.environ["WORKER_VOLUME"])
+          root.mkdir(parents=True, exist_ok=True)
+          result = v79_outbox.cycle(root, signer)
+          print("CYCLE", json.dumps({k: v for k, v in result.items()
+                                     if k in ("status", "jobs", "proposal", "predictions", "settlements")},
+                                    default=str)[:600], flush=True)
+          state = worker.read_file(root / "state.json")
+          version = int(worker.instant(state["last_run"]).timestamp() * 1000000)
+          pins = worker.read_file(root / "pins.json")
+          print("PINS", len(pins), "VERSION", version, flush=True)
+          with closing(open_client()) as client:
+              proposal = v68.publish(client, root / "outbox", pins, version, signer)
+              print("PLAN", json.dumps({"index": proposal["index"],
+                                        "objects": len(proposal["plan"]["objects"])}), flush=True)
+              final = v68.publish(client, root / "outbox", pins, version, signer,
+                                  approval=proposal["approval"])
+          print("RELEASED version=", final["version"], "pins=", len(final["pins"]), flush=True)
+          PY
+      - name: Save worker volume
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/worker-state
+          key: worker-state-${{ github.run_id }}-${{ github.run_attempt }}

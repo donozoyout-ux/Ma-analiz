@@ -1,0 +1,75 @@
+name: Render public key update
+# One-shot rotation helper: upserts the v68 index reader public key on the
+# Render service via the Render API (single-key endpoint, no env-var list
+# rewrite, so masked secrets are untouched).
+#
+# Key rotation order (reader falls back to the pinned base snapshot while no
+# release signed with the new key exists - verified in v68.Reader.poll):
+#   1. gh secret set MA_ANALIZ_INDEX_PRIVATE_KEY / MA_ANALIZ_INDEX_PUBLIC_KEY
+#   2. run this workflow (Render reader env var updated; service redeploys)
+#   3. run the Daily verified release publisher (first new-key release)
+# The old 2026-12-15 key pair is retired; the value below is the PUBLIC key
+# and is not secret.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-public-key
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      NEW_PUBLIC_KEY: c2c39302225f74811b5387782e2f43a5e1e15f16d45afd5f96648de5c58e88eb
+    steps:
+      - name: Upsert MA_ANALIZ_INDEX_PUBLIC_KEY on the Render service
+        run: |
+          set -eu
+          if [ -z "$RENDER_API_KEY" ]; then
+            echo '::error::RENDER_API_KEY secret is not available'
+            exit 1
+          fi
+          list=$(mktemp)
+          code=$(curl -s -o "$list" -w '%{http_code}' -H "Authorization: Bearer $RENDER_API_KEY" \
+            -H 'Accept: application/json' 'https://api.render.com/v1/services?limit=100')
+          echo "GET /v1/services -> HTTP $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::RENDER_API_HTTP_$code"
+            head -c 400 "$list" >&2 || true
+            rm -f "$list"
+            exit 1
+          fi
+          svc=$(python3 -c '
+          import json,sys
+          services=json.load(open(sys.argv[1]))
+          items=[s.get("service", s) for s in services] if isinstance(services, list) else []
+          def fold(name):
+              s=str(name).lower()
+              for a,b in (("ç","c"),("ğ","g"),("ı","i"),("ö","o"),("ü","u"),("ş","s"),("â","a")):
+                  s=s.replace(a,b)
+              return s.replace(" ","")
+          match=next(((s["name"], s["id"]) for s in items
+                      if "analiz" in fold(s.get("name","")) and fold(s.get("name","")).endswith("2")), None)
+          if not match:
+              raise SystemExit("SERVICE_NOT_FOUND")
+          print(match[1])' "$list")
+          rm -f "$list"
+          echo "service=$svc"
+          resp=$(mktemp)
+          code=$(curl -s -o "$resp" -w '%{http_code}' -X PUT \
+            -H "Authorization: Bearer $RENDER_API_KEY" -H 'Accept: application/json' \
+            -H 'Content-Type: application/json' \
+            -d "{\"value\": \"$NEW_PUBLIC_KEY\"}" \
+            "https://api.render.com/v1/services/$svc/env-vars/MA_ANALIZ_INDEX_PUBLIC_KEY")
+          echo "PUT env-vars/MA_ANALIZ_INDEX_PUBLIC_KEY -> HTTP $code"
+          rm -f "$resp"
+          case "$code" in
+            200|201) echo 'PUBLIC_KEY_UPDATED' ;;
+            *) echo "::error::ENV_VAR_UPDATE_FAILED_HTTP_$code"; exit 1 ;;
+          esac
