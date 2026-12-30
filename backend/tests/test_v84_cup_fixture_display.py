@@ -184,6 +184,27 @@ def test_local_archive_match_rejects_unapproved_feed_league(monkeypatch):
     assert exc.value.status_code == 403 and exc.value.detail == "BLOCKED_SOURCE_SCOPE"
 
 
+def test_tr1_licence_exception_unblocks_daily_coverage(monkeypatch):
+    from app.api import daily_prediction
+    from app.jobs import v6610_daily
+    monkeypatch.setattr("app.storage.v6610.enabled", lambda: True)
+    monkeypatch.setattr(v6610_daily, "web_state", lambda: {"days": {}})
+    # 2026-27 is covered by the approved Bzzoiro licence exception: the calendar
+    # fetches tr.1 live, so the coverage report must not hard-block it.
+    report = daily_prediction.nearby_fixtures(FIXED.date(), FIXED)
+    assert report["blocked_leagues"] == []
+    # 2027-28 has no approved licence and stays explicitly blocked.
+    blocked_report = daily_prediction.nearby_fixtures(datetime(2027, 8, 15, tzinfo=cups.IST), FIXED)
+    assert blocked_report["blocked_leagues"] == [{"league_id": "tr.1", "reason": "BLOCKED_SOURCE_LICENSE"}]
+
+
+def test_display_budget_covers_all_scoped_leagues():
+    # 15 NAMES leagues x 4 TTL cycles = 60 baseline reads/day; the budget must
+    # exceed baseline plus retry headroom or late-cycle leagues starve
+    # (regression: SOURCE_UNAVAILABLE coverage gaps).
+    assert cups.BUDGET >= 4 * len(cups.NAMES) + 40
+
+
 def test_display_contract_redacts_provider_identity_and_never_enables_other_routes():
     row = cups.collect(Provider(),"uefa.ecl",FIXED.date(),FIXED)[0]
     result = public_views.display("fixtures/daily",{"matches":[row]})
