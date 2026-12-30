@@ -94,8 +94,24 @@ jobs:
           signer = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(os.environ["MA_ANALIZ_INDEX_PRIVATE_KEY"]))
           if signer.public_key().public_bytes_raw().hex() != os.environ["MA_ANALIZ_INDEX_PUBLIC_KEY"]:
               raise SystemExit("SIGNER_MISMATCH: public key secret does not match the private key")
+          from app.analysis.v66_archive_forecast import model_hash
+          print("RUNTIME model_hash:", model_hash(), flush=True)
           root = Path(os.environ["WORKER_VOLUME"])
           root.mkdir(parents=True, exist_ok=True)
+          _inspect = v68.inspect
+          def _diag(doc):
+              try:
+                  _inspect(doc)
+              except ValueError as exc:
+                  print("INSPECT FAIL day=", doc.get("day"), "exc=", exc, flush=True)
+                  for mid, saved in doc.get("predictions", {}).items():
+                      payload = saved.get("payload", {})
+                      forecast = payload.get("forecast", {})
+                      print("  mid=", mid, "model=", forecast.get("model"),
+                            "sha=", str(forecast.get("model_sha256"))[:16],
+                            "day=", payload.get("day"), flush=True)
+                  raise
+          v68.inspect = _diag
           result = v79_outbox.cycle(root, signer)
           print("CYCLE", json.dumps({k: v for k, v in result.items()
                                      if k in ("status", "jobs", "proposal", "predictions", "settlements")},
