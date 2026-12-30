@@ -29,10 +29,14 @@ OTHER = {"SCHEDULED", "NOT_STARTED", "POSTPONED", "REPLACED", "CANCELLED", "CANC
 BASE = "https://sports.bzzoiro.com/api/v2/"
 TTL = 6 * 3600
 FAILURE_TTL = 900
-# 16 scoped leagues: up to ~9 absent-from-report leagues per 6h TTL cycle x 4
-# cycles = 36 baseline reads/day, plus failure-retry headroom. Still negligible
-# against the licensed 7500/day quota (1500 reserve kept by the ops pipelines).
-BUDGET = 48
+# NAMES carries 15 scoped leagues: every absent-from-report league is re-read
+# per 6h TTL cycle x 4 cycles = 60 baseline reads/day, plus failure retries
+# (15 min FAILURE_TTL -> up to ~96/day for one persistently failing league).
+# The old 48 budget was below baseline and starved the later leagues of every
+# cycle, the primary cause of SOURCE_UNAVAILABLE coverage gaps. 220 covers
+# baseline plus retry headroom and stays negligible against the licensed
+# 7500/day quota (1500 reserve kept by the ops pipelines).
+BUDGET = 220
 
 
 def match_id(native):
