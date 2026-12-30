@@ -32,7 +32,10 @@ jobs:
     env:
       MA_ANALIZ_STORAGE_MODE: r2_only
       MA_ANALIZ_V6610: '1'
-      MA_ANALIZ_R2_READ_ONLY: '1'
+      # No MA_ANALIZ_R2_READ_ONLY here: the storage guard blocks every S3 call
+      # except reads, and the publisher's phase-2 PUTs are its whole purpose.
+      # CI is an authorized writer (same pattern as daily-verified-r2-upcoming);
+      # the production web service keeps its own read-only env untouched.
       WORKER_VOLUME: /tmp/worker-state
       R2_REGION: auto
       R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
