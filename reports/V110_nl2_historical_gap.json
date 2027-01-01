@@ -1,0 +1,24 @@
+{
+  "schema": "v110-discovery-gap-1",
+  "recorded_at": "2027-01-01T11:45:00+00:00",
+  "league": "nl.2",
+  "league_id": "108",
+  "finding": "Bzzoiro lists nl.2 (Eerste Divisie) seasons 2021-22 .. 2025-26 in list_seasons, but returns ZERO events for those seasons under any status filter. Only the current 2026-27 season carries matches. Historical nl.2 backfill is therefore impossible with the current provider data; this is a provider-side gap, not a collector or registry defect.",
+  "probe": {
+    "method": "GET events?league_id=108&season_id=<sid> with and without status=finished",
+    "seasons": {
+      "2026": {"season_id": "2220", "finished_events": 200},
+      "2025": {"season_id": "2221", "finished_events": 0, "any_status_events": 0},
+      "2024": {"season_id": "2222", "finished_events": 0, "any_status_events": 0},
+      "2023": {"season_id": "2223", "finished_events": 0, "any_status_events": 0}
+    },
+    "controls_same_moment": {
+      "pt.2/2025-26": {"league_id": "88", "season_id": "1694", "finished_events": 308},
+      "es.2/2024-25": {"league_id": "38", "season_id": "1358", "finished_events": 468},
+      "it.2/2023-24": {"league_id": "100", "season_id": "2087", "finished_events": 390},
+      "tr.2/2022-23": {"league_id": "107", "season_id": "2205", "finished_events": 319},
+      "fr.2/2023-24": {"league_id": "89", "season_id": "1851", "finished_events": 380}
+    }
+  },
+  "action": "nl.2 past seasons excluded from the backfill batch plan (collecting them would spend quota for zero rows). The BZZOIRO_V110_HISTORICAL_SEASONS registry entries stay: the seasons genuinely exist in the catalog; only the match data is absent. Re-probe if the provider adds historical Dutch second-tier data."
+}
