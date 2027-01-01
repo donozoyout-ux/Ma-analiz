@@ -144,10 +144,17 @@ def summary(rows,coupons,today):
         start=str(today-timedelta(days=n-1))
         subset=[r for r in rows.values() if start<=r["day"]<=str(today)]
         slips=[]
-        for day,picks in coupons.items():
+        for day,day_rows in coupons.items():
             if start<=day<=str(today):
-                results=[p.get("result",{}).get("won") for p in picks]
-                slips.append({"result":{"won":False if False in results else True if all(results) else None}})
+                # V110: rows of one themed day may belong to several coupons;
+                # each coupon is its own slip. Legacy rows (no "coupon" tag)
+                # form the single per-day slip, preserving history.
+                groups={}
+                for p in day_rows:
+                    groups.setdefault(p.get("coupon",0),[]).append(p)
+                for picks in groups.values():
+                    results=[p.get("result",{}).get("won") for p in picks]
+                    slips.append({"result":{"won":False if False in results else True if all(results) else None}})
         report[str(n)]=dict(overall=stats(subset),coupons=stats(slips),leagues={
             league:stats(r for r in subset if r["league"]==league) for league in {r["league"] for r in subset}})
     return report
@@ -172,11 +179,8 @@ def get(path):
     raise RuntimeError("api unavailable")
 
 
-def coupon(doc):
-    day=doc["day"]
-    locked=instant(doc["locked"])
-    picks=doc["picks"]
-    if (day!=str(locked.date()) or not 1<=len(picks)<=5 or len({p["id"] for p in picks})!=len(picks)
+def _coupon_picks(day,locked,picks,ci,theme):
+    if (not 1<=len(picks)<=5 or len({p["id"] for p in picks})!=len(picks)
             or not 3<=math.prod(p["odds"] for p in picks)<=4):
         raise ValueError("coupon")
     rows=[]
@@ -186,10 +190,39 @@ def coupon(doc):
                 or p["market"] not in ("1X2","OVER_1_5","OVER_2_5","OVER_3_5","BTTS")
                 or p["index"] not in range(3 if p["market"]=="1X2" else 2) or not p["odds"]>1):
             raise ValueError("pick")
-        rows.append(dict(id=p["id"],day=day,league=p["league"],home=p["home"],away=p["away"],
-                         locked=locked.isoformat(),kickoff=t.isoformat(),odds=p["odds"],
-                         primary=dict(market=p["market"],index=p["index"],percent=p["model"]["probability"]*100)))
+        row=dict(id=p["id"],day=day,league=p["league"],home=p["home"],away=p["away"],
+                 locked=locked.isoformat(),kickoff=t.isoformat(),odds=p["odds"],
+                 primary=dict(market=p["market"],index=p["index"],percent=p["model"]["probability"]*100))
+        if ci is not None:
+            row["coupon"]=ci
+            row["theme"]=theme
+        rows.append(row)
     return rows
+
+
+def coupon(doc):
+    day=doc["day"]
+    locked=instant(doc["locked"])
+    if day!=str(locked.date()):
+        raise ValueError("coupon")
+    if "coupons" in doc:
+        # V110 (account-holder feedback 2027-01-01): one delivery carries
+        # several themed coupons (gol/kg/sonuc). Each coupon keeps its own
+        # 3-4 odds window and settles as its own slip; the stored document
+        # stays a flat row list, rows tagged with coupon index + theme.
+        coupons=doc["coupons"]
+        if not isinstance(coupons,list) or not 1<=len(coupons)<=4:
+            raise ValueError("coupon")
+        rows=[]
+        seen=set()
+        for ci,c in enumerate(coupons):
+            theme=c.get("theme")
+            if not isinstance(theme,str) or not re.fullmatch(r"[a-z0-9_]{1,20}",theme) or theme in seen:
+                raise ValueError("coupon")
+            seen.add(theme)
+            rows+=_coupon_picks(day,locked,c["picks"],ci,theme)
+        return rows
+    return _coupon_picks(day,locked,doc["picks"],None,None)
 
 
 def calendar_finals(fixtures,day):
