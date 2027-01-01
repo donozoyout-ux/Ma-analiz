@@ -1,10 +1,11 @@
 name: Render keepalive
 
-# Render Free web services can sleep after 15 minutes without inbound requests.
-# Best-effort pings only: GitHub scheduled jobs may run late or be skipped.
+# Best-effort protection for the Render Free 15-minute idle sleep.
+# GitHub scheduled workflows can be delayed or skipped; this cannot guarantee
+# continuous uptime on Render Free. Use a paid always-on instance for that.
 on:
   schedule:
-    - cron: "3,13,23,33,43,53 * * * *"
+    - cron: "*/5 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -17,15 +18,19 @@ concurrency:
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
     steps:
       - name: Wake Render FastAPI liveness endpoint
+        shell: bash
         run: |
           set -euo pipefail
           curl --fail --silent --show-error \
-            --connect-timeout 15 \
+            --connect-timeout 20 \
             --max-time 120 \
-            --retry 0 \
+            --retry 3 \
+            --retry-all-errors \
+            --retry-delay 5 \
+            --retry-max-time 240 \
             --output /dev/null \
-            --write-out "Render liveness HTTP %{http_code} total_seconds=%{time_total} connect_seconds=%{time_connect}\\n" \
+            --write-out "Render liveness HTTP %{http_code} total_seconds=%{time_total} connect_seconds=%{time_connect}\n" \
             "https://ma-analiz-2.onrender.com/health/live"
