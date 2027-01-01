@@ -173,6 +173,17 @@ def test_v110_collector_maps_agree_with_registry():
         assert collector.SEASON_IDS[league][int(season[:4])] == sid, (league, season)
 
 
+def test_v110_skip_existing_default_tracks_latest_pin():
+    # --skip-existing must default to the newest cumulative base pin, never a
+    # frozen historical one, or published matches get silently re-collected
+    # (wasted quota; the append step rejects the duplicates).
+    from scripts import v109_collect_history as collector
+    from app.api.v751_history_coverage import BASE_COUNTS
+    pin = collector.skip_existing_default_pin()
+    assert pin == max(BASE_COUNTS, key=BASE_COUNTS.get)
+    assert BASE_COUNTS[pin] == max(BASE_COUNTS.values())
+
+
 def test_v109_historical_seasons_resolve():
     # V10.9 (account-holder request 2026-12-26/27): historical seasons for the
     # card/corner backfill resolve through scope() and pass the licence gate.

@@ -40,6 +40,19 @@ STAT_FIELDS = ("home_corners", "away_corners", "home_yellow_cards", "away_yellow
                "home_red_cards", "away_red_cards", "first_half_home_corners", "first_half_away_corners")
 SIDES = ("home", "away")
 
+
+def skip_existing_default_pin():
+    """The newest cumulative approved base pin for --skip-existing.
+
+    Every approved append supersedes its predecessor (append-only chain), so
+    the max-row-count approved pin IS the full live archive. A frozen
+    historical default here would silently re-collect matches already
+    published - wasted quota and duplicate rows rejected at append time.
+    """
+    from app.api.v751_history_coverage import BASE_COUNTS
+    return max(BASE_COUNTS, key=BASE_COUNTS.get)
+
+
 #: Bzzoiro league id per archive league key (V10.8 scope + V110 expansion;
 #: must agree with bzzoiro_reader.BZZOIRO_ARCHIVE_LEAGUE_IDS - pinned by test).
 LEAGUE_IDS = {
@@ -258,7 +271,7 @@ def main():
     if args.skip_existing:
         import os
         os.environ.setdefault("MA_ANALIZ_V72_MANIFEST_SHA",
-                              "ad38d742fc3a898a280a3f472f65e35d0fe2bab48cbefc7d442abffd46ead242")
+                              skip_existing_default_pin())
         from app.api.local_archive import _candidate
         archive = _candidate()
         if archive:
