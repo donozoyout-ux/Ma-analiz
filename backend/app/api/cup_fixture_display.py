@@ -23,20 +23,29 @@ NAMES.update({"be.1":"Pro League","de.bl1":"Bundesliga","en.pl":"Premier League"
 # prediction feed. Labels match frontend/src/components/landing/historical-scope.tsx.
 NAMES.update({"pt.1":"Primeira Liga","en.3":"League One","en.4":"League Two",
               "de.2":"2. Bundesliga","sco.1":"İskoçya Premiership","gr.1":"Super League"})
+# V110 (account-holder request 2027-01-01): every European first division the
+# Bzzoiro catalog covers, plus the second tiers of the biggest nations. Identities
+# live in bzzoiro_reader.BZZOIRO_V110_*; discovery evidence in reports/V110_*.
+NAMES.update({"at.1":"Avusturya Bundesliga","cz.1":"Çekya 1. Lig","dk.1":"Danimarka Superliga",
+              "fi.1":"Finlandiya Veikkausliiga","pl.1":"Polonya Ekstraklasa","ro.1":"Romanya Superliga",
+              "sk.1":"Slovakya Super Liga","se.1":"İsveç Allsvenskan","ch.1":"İsviçre Super League",
+              "no.1":"Norveç Eliteserien","bg.1":"Bulgaristan Parva Liga",
+              "it.2":"Serie B","fr.2":"Ligue 2","nl.2":"Eerste Divisie","pt.2":"Liga Portugal 2",
+              "es.2":"Segunda División","tr.2":"Türkiye 1. Lig","sco.2":"İskoçya Championship"})
 LIVE = {"LIVE", "IN_PLAY", "IN_PROGRESS", "1ST_HALF", "2ND_HALF", "HT", "HALFTIME", "EXTRA_TIME", "PENALTIES"}
 FINAL = {"FINISHED", "FINAL", "FT"}
 OTHER = {"SCHEDULED", "NOT_STARTED", "POSTPONED", "REPLACED", "CANCELLED", "CANCELED"}
 BASE = "https://sports.bzzoiro.com/api/v2/"
 TTL = 6 * 3600
 FAILURE_TTL = 900
-# NAMES carries 15 scoped leagues: every absent-from-report league is re-read
-# per 6h TTL cycle x 4 cycles = 60 baseline reads/day, plus failure retries
-# (15 min FAILURE_TTL -> up to ~96/day for one persistently failing league).
-# The old 48 budget was below baseline and starved the later leagues of every
-# cycle, the primary cause of SOURCE_UNAVAILABLE coverage gaps. 220 covers
-# baseline plus retry headroom and stays negligible against the licensed
-# 7500/day quota (1500 reserve kept by the ops pipelines).
-BUDGET = 220
+# NAMES carries 33 scoped leagues after the V110 expansion: every
+# absent-from-report league is re-read per 6h TTL cycle x 4 cycles = 132
+# baseline reads/day, plus failure retries (15 min FAILURE_TTL). The old 48
+# budget was below baseline and starved the later leagues of every cycle, the
+# primary cause of SOURCE_UNAVAILABLE coverage gaps. 300 covers baseline plus
+# retry headroom and stays negligible against the licensed 7500/day quota
+# (1500 reserve kept by the ops pipelines).
+BUDGET = 300
 
 
 def match_id(native):

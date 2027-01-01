@@ -123,9 +123,41 @@ BZZOIRO_HISTORICAL_ARCHIVE_SEASONS: dict[tuple[str, str], str] = {
     ("gr.1", "2021-2022"): "784", ("gr.1", "2022-2023"): "783", ("gr.1", "2023-2024"): "362",
     ("gr.1", "2024-2025"): "363", ("gr.1", "2025-2026"): "364",
 }
-BZZOIRO_ARCHIVE_LEAGUE_IDS: dict[str, str] = {**BZZOIRO_LEAGUE_IDS, **BZZOIRO_V108_ARCHIVE_LEAGUES}
+#: V110 European top-division + second-tier expansion (account-holder request
+#: 2027-01-01: "tüm liglerdeki eksik maçları tamamlayalım, Avrupa'daki tüm
+#: 1. ligleri ekle"). League ids come from the licensed API catalog
+#: (reports/V110_league_catalog.json, 120 leagues / 49 countries) and the
+#: 2026-27 season ids from reports/V110_top_league_discovery.json (cross-checked
+#: with list_events). Bzzoiro has no Croatian/Ukrainian/Russian/Serbian/Hungarian
+#: catalog entries, so this is every European first division the provider covers.
+#: Like the V10.8 expansion these join the display/archive identity maps; the
+#: daily bulletin, calendar and raw-partition pipelines keep the core maps.
+BZZOIRO_V110_LEAGUE_IDS: dict[str, str] = {
+    # European top divisions not yet in scope
+    "at.1": "96", "cz.1": "99", "dk.1": "84", "fi.1": "55", "pl.1": "25",
+    "ro.1": "23", "sk.1": "109", "se.1": "26", "ch.1": "15", "no.1": "54",
+    "bg.1": "22",
+    # Second tiers of the biggest nations (active fixtures now, per discovery)
+    "it.2": "100", "fr.2": "89", "nl.2": "108", "pt.2": "88",
+    "es.2": "38", "tr.2": "107", "sco.2": "130",
+}
+BZZOIRO_V110_SEASON_IDS: dict[tuple[str, str], str] = {
+    ("at.1", "2026-2027"): "1999", ("cz.1", "2026-2027"): "2065",
+    ("dk.1", "2026-2027"): "1612", ("fi.1", "2026-2027"): "1446",
+    ("pl.1", "2026-2027"): "1229", ("ro.1", "2026-2027"): "1396",
+    ("sk.1", "2026-2027"): "2243", ("se.1", "2026-2027"): "9",
+    ("ch.1", "2026-2027"): "1395", ("no.1", "2026-2027"): "1230",
+    ("bg.1", "2026-2027"): "1326", ("it.2", "2026-2027"): "2084",
+    ("fr.2", "2026-2027"): "1848", ("nl.2", "2026-2027"): "2220",
+    ("pt.2", "2026-2027"): "1693", ("es.2", "2026-2027"): "1356",
+    ("tr.2", "2026-2027"): "2201", ("sco.2", "2026-2027"): "2469",
+}
+BZZOIRO_ARCHIVE_LEAGUE_IDS: dict[str, str] = {**BZZOIRO_LEAGUE_IDS,
+                                              **BZZOIRO_V108_ARCHIVE_LEAGUES,
+                                              **BZZOIRO_V110_LEAGUE_IDS}
 BZZOIRO_ARCHIVE_SEASON_IDS: dict[tuple[str, str], str] = {
-    **BZZOIRO_SEASON_IDS, **BZZOIRO_V108_ARCHIVE_SEASONS, **BZZOIRO_HISTORICAL_ARCHIVE_SEASONS}
+    **BZZOIRO_SEASON_IDS, **BZZOIRO_V108_ARCHIVE_SEASONS,
+    **BZZOIRO_HISTORICAL_ARCHIVE_SEASONS, **BZZOIRO_V110_SEASON_IDS}
 
 REQUIRED_COLUMNS = frozenset({
     "provider",

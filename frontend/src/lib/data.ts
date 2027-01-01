@@ -80,6 +80,17 @@ const leagues = [
   ['en.2','Championship','İngiltere'], ['nl.1','Eredivisie','Hollanda'],
   ['pt.1','Primeira Liga','Portekiz'], ['en.3','League One','İngiltere'], ['en.4','League Two','İngiltere'],
   ['de.2','2. Bundesliga','Almanya'], ['sco.1','İskoçya Premiership','İskoçya'], ['gr.1','Super League','Yunanistan'],
+  // V110 (account-holder request 2027-01-01): every European first division the
+  // Bzzoiro catalog covers, plus the second tiers of the biggest nations.
+  ['at.1','Avusturya Bundesliga','Avusturya'], ['cz.1','Çekya 1. Lig','Çekya'],
+  ['dk.1','Danimarka Superliga','Danimarka'], ['fi.1','Finlandiya Veikkausliiga','Finlandiya'],
+  ['pl.1','Polonya Ekstraklasa','Polonya'], ['ro.1','Romanya Superliga','Romanya'],
+  ['sk.1','Slovakya Super Liga','Slovakya'], ['se.1','İsveç Allsvenskan','İsveç'],
+  ['ch.1','İsviçre Super League','İsviçre'], ['no.1','Norveç Eliteserien','Norveç'],
+  ['bg.1','Bulgaristan Parva Liga','Bulgaristan'],
+  ['it.2','Serie B','İtalya'], ['fr.2','Ligue 2','Fransa'], ['nl.2','Eerste Divisie','Hollanda'],
+  ['pt.2','Liga Portugal 2','Portekiz'], ['es.2','Segunda División','İspanya'],
+  ['tr.2','Türkiye 1. Lig','Türkiye'], ['sco.2','İskoçya Championship','İskoçya'],
   ['uefa.cl', 'Şampiyonlar Ligi', 'Avrupa'],
   ['uefa.el', 'Avrupa Ligi', 'Avrupa'],
   ['uefa.ecl', 'Konferans Ligi', 'Avrupa'],

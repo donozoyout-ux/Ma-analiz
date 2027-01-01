@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from app.archive.bzzoiro_reader import (BZZOIRO_ARCHIVE_LEAGUE_IDS, BZZOIRO_ARCHIVE_SEASON_IDS,
-                                        BZZOIRO_LEAGUE_IDS, BZZOIRO_SEASON_IDS)
+                                        BZZOIRO_LEAGUE_IDS, BZZOIRO_SEASON_IDS,
+                                        BZZOIRO_V110_LEAGUE_IDS, BZZOIRO_V110_SEASON_IDS)
 from app.archive.versioned_archive import scope
 from app.jobs.european_league_r2 import (BZZOIRO_LICENSE_EXCEPTIONS, bzzoiro_archive_allowed,
                                          source_block)
@@ -60,8 +61,35 @@ def test_bulletin_maps_untouched():
     # Daily bulletin/calendar/raw pipelines keep the original 7-league maps.
     assert set(BZZOIRO_LEAGUE_IDS) == {"be.1", "de.bl1", "en.pl", "es.1", "fr.1", "it.1", "tr.1"}
     assert ("en.2", "2026-2027") not in BZZOIRO_SEASON_IDS
+    assert ("at.1", "2026-2027") not in BZZOIRO_SEASON_IDS
     assert BZZOIRO_ARCHIVE_LEAGUE_IDS == {**BZZOIRO_LEAGUE_IDS,
-                                           **{k: v[0] for k, v in EXPANSION.items()}}
+                                           **{k: v[0] for k, v in EXPANSION.items()},
+                                           **BZZOIRO_V110_LEAGUE_IDS}
+
+
+def test_v110_european_expansion_resolves():
+    # Account-holder request 2027-01-01: every European first division the
+    # Bzzoiro catalog covers, plus the second tiers of the biggest nations.
+    from app.api.cup_fixture_display import NAMES, SEASON
+    assert len(BZZOIRO_V110_LEAGUE_IDS) == 18
+    for league, lid in BZZOIRO_V110_LEAGUE_IDS.items():
+        assert league in NAMES, league
+        sid = BZZOIRO_V110_SEASON_IDS[(league, SEASON)]
+        assert scope(league, SEASON) == (lid, sid), league
+        assert bzzoiro_archive_allowed(league, SEASON) is True, league
+    # Registered identities must equal the licensed discovery evidence.
+    path = Path(__file__).resolve().parents[2] / "reports" / "V110_top_league_discovery.json"
+    if path.exists():
+        doc = json.loads(path.read_text(encoding="utf-8"))["leagues"]
+        checked = 0
+        for league, lid in BZZOIRO_V110_LEAGUE_IDS.items():
+            entry = doc.get(league)
+            if not entry:
+                continue
+            assert entry["league_id"] == lid, league
+            assert entry["seasons"]["2026"] == BZZOIRO_V110_SEASON_IDS[(league, SEASON)], league
+            checked += 1
+        assert checked == len(BZZOIRO_V110_LEAGUE_IDS)
 
 
 def test_discovery_evidence_matches_mappings():

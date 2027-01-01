@@ -14,7 +14,9 @@ const tl=new Intl.NumberFormat('tr-TR',{style:'currency',currency:'TRY'})
 const fmt=new Intl.NumberFormat('tr-TR',{minimumFractionDigits:2,maximumFractionDigits:4})
 const dateFmt=(ms:number)=>new Date(ms).toLocaleString('tr-TR',{timeZone:'Europe/Istanbul'})
 const money=(cents:number)=>tl.format(cents/100)
-const names:Record<string,string>={'nl.1':'Eredivisie','en.2':'Championship','uefa.ecl':'Konferans Ligi','uefa.el':'Avrupa Ligi','uefa.cl':'Şampiyonlar Ligi','en.pl':'Premier League','de.bl1':'Bundesliga','it.1':'Serie A','es.1':'La Liga','fr.1':'Ligue 1','be.1':'Pro League','pt.1':'Primeira Liga','en.3':'League One','en.4':'League Two','de.2':'2. Bundesliga','sco.1':'İskoçya Premiership','gr.1':'Super League'}
+const names:Record<string,string>={'nl.1':'Eredivisie','en.2':'Championship','uefa.ecl':'Konferans Ligi','uefa.el':'Avrupa Ligi','uefa.cl':'Şampiyonlar Ligi','en.pl':'Premier League','de.bl1':'Bundesliga','it.1':'Serie A','es.1':'La Liga','fr.1':'Ligue 1','be.1':'Pro League','pt.1':'Primeira Liga','en.3':'League One','en.4':'League Two','de.2':'2. Bundesliga','sco.1':'İskoçya Premiership','gr.1':'Super League',
+'at.1':'Avusturya Bundesliga','cz.1':'Çekya 1. Lig','dk.1':'Danimarka Superliga','fi.1':'Finlandiya Veikkausliiga','pl.1':'Polonya Ekstraklasa','ro.1':'Romanya Superliga','sk.1':'Slovakya Super Liga','se.1':'İsveç Allsvenskan','ch.1':'İsviçre Super League','no.1':'Norveç Eliteserien','bg.1':'Bulgaristan Parva Liga',
+'it.2':'Serie B','fr.2':'Ligue 2','nl.2':'Eerste Divisie','pt.2':'Liga Portugal 2','es.2':'Segunda División','tr.2':'Türkiye 1. Lig','sco.2':'İskoçya Championship'}
 const button='rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50 aria-pressed:border-primary aria-pressed:bg-primary/10'
 const input='min-w-0 w-full rounded-lg border bg-background px-3 py-2 text-sm'
 type Market=keyof typeof markets

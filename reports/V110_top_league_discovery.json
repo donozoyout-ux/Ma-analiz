@@ -1,0 +1,631 @@
+{
+ "generated_for": "2027-01-01",
+ "leagues": {
+  "at.1": {
+   "league_id": "96",
+   "country": "Austria",
+   "catalog_name": "Austrian Bundesliga",
+   "seasons": {
+    "2026": "1999",
+    "2025": "2000",
+    "2024": "2001"
+   },
+   "season_names": [
+    [
+     2026,
+     "Bundesliga 26/27"
+    ],
+    [
+     2025,
+     "Bundesliga 25/26"
+    ],
+    [
+     2024,
+     "Bundesliga 24/25"
+    ],
+    [
+     2023,
+     "Bundesliga 23/24"
+    ]
+   ],
+   "upcoming_7d": 0,
+   "sample": []
+  },
+  "cz.1": {
+   "league_id": "99",
+   "country": "Czech Republic",
+   "catalog_name": "Czech First League",
+   "seasons": {
+    "2026": "2065",
+    "2025": "2066",
+    "2024": "2067"
+   },
+   "season_names": [
+    [
+     2026,
+     "1. Liga 26/27"
+    ],
+    [
+     2025,
+     "Chance Liga 25/26"
+    ],
+    [
+     2024,
+     "Chance Liga 24/25"
+    ],
+    [
+     2023,
+     "Chance Liga 23/24"
+    ]
+   ],
+   "upcoming_7d": 0,
+   "sample": []
+  },
+  "dk.1": {
+   "league_id": "84",
+   "country": "Denmark",
+   "catalog_name": "Danish Superliga",
+   "seasons": {
+    "2026": "1612",
+    "2025": "1613",
+    "2024": "1614"
+   },
+   "season_names": [
+    [
+     2026,
+     "Superliga 26/27"
+    ],
+    [
+     2025,
+     "Superliga 25/26"
+    ],
+    [
+     2024,
+     "Superliga 24/25"
+    ],
+    [
+     2023,
+     "Superliga 23/24"
+    ]
+   ],
+   "upcoming_7d": 0,
+   "sample": []
+  },
+  "fi.1": {
+   "league_id": "55",
+   "country": "Finland",
+   "catalog_name": "Veikkausliiga",
+   "seasons": {
+    "2026": "1446",
+    "2025": "1447",
+    "2024": "1448"
+   },
+   "season_names": [
+    [
+     2027,
+     "Jalkapalloliiga 2027"
+    ],
+    [
+     2026,
+     "Veikkausliiga 2026"
+    ],
+    [
+     2025,
+     "Veikkausliiga 2025"
+    ],
+    [
+     2024,
+     "Veikkausliiga 2024"
+    ]
+   ],
+   "upcoming_7d": 0,
+   "sample": []
+  },
+  "pl.1": {
+   "league_id": "25",
+   "country": "Poland",
+   "catalog_name": "Ekstraklasa",
+   "seasons": {
+    "2026": "1229",
+    "2025": "271",
+    "2024": "270"
+   },
+   "season_names": [
+    [
+     2026,
+     "Ekstraklasa 26/27"
+    ],
+    [
+     2025,
+     "Ekstraklasa 25/26"
+    ],
+    [
+     2024,
+     "Ekstraklasa 24/25"
+    ],
+    [
+     2023,
+     "Ekstraklasa 23/24"
+    ]
+   ],
+   "upcoming_7d": 0,
+   "sample": []
+  },
+  "ro.1": {
+   "league_id": "23",
+   "country": "Romania",
+   "catalog_name": "Superliga",
+   "seasons": {
+    "2026": "1396",
+    "2025": "374",
+    "2024": "1712"
+   },
+   "season_names": [
+    [
+     2026,
+     "Superliga 26/27"
+    ],
+    [
+     2025,
+     "Superliga 25/26"
+    ],
+    [
+     2024,
+     "Superliga 24/25"
+    ],
+    [
+     2023,
+     "Liga I 23/24"
+    ]
+   ],
+   "upcoming_7d": 0,
+   "sample": []
+  },
+  "sk.1": {
+   "league_id": "109",
+   "country": "Slovakia",
+   "catalog_name": "Niké liga",
+   "seasons": {
+    "2026": "2243",
+    "2025": "2244",
+    "2024": "2245"
+   },
+   "season_names": [
+    [
+     2026,
+     "Superliga 26/27"
+    ],
+    [
+     2025,
+     "Superliga 25/26"
+    ],
+    [
+     2024,
+     "Superliga 24/25"
+    ],
+    [
+     2023,
+     "Nike Liga 23/24"
+    ]
+   ],
+   "upcoming_7d": 0,
+   "sample": []
+  },
+  "se.1": {
+   "league_id": "26",
+   "country": "Sweden",
+   "catalog_name": "Allsvenskan",
+   "seasons": {
+    "2026": "9",
+    "2025": "10",
+    "2024": "11"
+   },
+   "season_names": [
+    [
+     2027,
+     "Allsvenskan 2027"
+    ],
+    [
+     2027,
+     "Allsvenskan 2027"
+    ],
+    [
+     2027,
+     "Allsvenskan 2027"
+    ],
+    [
+     2026,
+     "Allsvenskan 2026"
+    ]
+   ],
+   "upcoming_7d": 0,
+   "sample": []
+  },
+  "ch.1": {
+   "league_id": "15",
+   "country": "Switzerland",
+   "catalog_name": "Super League",
+   "seasons": {
+    "2026": "1395",
+    "2025": "371",
+    "2024": "370"
+   },
+   "season_names": [
+    [
+     2026,
+     "Super League 26/27"
+    ],
+    [
+     2025,
+     "Super League 25/26"
+    ],
+    [
+     2024,
+     "Super League 24/25"
+    ],
+    [
+     2023,
+     "Super League 23/24"
+    ]
+   ],
+   "upcoming_7d": 0,
+   "sample": []
+  },
+  "no.1": {
+   "league_id": "54",
+   "country": "Norway",
+   "catalog_name": "Eliteserien",
+   "seasons": {
+    "2026": "1230",
+    "2025": "1231",
+    "2024": "1232"
+   },
+   "season_names": [
+    [
+     2027,
+     "Eliteserien 2027"
+    ],
+    [
+     2026,
+     "Eliteserien 2026"
+    ],
+    [
+     2025,
+     "Eliteserien 2025"
+    ],
+    [
+     2024,
+     "Eliteserien 2024"
+    ]
+   ],
+   "upcoming_7d": 0,
+   "sample": []
+  },
+  "bg.1": {
+   "league_id": "22",
+   "country": "Bulgaria",
+   "catalog_name": "Parva Liga",
+   "seasons": {
+    "2026": "1326",
+    "2025": "321",
+    "2024": "320"
+   },
+   "season_names": [
+    [
+     2026,
+     "Parva Liga 26/27"
+    ],
+    [
+     2025,
+     "Parva Liga 25/26"
+    ],
+    [
+     2024,
+     "Parva Liga 24/25"
+    ],
+    [
+     2023,
+     "Parva Liga 23/24"
+    ]
+   ],
+   "upcoming_7d": 0,
+   "sample": []
+  },
+  "it.2": {
+   "league_id": "100",
+   "country": "Italy",
+   "catalog_name": "Serie B",
+   "seasons": {
+    "2026": "2084",
+    "2025": "2085",
+    "2024": "2086"
+   },
+   "season_names": [
+    [
+     2026,
+     "Serie B 26/27"
+    ],
+    [
+     2025,
+     "Serie B 25/26"
+    ],
+    [
+     2024,
+     "Serie B 24/25"
+    ],
+    [
+     2023,
+     "Serie B 23/24"
+    ]
+   ],
+   "upcoming_7d": 0,
+   "sample": []
+  },
+  "fr.2": {
+   "league_id": "89",
+   "country": "France",
+   "catalog_name": "Ligue 2",
+   "seasons": {
+    "2026": "1848",
+    "2025": "1849",
+    "2024": "1850"
+   },
+   "season_names": [
+    [
+     2026,
+     "Ligue 2 26/27"
+    ],
+    [
+     2025,
+     "Ligue 2 25/26"
+    ],
+    [
+     2024,
+     "Ligue 2 24/25"
+    ],
+    [
+     2023,
+     "Ligue 2 23/24"
+    ]
+   ],
+   "upcoming_7d": 9,
+   "sample": [
+    [
+     "Stade de Reims",
+     "Stade Lavallois",
+     "2027-01-04"
+    ],
+    [
+     "Metz",
+     "Nancy",
+     "2027-01-04"
+    ],
+    [
+     "Annecy FC",
+     "Saint-Étienne",
+     "2027-01-04"
+    ]
+   ]
+  },
+  "nl.2": {
+   "league_id": "108",
+   "country": "Netherlands",
+   "catalog_name": "Eerste Divisie",
+   "seasons": {
+    "2026": "2220",
+    "2025": "2221",
+    "2024": "2222"
+   },
+   "season_names": [
+    [
+     2026,
+     "Eerste Divisie 26/27"
+    ],
+    [
+     2025,
+     "Eerste Divisie 25/26"
+    ],
+    [
+     2024,
+     "Eerste Divisie 24/25"
+    ],
+    [
+     2023,
+     "Eerste Divisie 23/24"
+    ]
+   ],
+   "upcoming_7d": 4,
+   "sample": [
+    [
+     "Roda JC Kerkrade",
+     "VVV-Venlo",
+     "2027-01-08"
+    ],
+    [
+     "FC Volendam",
+     "Helmond Sport",
+     "2027-01-08"
+    ],
+    [
+     "FC Eindhoven",
+     "Jong AZ Alkmaar",
+     "2027-01-08"
+    ]
+   ]
+  },
+  "pt.2": {
+   "league_id": "88",
+   "country": "Portugal",
+   "catalog_name": "Liga Portugal 2",
+   "seasons": {
+    "2026": "1693",
+    "2025": "1694",
+    "2024": "1695"
+   },
+   "season_names": [
+    [
+     2026,
+     "Liga Portugal 2 26/27"
+    ],
+    [
+     2025,
+     "Liga Portugal 2 25/26"
+    ],
+    [
+     2024,
+     "Liga Portugal 2 24/25"
+    ],
+    [
+     2023,
+     "Liga Portugal 2 23/24"
+    ]
+   ],
+   "upcoming_7d": 3,
+   "sample": [
+    [
+     "Académica Coimbra",
+     "SC Farense",
+     "2027-01-08"
+    ],
+    [
+     "Vizela",
+     "Leixões SC",
+     "2027-01-04"
+    ],
+    [
+     "FC Porto B",
+     "Torreense",
+     "2027-01-03"
+    ]
+   ]
+  },
+  "es.2": {
+   "league_id": "38",
+   "country": "Spain",
+   "catalog_name": "Segunda División",
+   "seasons": {
+    "2026": "1356",
+    "2025": "1357",
+    "2024": "1358"
+   },
+   "season_names": [
+    [
+     2026,
+     "LaLiga 2 26/27"
+    ],
+    [
+     2025,
+     "LaLiga 2 25/26"
+    ],
+    [
+     2024,
+     "LaLiga 2 24/25"
+    ],
+    [
+     2023,
+     "LaLiga 2 23/24"
+    ]
+   ],
+   "upcoming_7d": 12,
+   "sample": [
+    [
+     "CE Sabadell",
+     "Real Valladolid",
+     "2027-01-08"
+    ],
+    [
+     "CD Eldense",
+     "AD Ceuta",
+     "2027-01-04"
+    ],
+    [
+     "Leganés",
+     "Celta Fortuna",
+     "2027-01-04"
+    ]
+   ]
+  },
+  "tr.2": {
+   "league_id": "107",
+   "country": "Turkey",
+   "catalog_name": "Trendyol 1. Lig",
+   "seasons": {
+    "2026": "2201",
+    "2025": "2202",
+    "2024": "2203"
+   },
+   "season_names": [
+    [
+     2026,
+     "1. Lig 26/27"
+    ],
+    [
+     2025,
+     "1. Lig 25/26"
+    ],
+    [
+     2024,
+     "1. Lig 24/25"
+    ],
+    [
+     2023,
+     "1. Lig 23/24"
+    ]
+   ],
+   "upcoming_7d": 1,
+   "sample": [
+    [
+     "Bursaspor",
+     "Bodrum FK",
+     "2027-01-08"
+    ]
+   ]
+  },
+  "sco.2": {
+   "league_id": "130",
+   "country": "Scotland",
+   "catalog_name": "Scottish Championship",
+   "seasons": {
+    "2026": "2469",
+    "2025": "2470",
+    "2024": "2471"
+   },
+   "season_names": [
+    [
+     2026,
+     "Championship 26/27"
+    ],
+    [
+     2025,
+     "Championship 25/26"
+    ],
+    [
+     2024,
+     "Championship 24/25"
+    ],
+    [
+     2023,
+     "Championship 23/24"
+    ]
+   ],
+   "upcoming_7d": 6,
+   "sample": [
+    [
+     "Greenock Morton",
+     "Ayr United",
+     "2027-01-05"
+    ],
+    [
+     "Stenhousemuir",
+     "Partick Thistle",
+     "2027-01-02"
+    ],
+    [
+     "Raith Rovers",
+     "Arbroath",
+     "2027-01-02"
+    ]
+   ]
+  }
+ }
+}

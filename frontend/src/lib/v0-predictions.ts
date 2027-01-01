@@ -87,6 +87,11 @@ export const leagueNames: Record<string, string> = {
   all: 'Tümü', 'tr.1': 'Süper Lig', 'en.2': 'Championship', 'nl.1': 'Eredivisie', 'de.bl1': 'Bundesliga', 'en.pl': 'Premier League', 'es.1': 'La Liga',
   'it.1': 'Serie A', 'fr.1': 'Ligue 1', 'be.1': 'Pro League', 'pt.1': 'Primeira Liga', 'en.3': 'League One', 'en.4': 'League Two',
   'de.2': '2. Bundesliga', 'sco.1': 'İskoçya Premiership', 'gr.1': 'Super League',
+  'at.1': 'Avusturya Bundesliga', 'cz.1': 'Çekya 1. Lig', 'dk.1': 'Danimarka Superliga', 'fi.1': 'Finlandiya Veikkausliiga',
+  'pl.1': 'Polonya Ekstraklasa', 'ro.1': 'Romanya Superliga', 'sk.1': 'Slovakya Super Liga', 'se.1': 'İsveç Allsvenskan',
+  'ch.1': 'İsviçre Super League', 'no.1': 'Norveç Eliteserien', 'bg.1': 'Bulgaristan Parva Liga',
+  'it.2': 'Serie B', 'fr.2': 'Ligue 2', 'nl.2': 'Eerste Divisie', 'pt.2': 'Liga Portugal 2',
+  'es.2': 'Segunda División', 'tr.2': 'Türkiye 1. Lig', 'sco.2': 'İskoçya Championship',
 }
 
 type MainResult = {
