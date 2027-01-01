@@ -134,6 +134,45 @@ def test_feed_scope_leagues_agree_with_archive():
                                          BZZOIRO_ARCHIVE_SEASON_IDS[(league, "2026-2027")])
 
 
+def test_v110_historical_seasons_resolve():
+    # Account-holder request 2027-01-01 (step 2 of 2): the archive backfill
+    # registry for the 18 V110 leagues, 2021-22 .. 2025-26.
+    from app.archive.bzzoiro_reader import (BZZOIRO_ARCHIVE_SEASON_IDS,
+                                            BZZOIRO_V110_HISTORICAL_SEASONS)
+    assert len(BZZOIRO_V110_HISTORICAL_SEASONS) == 90
+    assert scope("fr.2", "2025-2026") == ("89", "1849")
+    assert scope("at.1", "2021-2022") == ("96", "2004")
+    assert scope("se.1", "2023-2024") == ("26", "12")
+    for (league, season), sid in BZZOIRO_V110_HISTORICAL_SEASONS.items():
+        assert bzzoiro_archive_allowed(league, season) is True
+        assert BZZOIRO_ARCHIVE_SEASON_IDS[(league, season)] == sid
+    # The licensed discovery evidence must equal the registry.
+    path = Path(__file__).resolve().parents[2] / "reports" / "V110_historical_seasons.json"
+    if path.exists():
+        doc = json.loads(path.read_text(encoding="utf-8"))
+        checked = 0
+        for league, entry in doc.items():
+            for year, sid in entry.get("years", {}).items():
+                key = (league, f"{year}-{int(year) + 1}")
+                if key in BZZOIRO_V110_HISTORICAL_SEASONS:
+                    assert BZZOIRO_V110_HISTORICAL_SEASONS[key] == sid, key
+                    checked += 1
+        assert checked == 90
+
+
+def test_v110_collector_maps_agree_with_registry():
+    # The backfill collector hardcodes its maps; they must not drift from the
+    # archive registry (league ids and per-league season ids for V110).
+    from scripts import v109_collect_history as collector
+    from app.archive.bzzoiro_reader import (BZZOIRO_ARCHIVE_LEAGUE_IDS,
+                                            BZZOIRO_V110_HISTORICAL_SEASONS,
+                                            BZZOIRO_V110_SEASON_IDS)
+    assert collector.LEAGUE_IDS == BZZOIRO_ARCHIVE_LEAGUE_IDS
+    v110 = {**BZZOIRO_V110_SEASON_IDS, **BZZOIRO_V110_HISTORICAL_SEASONS}
+    for (league, season), sid in v110.items():
+        assert collector.SEASON_IDS[league][int(season[:4])] == sid, (league, season)
+
+
 def test_v109_historical_seasons_resolve():
     # V10.9 (account-holder request 2026-12-26/27): historical seasons for the
     # card/corner backfill resolve through scope() and pass the licence gate.
