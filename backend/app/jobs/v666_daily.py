@@ -15,7 +15,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from app.analysis.v66_archive_forecast import build_forecast
-from app.archive.bzzoiro_reader import BZZOIRO_LEAGUE_IDS, BZZOIRO_SEASON_IDS
+from app.archive.bzzoiro_reader import (BZZOIRO_LEAGUE_IDS, BZZOIRO_SEASON_IDS,
+                                        BZZOIRO_V110_LEAGUE_IDS, BZZOIRO_V110_SEASON_IDS)
 from app.jobs.bzzoiro_fixture_preview import LICENCE, REFERENCE
 from app.jobs.european_league_r2 import source_block
 from app.jobs.v666_preflight import verified_local, check_remote, upload_plan
@@ -27,7 +28,13 @@ from app.storage.r2_persistent_store import PersistentObjectStore
 from app.storage.r2_prediction_ledger import capture, read, performance, validate_probabilities
 from local_archive import PIN
 
-LEAGUES = {**BZZOIRO_LEAGUE_IDS, "uefa.cl": "7", "uefa.el": "8", "uefa.ecl": "83"}
+# V110 (account-holder request 2027-01-01): the European top-division and
+# second-tier expansion joins the daily tick so its fixtures enter the signed
+# saved state like the core leagues. The V10.8 display leagues intentionally
+# stay live-read only: en.2/nl.1/be.1/tr.1 keep their calendar preview models,
+# which the saved-state rows do not carry.
+LEAGUES = {**BZZOIRO_LEAGUE_IDS, **BZZOIRO_V110_LEAGUE_IDS,
+           "uefa.cl": "7", "uefa.el": "8", "uefa.ecl": "83"}
 TECH = ("corners", "first_half_corners", "yellow_cards", "red_cards")
 SIDES = ("home", "away")
 
@@ -79,6 +86,13 @@ def collect(provider, today, *, close_previous=False):
             season = f"{year}-{year+1}"
             if league in BZZOIRO_LEAGUE_IDS and source_block(league, season):
                 continue
+            if league in BZZOIRO_V110_LEAGUE_IDS:
+                # Unattended robustness: skip rows whose season is not registered
+                # (e.g. next season, before a future expansion) or whose provider
+                # season id disagrees with the mapping, instead of failing runs.
+                expected = BZZOIRO_V110_SEASON_IDS.get((league, season))
+                if expected is None or expected != str(raw["season_id"]):
+                    continue
             mid = str(raw["id"])
             teams = [raw[s+"_team_id"] for s in SIDES]
             if (str(raw["league_id"]) != native or not mid.isdecimal() or mid in seen
