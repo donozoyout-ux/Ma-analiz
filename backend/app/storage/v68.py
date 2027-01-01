@@ -9,7 +9,7 @@ from threading import Thread
 from uuid import NAMESPACE_URL, uuid5
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from app.jobs.european_league_r2 import source_block
+from app.archive.versioned_archive import scope
 from app.storage.r2_daily import canonical, instant
 from app.storage.v6610 import HISTORY_SHA, INDEX_SHA
 from app.storage.v671 import BUCKET, validate, key, transfer, restore_versions
@@ -22,9 +22,20 @@ MODEL = "8e698e7403ee518a28962f25b4d0ded49e308ce46ec1c1cceedf8d1f808582de"
 def inspect(doc):
     for r in doc["matches"]:
         league = r["league_id"]
+        # Licence gate = resolvable identity: the league/season pair must exist
+        # in the licensed archive maps (core seven, V10.8, V110, UEFA cups).
+        # This replaces the raw OpenFootball source_block check, which raised
+        # UNSUPPORTED_SCOPE for the expansion leagues the V110 tick now carries.
+        # A row without a season key fails the gate (never a KeyError crash).
+        try:
+            scope(league, r["season"])
+        except (ValueError, KeyError):
+            licensed = False
+        else:
+            licensed = True
         if (r["source"] != "bzzoiro" or not r["licence"] or not r["source_match_id"].isdecimal()
                 or str(uuid5(NAMESPACE_URL, "ma-analiz/bzzoiro/match/"+r["source_match_id"])) != r["id"]
-                or (league not in ("uefa.cl", "uefa.el", "uefa.ecl") and source_block(league, r["season"]))):
+                or not licensed):
             raise ValueError("UNLICENSED_OR_INVALID_FIXTURE")
     for mid, saved in doc["predictions"].items():
         p = saved["payload"]
