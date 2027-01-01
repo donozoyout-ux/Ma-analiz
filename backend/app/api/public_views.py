@@ -94,8 +94,12 @@ def display(path, body, *, calendar_ids=frozenset()):
                     url = logo(raw.get(side + "_provider_team_id"))
                     if url:
                         safe[side + "_logo_url"] = url
-        # A daily snapshot is not a certified complete calendar.
-        leagues = ("de.bl1","en.pl","es.1","it.1","fr.1","be.1","tr.1","en.2","nl.1","uefa.cl","uefa.el","uefa.ecl")
+        # A daily snapshot is not a certified complete calendar. V110 (account-holder
+        # request 2027-01-01) extends the coverage labels to every European first
+        # division in the Bzzoiro catalog plus the added second tiers.
+        leagues = ("de.bl1","en.pl","es.1","it.1","fr.1","be.1","tr.1","en.2","nl.1","uefa.cl","uefa.el","uefa.ecl",
+                   "at.1","cz.1","dk.1","fi.1","pl.1","ro.1","sk.1","se.1","ch.1","no.1","bg.1",
+                   "it.2","fr.2","nl.2","pt.2","es.2","tr.2","sco.2")
         blocked = {r.get("league_id") for r in body.get("blocked_leagues", [])}
         failed = {r.get("league_id", "all") for r in body.get("failures", [])}
         result["league_coverage"] = []
