@@ -1,0 +1,88 @@
+name: Render env upsert
+# One-key environment variable upsert on the Render service via the Render API
+# (single-key endpoint: PUT /v1/services/{id}/env-vars/{key}). No env-var list
+# rewrite, so masked secrets stay untouched.
+#
+# Intended for NON-SECRET operational values (e.g. MA_ANALIZ_V72_MANIFEST_SHA
+# archive pins that are committed to this repository anyway). Never pass secret
+# values through workflow inputs.
+#
+# A Render env change redeploys the service; the new value applies to the fresh
+# process. Trigger after the corresponding repo change is merged.
+on:
+  workflow_dispatch:
+    inputs:
+      env_key:
+        description: 'Environment variable key (e.g. MA_ANALIZ_V72_MANIFEST_SHA)'
+        required: true
+        type: string
+      env_value:
+        description: 'New non-secret value'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-env-upsert
+  cancel-in-progress: false
+
+jobs:
+  upsert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RENDER_API_KEY: ${{ secrets.RENDER_API_KEY }}
+      ENV_KEY: ${{ inputs.env_key }}
+      ENV_VALUE: ${{ inputs.env_value }}
+    steps:
+      - name: Upsert the env var on the Render service
+        run: |
+          set -eu
+          if [ -z "$RENDER_API_KEY" ]; then
+            echo '::error::RENDER_API_KEY secret is not available'
+            exit 1
+          fi
+          if [ -z "$ENV_KEY" ] || [ -z "$ENV_VALUE" ]; then
+            echo '::error::env_key and env_value inputs are required'
+            exit 1
+          fi
+          list=$(mktemp)
+          code=$(curl -s -o "$list" -w '%{http_code}' -H "Authorization: Bearer $RENDER_API_KEY" \
+            -H 'Accept: application/json' 'https://api.render.com/v1/services?limit=100')
+          echo "GET /v1/services -> HTTP $code"
+          if [ "$code" != "200" ]; then
+            echo "::error::RENDER_API_HTTP_$code"
+            head -c 400 "$list" >&2 || true
+            rm -f "$list"
+            exit 1
+          fi
+          svc=$(python3 -c '
+          import json,sys
+          services=json.load(open(sys.argv[1]))
+          items=[s.get("service", s) for s in services] if isinstance(services, list) else []
+          def fold(name):
+              s=str(name).lower()
+              for a,b in (("ç","c"),("ğ","g"),("ı","i"),("ö","o"),("ü","u"),("ş","s"),("â","a")):
+                  s=s.replace(a,b)
+              return s.replace(" ","")
+          match=next(((s["name"], s["id"]) for s in items
+                      if "analiz" in fold(s.get("name","")) and fold(s.get("name","")).endswith("2")), None)
+          if not match:
+              raise SystemExit("SERVICE_NOT_FOUND")
+          print(match[1])' "$list")
+          rm -f "$list"
+          echo "service=$svc key=$ENV_KEY"
+          resp=$(mktemp)
+          code=$(curl -s -o "$resp" -w '%{http_code}' -X PUT \
+            -H "Authorization: Bearer $RENDER_API_KEY" -H 'Accept: application/json' \
+            -H 'Content-Type: application/json' \
+            -d "{\"value\": \"$ENV_VALUE\"}" \
+            "https://api.render.com/v1/services/$svc/env-vars/$ENV_KEY")
+          echo "PUT env-vars/$ENV_KEY -> HTTP $code"
+          rm -f "$resp"
+          case "$code" in
+            200|201) echo 'ENV_VAR_UPSERTED' ;;
+            *) echo "::error::ENV_VAR_UPDATE_FAILED_HTTP_$code"; exit 1 ;;
+          esac
