@@ -1,0 +1,21 @@
+{
+  "schema": "v110-discovery-gap-1",
+  "recorded_at": "2027-01-02T10:45:00+00:00",
+  "league": "cz.1",
+  "league_id": "99",
+  "finding": "Bzzoiro lists cz.1 (Czech First Liga) seasons 2023-24 .. 2025-26 in the catalog, but returns ZERO events for those seasons under any status filter. Only the current 2026-27 season carries matches (142). Same provider-side pattern as nl.2: historical cz.1 backfill is impossible with the current provider data; this is a provider gap, not a collector or registry defect. cz.1 display and live tracking are unaffected (the current season is present).",
+  "probe": {
+    "method": "GET events?league_id=99&season_id=<sid> with and without status=finished (scripts/v109_collect_history LEAGUE_IDS/SEASON_IDS)",
+    "seasons": {
+      "2026": {"season_id": "2065", "finished_events": 142},
+      "2025": {"season_id": "2066", "finished_events": 0, "any_status_events": 0},
+      "2024": {"season_id": "2067", "finished_events": 0},
+      "2023": {"season_id": "2068", "finished_events": 0}
+    },
+    "control_same_moment": {
+      "at.1/2025-26": {"league_id": "96", "finished_events": 195}
+    },
+    "batch5_observation": "v109_collect_history listed cz.1/2025-26 with listed_finished=0 and moved on (fail-soft, no quota waste beyond the listing call)."
+  },
+  "action": "cz.1 past seasons excluded from the backfill batch plan (collecting them would spend quota for zero rows), exactly like nl.2. The BZZOIRO_V110_HISTORICAL_SEASONS registry entries stay: the seasons exist in the catalog; only the match data is absent. cz.1 current-season display/live tracking continue normally. Re-probe if the provider adds historical Czech top-flight data."
+}
