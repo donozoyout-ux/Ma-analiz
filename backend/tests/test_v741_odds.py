@@ -140,3 +140,18 @@ def test_content_hash_idempotence_and_missing_odds(tmp_path):
         ar.observation(i,payload(),KICK,"a"*64,"b"*64)
     with pytest.raises(ValueError):
         ar.encode_match(i,[row,{**row,"observed_at":(NOW+timedelta(minutes=1)).isoformat(),"odds":{**row["odds"],"home_win":2.2}}],NOW+timedelta(minutes=1))
+
+
+def test_v110_odds_scope_matches_registry():
+    # V110 expansion (account-holder approval 2027-01-01/02): every V110 league
+    # added to the odds map must carry the archive registry's native id, or its
+    # matches never enter the odds queue. tr.2 stays out exactly like tr.1 until
+    # the Turkish source scope review completes - never guessed into scope.
+    from app.archive.bzzoiro_reader import BZZOIRO_ARCHIVE_LEAGUE_IDS
+    added = {"at.1","cz.1","dk.1","fi.1","pl.1","ro.1","sk.1","se.1",
+             "ch.1","no.1","bg.1","it.2","fr.2","nl.2","pt.2","es.2","sco.2"}
+    assert "tr.2" not in ar.LEAGUES and "tr.1" not in ar.LEAGUES
+    for league in added:
+        assert ar.LEAGUES.get(league) == int(BZZOIRO_ARCHIVE_LEAGUE_IDS[league]), league
+    # The original nine leagues keep their native ids.
+    assert ar.LEAGUES["en.pl"] == 1 and ar.LEAGUES["it.1"] == 4 and ar.LEAGUES["uefa.ecl"] == 83

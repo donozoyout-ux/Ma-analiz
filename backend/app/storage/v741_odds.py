@@ -17,7 +17,15 @@ MAX_OBJECT = 512_000
 MAX_DAY = 500
 HASH = re.compile(r"[a-f0-9]{64}")
 LEAGUES = {"en.pl":1,"es.1":3,"it.1":4,"de.bl1":5,"fr.1":6,"be.1":14,
-           "uefa.cl":7,"uefa.el":8,"uefa.ecl":83}
+           "uefa.cl":7,"uefa.el":8,"uefa.ecl":83,
+           # V110 (account-holder approval 2027-01-01/02): European top divisions
+           # + major second tiers enter the on-demand odds queue, so their matches
+           # can price into coupons. Native ids agree with the archive registry
+           # (pinned by test). tr.2 stays out exactly like tr.1 - Turkish source
+           # scope review is pending - never guessed into scope.
+           "at.1":96,"cz.1":99,"dk.1":84,"fi.1":55,"pl.1":25,"ro.1":23,
+           "sk.1":109,"se.1":26,"ch.1":15,"no.1":54,"bg.1":22,
+           "it.2":100,"fr.2":89,"nl.2":108,"pt.2":88,"es.2":38,"sco.2":130}
 
 
 def digest(raw):
