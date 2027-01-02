@@ -102,6 +102,18 @@ BASE_PIN_V110_B3 = "af02ac47c78f0db231a95702166f837adeccb1788285c584eea77fea328e
 #: on top of BASE_PIN_V110_B3; every prior object untouched (VERIFY PASS on
 #: record). Pure base addition (absent from the frozen v75 document).
 BASE_PIN_V110_B4 = "0087fc0a993e8282470b3d8a3122eaf17c4c9612db7ae202f29016cf4cb6c7b6"
+#: V110 historical backfill, batch 5 (2027-01-02): two append-only steps because
+#: the es.2 2024 delta carries null-typed corner columns (the provider returns
+#: corner_kicks=null for that season - verified against the raw evidence, a data
+#: gap not a collector fault) while the top-division delta carries int64 corners;
+#: pyarrow cannot union the two schemas, so they append as separate packages.
+#: Step 1 (es.2 2024 remainder, +198) completed that season to 375 rows; step 2
+#: (this pin) adds the 2025-26 European top divisions: at.1 195, pl.1 306,
+#: ro.1 321, sk.1 194, dk.1 193, fi.1 123 complete and se.1 63/149 quota-partial.
+#: cz.1 2025-26 listed zero finished events (provider gap, under investigation);
+#: ch.1/no.1/bg.1 follow in batch 6. Append-only on top of BASE_PIN_V110_B4;
+#: every prior object untouched (VERIFY PASS on record).
+BASE_PIN_V110_B5 = "e2d05341c6577a702b678f0d5fe5972c4e3813c20fc4a58a16d7192511ca8187"
 BASE_PLAN = "ad762774bbd59c3b68d02d5df11089cd1c419f2c9fba2eaa463ecdf8b28418dc"
 #: Approved base pins -> expected verified row counts. The v75 document itself
 #: stays frozen at its historical coverage; only the live base side grows.
@@ -113,7 +125,8 @@ BASE_COUNTS = {BASE_PIN: 6339, BASE_PIN_V108: 6412, BASE_PIN_V108_EXT: 7907,
                BASE_PIN_V110_B1: 15849,
                BASE_PIN_V110_B2: 16845,
                BASE_PIN_V110_B3: 17938,
-               BASE_PIN_V110_B4: 18684}
+               BASE_PIN_V110_B4: 18684,
+               BASE_PIN_V110_B5: 20277}
 LOCK = Lock()
 LIMIT = 512_000
 
