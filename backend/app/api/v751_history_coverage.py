@@ -93,6 +93,15 @@ BASE_PIN_V110_B2 = "b5a1d410daec42da9767eaafd10eec9bdfc2e03f940eaa626e6a86c8805c
 #: untouched (VERIFY PASS on record). Pure base addition; zero null technical
 #: rows in this batch.
 BASE_PIN_V110_B3 = "af02ac47c78f0db231a95702166f837adeccb1788285c584eea77fea328e9b29"
+#: V110 historical backfill, batch 4 (2027-01-02): +746 verified 2024-25 matches
+#: carrying corners/cards - fr.2 2024-25 completed to a FULL season (308 rows:
+#: the 128 batch-3 rows plus the 180-match remainder, the latter served from the
+#: provider response cache after the 2027-01-01 quota abort), it.2 2024-25 (389,
+#: one match lacks provider stats and stays null, never coerced) complete, and
+#: es.2 2024-25 quota-partial (177 of 468; the remainder follows). Append-only
+#: on top of BASE_PIN_V110_B3; every prior object untouched (VERIFY PASS on
+#: record). Pure base addition (absent from the frozen v75 document).
+BASE_PIN_V110_B4 = "0087fc0a993e8282470b3d8a3122eaf17c4c9612db7ae202f29016cf4cb6c7b6"
 BASE_PLAN = "ad762774bbd59c3b68d02d5df11089cd1c419f2c9fba2eaa463ecdf8b28418dc"
 #: Approved base pins -> expected verified row counts. The v75 document itself
 #: stays frozen at its historical coverage; only the live base side grows.
@@ -103,7 +112,8 @@ BASE_COUNTS = {BASE_PIN: 6339, BASE_PIN_V108: 6412, BASE_PIN_V108_EXT: 7907,
                BASE_PIN_V109_HIST4: 14887,
                BASE_PIN_V110_B1: 15849,
                BASE_PIN_V110_B2: 16845,
-               BASE_PIN_V110_B3: 17938}
+               BASE_PIN_V110_B3: 17938,
+               BASE_PIN_V110_B4: 18684}
 LOCK = Lock()
 LIMIT = 512_000
 
