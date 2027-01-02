@@ -147,6 +147,53 @@ class Tests(unittest.TestCase):
         slip=dict(day=F['date'],locked=NOW.isoformat(),picks=[pick])
         self.assertEqual(v.coupon(slip)[0]['primary']['index'],0)
         self.assertRaises(ValueError,v.coupon,dict(slip,picks=[dict(pick,source='manual')]))
+        # A priced market may never ride on model-implied odds.
+        self.assertRaises(ValueError,v.coupon,dict(slip,picks=[dict(pick,source='model')]))
+
+    def test_telegram_technical(self):
+        # V110 technical coupon: source="model", technical market, index 0/1.
+        # 1.55^3 = 3.72 lands inside the 3-4 window.
+        base=dict(id=ID,league='fr.2',home='Ev',away='Dep',source='model',market='KORNERS_8_5',
+                  index=1,odds=1.55,kickoff=int((NOW+timedelta(hours=1)).timestamp()*1000),
+                  model=dict(probability=.645))
+        picks=[dict(base,id=f"11111111-1111-1111-1111-11111111111{i}") for i in (1,2,3)]
+        slip=dict(day=F['date'],locked=NOW.isoformat(),
+                  coupons=[dict(theme='korner',title='t',picks=picks)])
+        rows=v.coupon(slip)
+        self.assertEqual(len(rows),3)
+        self.assertEqual(rows[0]['primary']['market'],'KORNERS_8_5')
+        self.assertEqual(rows[0]['theme'],'korner')
+        # Technical legs demand source="model"; "observed" is rejected.
+        self.assertRaises(ValueError,v.coupon,dict(slip,coupons=[
+            dict(theme='korner',picks=[dict(p,source='observed') for p in picks])]))
+        # A technical market under a legacy flat slip is still validated.
+        self.assertRaises(ValueError,v.coupon,
+                          dict(day=F['date'],locked=NOW.isoformat(),picks=[dict(base,source='observed')]))
+
+    def test_technical_settle(self):
+        # V110 technical settlement reads corners/cards/half-corners from the final.
+        kick=NOW-timedelta(hours=5)
+        end=NOW+timedelta(hours=1)
+        base=dict(id=ID,league='fr.2',home='Ev',away='Dep',day='2026-12-19',
+                  kickoff=kick.isoformat(),locked=(NOW-timedelta(hours=6)).isoformat(),
+                  primary=dict(market='KORNERS_8_5',index=1,percent=64))
+        fin=dict(id=ID,league='fr.2',home='Ev',away='Dep',
+                 kickoff=kick.astimezone(timezone.utc).isoformat(),
+                 score=[1,2],source='BZZOIRO_FINAL',corners=[3,9],yellow=[2,3],red=[0,1],half_corners=[1,4])
+        r=v.result(base,fin,end)
+        self.assertTrue(r['won']); self.assertEqual(r['technical'],'KORNERS_8_5'); self.assertEqual(r['total'],12)
+        self.assertFalse(v.result(dict(base,primary=dict(market='KORNERS_8_5',index=0,percent=36)),fin,end)['won'])
+        rc=v.result(dict(base,primary=dict(market='CARDS_3_5',index=1,percent=70)),fin,end)
+        self.assertTrue(rc['won']); self.assertEqual(rc['total'],6)  # (2+3)+(0+1)
+        rh=v.result(dict(base,primary=dict(market='HALF_CORNERS_3_5',index=1,percent=60)),fin,end)
+        self.assertTrue(rh['won']); self.assertEqual(rh['total'],5)  # 1+4
+        # Absent technical data stays pending - never guessed.
+        no_c=dict(fin); del no_c['corners']
+        self.assertIsNone(v.result(base,no_c,end))
+        no_y=dict(fin); del no_y['yellow']
+        self.assertIsNone(v.result(dict(base,primary=dict(market='CARDS_3_5',index=1,percent=70)),no_y,end))
+        # Before kickoff+3h a leg never settles.
+        self.assertIsNone(v.result(base,fin,NOW-timedelta(hours=4)))
 
     def test_two_runs(self):
         s=Store()

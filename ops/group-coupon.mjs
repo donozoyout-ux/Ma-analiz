@@ -53,6 +53,44 @@ const THEMES=[
   {theme:'sonuc',title:'🎯 Sonuç kuponu',markets:new Set(['1X2'])}
 ]
 const EXCLUDED_LEAGUES=new Set(['uefa.cl','uefa.el','uefa.ecl'])
+// V110 technical coupons (account-holder request 2027-01-02): corners, cards and
+// first-half corners. Bzzoiro quotes NO price for these markets, so the slip
+// carries model-implied fair odds (1/probability) taken from the model's own
+// historical metric rates, with source:"model" - the title marker and the Model %
+// line keep the attribution honest. Same 3-4 odds window and 3-4 leg spec as the
+// priced themes. Settlement reads corners/cards from coupon-final technical=1.
+const TECH_THEMES=[
+  {theme:'korner',market:'KORNERS_8_5',title:'🔷 Korner kuponu (model oranı)',metric:'corners',over:'over8',label:'Korner 8,5'},
+  {theme:'kart',market:'CARDS_3_5',title:'🟨 Kart kuponu (model oranı)',metric:'cards',over:'over3',label:'Kart 3,5'},
+  {theme:'ilk_yari_korner',market:'HALF_CORNERS_3_5',title:'⏱️ İlk yarı korner (model oranı)',metric:'half_corners',over:'over3',label:'İlk yarı korner 3,5'}
+]
+const round4=n=>Math.round(n*10000)/10000
+function technicalGroups(models,now,theme){
+  // One Alt/Üst pair per match at model-implied fair odds; combine() picks the
+  // 3-4 matches whose product lands in the 3-4 window. Mirrors the engine's
+  // metric-market rate blend (average of the two teams' historical rates) and
+  // its n>=5 sample floor.
+  const groups=[]
+  for(const m of models){
+    if(!Array.isArray(m.metrics)||m.metrics.length!==2)continue
+    const kickoff=Date.parse(m.kickoff)
+    if(!(kickoff>now+15*60000)||date(kickoff)!==day)continue
+    const ns=m.metrics.map(t=>t&&t[theme.metric]&&t[theme.metric].n)
+    const rates=m.metrics.map(t=>t&&t[theme.metric]&&t[theme.metric][theme.over])
+    if(!ns.every(n=>Number.isInteger(n)&&n>=5&&n<=10))continue
+    if(!rates.every(r=>Number.isFinite(r)&&r>0&&r<1))continue
+    const pOver=(rates[0]+rates[1])/2
+    if(!(pOver>0.02&&pOver<0.98))continue
+    const pUnder=1-pOver
+    const base={id:m.id,home:m.home,away:m.away,league:m.league,kickoff,
+      market:theme.market,label:theme.label,source:'model'}
+    groups.push([
+      {...base,index:0,optionName:'Alt',odds:round4(1/pUnder),model:{probability:pUnder}},
+      {...base,index:1,optionName:'Üst',odds:round4(1/pOver),model:{probability:pOver}}
+    ])
+  }
+  return groups
+}
 function select(fixtures,models,now){
   const offers=marketOffers(fixtures,models,now).filter(o=>o.observed &&
     o.fixture.date===day && date(o.observed.kickoff)===day && o.observed.kickoff>now+15*60000 &&
@@ -73,6 +111,14 @@ function select(fixtures,models,now){
       picks:picked.map(p=>{const raw=engineProb.get([p.id,p.market,p.index].join('|'))
         return raw==null?p:{...p,model:{...p.model,probability:raw}}})})
   }
+  // V110 technical themes append to the same slip; each keeps its own window.
+  for(const t of TECH_THEMES){
+    const groups=technicalGroups(models,now,t)
+    const three=combine(groups,3,3.5,true)
+    const picked=three.length?three:combine(groups,4,3.5,true)
+    if(!picked.length)continue
+    coupons.push({theme:t.theme,title:t.title,picks:picked})
+  }
   return coupons
 }
 const clean=s=>s.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,' ').slice(0,80)
@@ -83,7 +129,8 @@ function message(coupons){
     assert.ok(c.picks.length>=3&&c.picks.length<=4&&total>=3&&total<=4)
     lines.push(c.title,
       ...c.picks.map(p=>clock(p.kickoff)+'  '+clean(p.home)+' – '+clean(p.away)+'\n'+
-        markets[p.market].label+' · '+markets[p.market].options[p.index]+'  |  '+fmt(p.odds)+
+        (markets[p.market]?markets[p.market].label:p.label)+' · '+
+        (markets[p.market]?markets[p.market].options[p.index]:p.optionName)+'  |  '+fmt(p.odds)+
         '  |  Model %'+(100*p.model.probability).toLocaleString('tr-TR',{maximumFractionDigits:1})+'\n'),
       'Toplam oran '+fmt(total),'')
   }
@@ -185,6 +232,24 @@ if(process.argv[2]==='--test'){
   const uefaFixtures=fixtures.map(f=>({...f,league_id:'uefa.cl'}))
   const uefaModels=models.map(m=>({...m,league:'uefa.cl'}))
   assert.equal(select(uefaFixtures,uefaModels,now).length,0)
+  // V110 technical coupons: corners/cards/half-corners from model metrics at
+  // model-implied odds. over-rate ~0.645 -> odds ~1.5504, 3 legs -> ~3.73 (in 3-4).
+  const techTeam=o=>({corners:{n:8,over8:o,over9:o,over10:o},cards:{n:8,over3:o,over4:o,over5:o},
+    half_corners:{n:8,over3:o,over4:o}})
+  const techModels=models.map(m=>({...m,metrics:[techTeam(0.64),techTeam(0.65)]}))
+  const techCoupons=select(fixtures,techModels,now)
+  assert.equal(techCoupons.length,6)
+  assert.deepEqual(techCoupons.map(c=>c.theme),['gol','kg','sonuc','korner','kart','ilk_yari_korner'])
+  const techText=message(techCoupons)
+  assert.match(techText,/Korner 8,5 · Üst/)
+  assert.match(techText,/Kart 3,5 · Üst/)
+  assert.match(techText,/İlk yarı korner 3,5 · Üst/)
+  const korner=techCoupons.find(c=>c.theme==='korner')
+  assert.ok(korner.picks.every(p=>p.source==='model'),'technical legs are model-implied')
+  const ktotal=korner.picks.reduce((a,p)=>a*p.odds,1)
+  assert.ok(ktotal>=3&&ktotal<=4,'technical coupon stays in the odds window')
+  // Metrics absent -> no technical coupons (priced themes only).
+  assert.equal(select(fixtures,models,now).length,3)
   // V10.9: the slip keeps engine probabilities; calibration only ranks selection.
   assert.match(text,/Model %80\n/)
   assert.doesNotMatch(text,/Model %80,/)
@@ -237,4 +302,14 @@ if(process.argv[2]==='--test'){
 }else if(process.argv[2]==='--send'){
   try{console.log(await run((url,init)=>fetch(url,{...init,redirect:'error',signal:AbortSignal.timeout(20000)})))}
   catch{console.error('COUPON_DELIVERY_FAILED_CHECK_RECEIPT');process.exitCode=1}
-}else throw Error('Use --test or --send')
+}else if(process.argv[2]==='--dryrun'){
+  // V110 read-only preview: print the themed coupons --send would deliver.
+  // Never touches Telegram, claims or the slip. Verify before a production run.
+  const feed=await read('fixtures/daily?day='+day+'&odds=true')
+  const models=await read('coupon-models?day='+day)
+  console.log('Bulletin',feed.matches?.length,'models',models.items?.length,models.state)
+  if(models.state!=='READY'||!Array.isArray(feed.matches)||!Array.isArray(models.items))throw Error()
+  const coupons=select(feed.matches,models.items,Date.now())
+  if(!coupons.length){console.log('NO_ELIGIBLE_COUPON');process.exit(0)}
+  console.log(message(coupons))
+}else throw Error('Use --test, --send or --dryrun')

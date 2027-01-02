@@ -22,6 +22,14 @@ MAX = 8_000_000
 KEY = re.compile(r"v107/(analysis/\d{4}-\d{2}-\d{2}/[0-9]{13}|reports/[0-9]{13}|telegram/\d{4}-\d{2}-\d{2})\.json\.gz")
 ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 
+# V110 technical coupon markets (account-holder request 2027-01-02): corners,
+# cards, first-half corners. Bzzoiro quotes no price for these, so the slip
+# carries model-implied odds (source:"model"); settlement reads the realised
+# total from coupon-final technical=1. A missing total stays pending, never guessed.
+PRICED_MARKETS = ("1X2", "OVER_1_5", "OVER_2_5", "OVER_3_5", "BTTS")
+TECH_MARKETS = {"KORNERS_8_5", "CARDS_3_5", "HALF_CORNERS_3_5"}
+TECH_LINE = {"KORNERS_8_5": 8.5, "CARDS_3_5": 3.5, "HALF_CORNERS_3_5": 3.5}
+
 
 def instant(s):
     t = datetime.fromisoformat(s)
@@ -115,6 +123,22 @@ def capture(rows,fixtures,models,now):
                            kickoff=kickoff.isoformat(),locked=now.isoformat(),primary=choices[0],alternatives=choices[1:])
 
 
+def _tech_value(final,key):
+    """Realised technical total (corners / cards / half-corners) from a final,
+    or None when the data is absent so the leg stays pending - never guessed."""
+    def pair(field):
+        v=final.get(field)
+        return (v[0]+v[1]) if isinstance(v,list) and len(v)==2 and all(type(n)==int and 0<=n<=100 for n in v) else None
+    if key=="KORNERS_8_5":
+        return pair("corners")
+    if key=="CARDS_3_5":
+        y,r=pair("yellow"),pair("red")
+        return None if y is None or r is None else y+r
+    if key=="HALF_CORNERS_3_5":
+        return pair("half_corners")
+    return None
+
+
 def result(row,final,now):
     if not final or final.get("source")!="BZZOIRO_FINAL" or any(row[k]!=final.get(k) for k in ("id","league","home","away")):
         return None
@@ -124,10 +148,16 @@ def result(row,final,now):
     score=final.get("score")
     if not isinstance(score,list) or len(score)!=2 or not all(type(n)==int and 0<=n<=100 for n in score):
         return None
+    key=row["primary"]["market"]
+    if key in TECH_MARKETS:
+        total=_tech_value(final,key)
+        if total is None:
+            return None
+        return dict(score=score,won=(1 if total>TECH_LINE[key] else 0)==row["primary"]["index"],
+                    checked=now.isoformat(),source=final["source"],technical=key,total=total)
     a,b=score
     actual={"1X2":0 if a>b else 1 if a==b else 2,"OVER_2_5":int(a+b>2),"BTTS":int(a*b>0),
             "OVER_1_5":int(a+b>1),"OVER_3_5":int(a+b>3)}
-    key=row["primary"]["market"]
     if key not in actual:
         return None
     return dict(score=score,won=actual[key]==row["primary"]["index"],checked=now.isoformat(),source=final["source"])
@@ -186,9 +216,15 @@ def _coupon_picks(day,locked,picks,ci,theme):
     rows=[]
     for p in picks:
         t=datetime.fromtimestamp(p["kickoff"]/1000,IST)
-        if (t<=locked or str(t.date())!=day or not ID.fullmatch(p["id"]) or p["source"]!="observed"
-                or p["market"] not in ("1X2","OVER_1_5","OVER_2_5","OVER_3_5","BTTS")
-                or p["index"] not in range(3 if p["market"]=="1X2" else 2) or not p["odds"]>1):
+        market=p["market"]
+        if market in PRICED_MARKETS:
+            valid=p["source"]=="observed" and p["index"] in range(3 if market=="1X2" else 2)
+        elif market in TECH_MARKETS:
+            valid=p["source"]=="model" and p["index"] in range(2)
+        else:
+            valid=False
+        if (t<=locked or str(t.date())!=day or not ID.fullmatch(p["id"]) or not valid
+                or not p["odds"]>1):
             raise ValueError("pick")
         row=dict(id=p["id"],day=day,league=p["league"],home=p["home"],away=p["away"],
                  locked=locked.isoformat(),kickoff=t.isoformat(),odds=p["odds"],
@@ -206,12 +242,13 @@ def coupon(doc):
     if day!=str(locked.date()):
         raise ValueError("coupon")
     if "coupons" in doc:
-        # V110 (account-holder feedback 2027-01-01): one delivery carries
-        # several themed coupons (gol/kg/sonuc). Each coupon keeps its own
-        # 3-4 odds window and settles as its own slip; the stored document
-        # stays a flat row list, rows tagged with coupon index + theme.
+        # V110 (account-holder feedback 2027-01-01/02): one delivery carries
+        # several themed coupons (priced gol/kg/sonuc + technical korner/kart/
+        # ilk-yari-korner). Each coupon keeps its own 3-4 odds window and
+        # settles as its own slip; the stored document stays a flat row list,
+        # rows tagged with coupon index + theme. Cap 8 = current six themes + headroom.
         coupons=doc["coupons"]
-        if not isinstance(coupons,list) or not 1<=len(coupons)<=4:
+        if not isinstance(coupons,list) or not 1<=len(coupons)<=8:
             raise ValueError("coupon")
         rows=[]
         seen=set()
@@ -427,6 +464,10 @@ def track(s3):
     finals={}
     failures=0
     pending=[p for slip in coupons.values() for p in slip]+list(rows.values())
+    # V110: technical coupon legs settle from corners/cards/half-corners, so
+    # their finals are fetched with technical=1 (DETAIL pulls them asynchronously;
+    # a leg whose total is not cached yet stays pending and settles on a later run).
+    tech_uids={p["id"] for p in pending if p.get("primary",{}).get("market") in TECH_MARKETS}
     for p in pending:
         t=instant(p["kickoff"])
         if ("result" in p or t+timedelta(hours=3)>now or (today-t.date()).days>14 or p["league"]=="tr.1"):
@@ -438,7 +479,10 @@ def track(s3):
             if failures>=2:
                 continue
             try:
-                finals[uid]=get(f"local-archive/{uid}/coupon-final?day={p['day']}&league={p['league']}")
+                url=f"local-archive/{uid}/coupon-final?day={p['day']}&league={p['league']}"
+                if uid in tech_uids:
+                    url+="&technical=1"
+                finals[uid]=get(url)
             except Exception:
                 # An unavailable final must not block new prematch decisions.
                 failures+=1
